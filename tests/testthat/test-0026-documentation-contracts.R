@@ -270,19 +270,21 @@ test_that("release documentation keeps navigation and citation contracts", {
   })
 
   version <- unname(description[1L, "Version"])
-  expect_identical(version, "1.6.0")
+  stable_version <- sub("[.]9000$", "", version)
   citation <- paste(readLines(file.path(root, "inst", "CITATION")), collapse = "\n")
   codemeta <- jsonlite::fromJSON(file.path(root, "codemeta.json"))
   news <- readLines(file.path(root, "NEWS.md"))
   expect_match(citation, paste("R package version", version), fixed = TRUE)
-  expect_match(readme, paste0("(Version ", version, ")"), fixed = TRUE)
+  expect_match(readme, paste0("(Version ", stable_version, ")"), fixed = TRUE)
+  expect_match(readme, paste0("shmercer/pairwiseLLM@v", stable_version), fixed = TRUE)
   expect_identical(codemeta$version, version)
   expect_identical(codemeta$citation$description, paste("R package version", version))
   news_headings <- news[grepl("^# ", news)]
-  if (identical(news_headings[[1L]], "# pairwiseLLM (development version)")) {
+  if (!identical(version, stable_version)) {
+    expect_identical(news_headings[[1L]], "# pairwiseLLM (development version)")
     news_headings <- news_headings[-1L]
   }
-  expect_identical(news_headings[[1L]], paste("# pairwiseLLM", version))
+  expect_identical(news_headings[[1L]], paste("# pairwiseLLM", stable_version))
   expect_true(grepl("badge/dynamic/regex", readme, fixed = TRUE))
   expect_true(grepl("raw.githubusercontent.com", readme, fixed = TRUE))
   expect_true(grepl("## Research Studies Using pairwiseLLM", readme, fixed = TRUE))

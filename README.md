@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: b6db68de876bf608dadeafea98bb65fb -->
+<!-- README-source-md5: b638efcf00924f4285805fd8e7e06bd9 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -32,17 +32,23 @@ package’s bundled example results.
 Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
 for a step-by-step walkthrough using your own data.
 
+**Install
+[v1.6.0](https://github.com/shmercer/pairwiseLLM/releases/tag/v1.6.0)
+for research and routine use until the migration is complete.** The
+development branch is preparing to move LLM provider execution to
+JudgmentLLM and may contain transitional or incompatible functionality.
+The [published documentation](https://shmercer.github.io/pairwiseLLM/)
+covers v1.6.0.
+
 ## Installation
 
 The package requires **R \>= 4.4**. Choose the source that matches the
 version you need.
 
-**GitHub stable (1.6.0).** Once the `v1.6.0` tag is available, use the
-command below to install that version. See [GitHub
-Releases](https://github.com/shmercer/pairwiseLLM/releases) for
-published versions and the
-[changelog](https://shmercer.github.io/pairwiseLLM/news/index.html) for
-changes and compatibility notes.
+**GitHub stable (1.6.0, recommended).** Install the published tag with
+the command below. The [stable
+changelog](https://shmercer.github.io/pairwiseLLM/news/index.html)
+covers changes and compatibility notes.
 
 ``` r
 # install.packages("pak")
@@ -53,12 +59,12 @@ pak::pak("shmercer/pairwiseLLM@v1.6.0")
 can differ from the GitHub release described here.
 
 ``` r
-install.packages("pairwiseLLM")
+install.packages("pairwiseLLM", repos = "https://cloud.r-project.org")
 ```
 
-**GitHub development.** The `master` branch changes over time. For a
-repeatable development install, replace `master` with the full commit
-SHA.
+**GitHub development.** Use `master` to work on or test the migration.
+For a repeatable development install, replace `master` with the full
+commit SHA.
 
 ``` r
 # install.packages("pak")
@@ -336,10 +342,12 @@ Contributions to **pairwiseLLM** are very welcome!
   - examples / vignettes
   - test coverage
 
-- Backend integrations (e.g., additional LLM providers or local
-  inference engines)
-
 - Modeling extensions
+
+See the [migration
+specification](https://github.com/shmercer/pairwiseLLM/blob/master/dev/migration/specification.md)
+for the planned JudgmentLLM integration and scientific compatibility
+criteria.
 
 ## Reporting issues
 
@@ -379,6 +387,10 @@ MIT License. See `LICENSE`.
 ------------------------------------------------------------------------
 
 ## Citation
+
+For the recommended stable release, use the citation below. For an
+installed development build, use `citation("pairwiseLLM")` and record
+the exact commit.
 
 > Mercer, S. H. (2026). *pairwiseLLM: Pairwise writing quality
 > comparisons with large language models* (Version 1.6.0) \[R package;

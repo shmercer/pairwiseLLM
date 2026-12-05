@@ -1,3 +1,10 @@
+# pairwiseLLM (development version)
+
+* Prepare the migration of provider execution to JudgmentLLM. This foundation
+  documents the integration contract and scientific compatibility baseline.
+* GitHub Pages continues to serve the verified v1.6.0 documentation. Use the
+  v1.6.0 release for stable workflows during the migration.
+
 # pairwiseLLM 1.6.0
 
 ## Linking across sets

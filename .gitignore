@@ -19,11 +19,11 @@ agents.md
 agents_adaptive.md
 /.agents/
 /.codex/
-/AGENTS.md
 inst/stan/btl_e_b.exe
 inst/stan/btl_e_b
 inst/stan/link_transform_refit
-/dev/
+/dev/*
+!/dev/migration/
 /codex/
 /scripts/
 /tasklists/
