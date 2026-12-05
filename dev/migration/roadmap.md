@@ -1,11 +1,10 @@
 # Implementation roadmap and issue proposals
 
 Parent issue [pairwiseLLM #348](https://github.com/shmercer/pairwiseLLM/issues/348).
-The proposed titles and dependencies below are ready for issue filing after
-P0 review. Use the milestone links as local references until issue numbers
-exist. Reuse upstream issues for shared contracts. P0 approval gates P1 and
-all implementation. Scope each PR to one reviewable contract or lifecycle
-step, especially for native Batch and adaptive recovery.
+The milestone headings link to the filed issues. Reuse upstream issues for
+shared contracts. P0 approval gates P1 and all implementation. Scope each PR
+to one reviewable contract or lifecycle step, especially for native Batch and
+adaptive recovery.
 
 ```text
 P0 → P1 → P2 ┬→ P3 live/Decisions → P5 adaptive
@@ -19,9 +18,11 @@ individual study cells as their prerequisites pass. P5 gates P6 cells that
 use interrupted or adaptive research workflows. Optional parity work follows
 the study-critical routes.
 
-## P1
+## [P1](https://github.com/shmercer/pairwiseLLM/issues/349)
 
 **Pin the installed JudgmentLLM CLI and support typed CJ configuration and previews.**
+
+See the [P1-A launcher and offline check](p1-installed-launcher.md).
 
 - **Scope.** Discovery and diagnosis, safe platform launcher, sanitized
   credential handoff, supported V3/V4 pairwise configuration and path/JSONL
@@ -43,7 +44,7 @@ the study-critical routes.
   loading. Record required public gaps and review a focused installed CI
   lane independently of the current CI requirements.
 
-## P2
+## [P2](https://github.com/shmercer/pairwiseLLM/issues/350)
 
 **Map backend results to scientific comparisons and model inputs.**
 
@@ -61,7 +62,7 @@ the study-critical routes.
   admission-policy change to separate scientific review. Compare supported
   offline analyses with the [baseline](compatibility.md).
 
-## P3
+## [P3](https://github.com/shmercer/pairwiseLLM/issues/351)
 
 **Route live single and managed bulk judgments through JudgmentLLM.**
 
@@ -79,7 +80,7 @@ the study-critical routes.
   Decisions routes, with unsupported behavior explicit and legacy execution
   outside any automatic fallback.
 
-## P4
+## [P4](https://github.com/shmercer/pairwiseLLM/issues/352)
 
 **Submit and reconcile native asynchronous Batch comparisons.**
 
@@ -102,7 +103,7 @@ the study-critical routes.
   unsupported submission/cancel/retry and a credential-free plain status.
   Verify each provider separately as its contract becomes available.
 
-## P5
+## [P5](https://github.com/shmercer/pairwiseLLM/issues/353)
 
 **Preserve adaptive scientific state across backend execution and recovery.**
 
@@ -119,7 +120,7 @@ the study-critical routes.
   and checkpoint integrity against v1.6.0. Verify offline replay and
   analysis in a fresh R session without the backend store available.
 
-## P6
+## [P6](https://github.com/shmercer/pairwiseLLM/issues/354)
 
 **Qualify the comparative-judgment study matrix and track broader parity.**
 
@@ -161,7 +162,7 @@ the study-critical routes.
 | Gemini Developer Decisions | `gemini-decision-1` | Native Decisions live or managed bulk-live |
 | TypeSafe System One | `jev-1.14.0` | Native Decisions live or managed bulk-live |
 
-## P7
+## [P7](https://github.com/shmercer/pairwiseLLM/issues/355)
 
 **Retire superseded transports and prepare pairwiseLLM 2.0 for review.**
 

@@ -297,3 +297,7 @@ Issue #337 reserves 9006 for provider-free end-to-end decision release
 qualification (verified unused on 2026-10-16). It extends bulk tamper/wire,
 binary-ingest and privacy boundaries; existing 0046–0049, 2001–2003 and
 3071–3073 cover the underlying contracts and recovery machinery.
+
+Issue #349 reserves 0050 for the backend pin and protocol checks and 0051 for
+the [opt-in installed JudgmentLLM lane](../../dev/migration/p1-installed-launcher.md).
+Both run offline.

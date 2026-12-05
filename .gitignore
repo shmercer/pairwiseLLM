@@ -36,3 +36,4 @@ inst/stan/link_transform_refit
 # Generated optional warm-start Python bytecode
 /inst/python/__pycache__/
 /tests/testthat/fixtures/warm-start-features/__pycache__/
+/src/pairwisellm-exec
