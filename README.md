@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: afe4f68ecc32f2fc0836e3e50b97d99e -->
+<!-- README-source-md5: b638efcf00924f4285805fd8e7e06bd9 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -59,7 +59,7 @@ pak::pak("shmercer/pairwiseLLM@v1.6.0")
 can differ from the GitHub release described here.
 
 ``` r
-install.packages("pairwiseLLM")
+install.packages("pairwiseLLM", repos = "https://cloud.r-project.org")
 ```
 
 **GitHub development.** Use `master` to work on or test the migration.
