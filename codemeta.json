@@ -433,7 +433,6 @@
   "citation": [
     {
       "@type": "SoftwareSourceCode",
-      "datePublished": "2026",
       "author": [
         {
           "@type": "Person",
@@ -441,8 +440,8 @@
           "familyName": "Mercer"
         }
       ],
-      "name": "pairwiseLLM: Pairwise comparison tools for large language model-based writing evaluation",
-      "url": "https://doi.org/10.32614/CRAN.package.pairwiseLLM",
+      "name": "pairwiseLLM: Pairwise writing quality comparisons with large language models",
+      "url": "https://github.com/shmercer/pairwiseLLM",
       "description": "R package version 1.6.0"
     }
   ],

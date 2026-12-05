@@ -54,6 +54,23 @@ candidates. This entry records GitHub preparation only.
   per-pair retry limit, fixed-schedule inference, explicit-engine fallback,
   and site snapshot verification. Maintainer PR review remains pending.
 
+### Citation and checklist follow-up
+
+- The installed 1.6.0 software citation now matches the README's GitHub
+  citation. The repository's machine-readable software citation points to
+  the same source. The CRAN listing is for 1.3.1, and the GitHub citation
+  uses the repository URL while the 1.6.0 tag is pending.
+- On R 4.6.2, built a source archive with `R CMD build --no-build-vignettes
+  --no-manual` and installed it into a temporary library with `R CMD INSTALL`.
+  The source, archive and installed `CITATION` files matched byte for byte.
+  Installed `utils::citation("pairwiseLLM")` matched the README's formatted
+  citation, and its BibTeX entry reported version 1.6.0 and the GitHub URL.
+  This targeted check supplements the original candidate evidence above.
+- Verified both dispatch paths from the checked-in workflows. Preparation
+  site rendering is local because a manual pkgdown run can deploy its selected
+  ref to `gh-pages`. The separate R-CMD-check dispatch can run Extended before
+  tagging. Neither workflow was dispatched for this follow-up.
+
 ### Prior evidence and remaining platform risk
 
 - Both hosted Linux and macOS release jobs for #345 finished `Status: OK` on
@@ -111,10 +128,14 @@ candidates. This entry records GitHub preparation only.
    record dependency resolution, install/load and a synthetic modeling example.
    Carry the prior Windows/oldrel and real Stan evidence when the relevant
    executable code and contracts still match. If they change, refresh the
-   affected evidence on the intended tag commit. The existing manual
-   `R-CMD-check.yaml` dispatch can cover Windows and oldrel in advance when the
-   earlier evidence is insufficient.
-3. With maintainer approval, create and push the annotated `v1.6.0` tag at the
+   affected evidence on the intended tag commit. The separate manual
+   `R-CMD-check.yaml` dispatch can run the five-lane Extended matrix on a
+   selected ref before tagging when the earlier evidence is insufficient.
+   Record the checkout SHA for that run.
+3. Render the preparation site locally. Keep `pkgdown.yaml` dispatch off the
+   preparation branch. Its deployment step can write the selected ref's site
+   to `gh-pages` on a manual run.
+4. With maintainer approval, create and push the annotated `v1.6.0` tag at the
    recorded `master` commit. This starts the existing five-lane Extended check.
 
 ### Before publishing the GitHub Release
