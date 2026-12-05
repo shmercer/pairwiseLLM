@@ -14,6 +14,16 @@ test_that("the installed console is found through every discovery source", {
   expected <- list(executable = absolute, version = "0.1.0a3",
                    schemas = list(control_envelope = 1L, stderr_event = 1L))
   expect_identical(backend(console), expected)
+  if (Sys.info()[["sysname"]] == "Linux") {
+    expect_true(any(charToRaw(directory) > as.raw(127L)))
+    tagged <- console
+    Encoding(tagged) <- "UTF-8"
+    expect_identical(backend(tagged), expected)
+
+    link <- file.path(withr::local_tempdir(), "judgmentllm-link")
+    expect_true(file.symlink(console, link))
+    expect_identical(backend(link), expected)
+  }
   withr::local_dir(directory)
   expect_identical(backend(file.path(".", basename(console))), expected)
   withr::local_options(pairwisellm.backend = console)

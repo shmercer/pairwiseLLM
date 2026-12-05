@@ -97,18 +97,26 @@ resolve_backend_file <- function(path) {
       !grepl(separator, path, useBytes = TRUE)) return(NULL)
 
   tryCatch({
+    # Pass filesystem bytes to POSIX realpath and access. Removing the tag
+    # keeps base R from translating UTF-8 paths under an ASCII locale.
+    if (!windows && Encoding(path) %in% c("UTF-8", "bytes")) Encoding(path) <- "unknown"
     path <- path.expand(path)
     if (windows && !grepl("\\.exe$", path, ignore.case = TRUE, useBytes = TRUE)) return(NULL)
-    type <- fs::file_info(path, fail = FALSE, follow = FALSE)$type
+    type <- backend_file_type(path)
     if (!type %in% c("file", "symlink")) return(NULL)
     resolved <- normalizePath(path, winslash = "/", mustWork = TRUE)
     if (backend_file_is_executable(resolved)) resolved
   }, warning = function(w) NULL, error = function(e) NULL)
 }
 
+backend_file_type <- function(path) {
+  # fs converts unmarked paths to UTF-8. On POSIX give its stat call bytes.
+  if (.Platform$OS.type == "unix") Encoding(path) <- "bytes"
+  fs::file_info(path, fail = FALSE, follow = FALSE)$type
+}
+
 backend_file_is_executable <- function(path) {
-  isTRUE(fs::file_info(path, fail = FALSE, follow = FALSE)$type == "file") &&
-    file.access(path, mode = 1L) == 0L
+  isTRUE(backend_file_type(path) == "file") && file.access(path, mode = 1L) == 0L
 }
 
 # The version string verifies the CLI protocol. The wheel hash verifies the artifact.
@@ -130,6 +138,14 @@ check_backend_version <- function(stdout, expected) {
   version
 }
 
+backend_json_object <- function(value) {
+  !is.null(names(value)) && !anyDuplicated(names(value))
+}
+
+backend_json_string <- function(value) {
+  is.character(value) && length(value) == 1L
+}
+
 # Decode the common control envelope. Command-specific payloads belong to
 # their callers. Keep exit status and stderr in the separate process result.
 parse_backend_control <- function(stdout, command) {
@@ -145,18 +161,45 @@ parse_backend_control <- function(stdout, command) {
       class = "pairwisellm_unsupported_backend_schema", expected_schema = expected
     ))
   }
-  fields <- c("schema_version", "command", "status", "run_id", "run_status",
-              "artifacts", "data", "error")
-  if (is.null(names(envelope)) || anyDuplicated(names(envelope)) ||
-      !all(fields %in% names(envelope)) ||
-      !identical(envelope$command, command) ||
-      !is.character(envelope$status) || length(envelope$status) != 1L ||
-      !envelope$status %in% c("ok", "partial", "error") ||
-      is.null(names(envelope$data)) || is.null(names(envelope$artifacts))) {
+  invalid_control <- function() {
     stop(errorCondition(
       "JudgmentLLM returned an invalid control response.",
       class = "pairwisellm_invalid_backend_control"
     ))
+  }
+  fields <- c("schema_version", "command", "status", "run_id", "run_status",
+              "artifacts", "data", "error")
+  run_states <- c("created", "submitted", "running", "completed", "partial", "failed", "cancelled")
+  if (!backend_json_object(envelope) ||
+      !all(fields %in% names(envelope)) ||
+      !backend_json_string(envelope$command) ||
+      !identical(envelope$command, command) ||
+      !backend_json_string(envelope$status) ||
+      !envelope$status %in% c("ok", "partial", "error") ||
+      !(is.null(envelope$run_id) || backend_json_string(envelope$run_id)) ||
+      !(is.null(envelope$run_status) ||
+        (backend_json_string(envelope$run_status) && envelope$run_status %in% run_states)) ||
+      !backend_json_object(envelope$artifacts) || !backend_json_object(envelope$data)) {
+    invalid_control()
+  }
+  # Artifact references are nullable absolute paths on POSIX or Windows.
+  absolute_path <- r"{^(/|[A-Za-z]:[/\\]|\\\\[^/\\]+[/\\][^/\\]+)}"
+  valid_artifacts <- vapply(envelope$artifacts, function(path) {
+    is.null(path) || (backend_json_string(path) && grepl(absolute_path, path, useBytes = TRUE))
+  }, logical(1L))
+  if (!all(valid_artifacts)) invalid_control()
+
+  error <- envelope$error
+  if (!is.null(error)) {
+    categories <- c("usage", "validation", "unsupported_capability", "not_found", "execution",
+                    "partial_completion", "interrupted", "internal")
+    if (!backend_json_object(error) ||
+        !setequal(names(error), c("category", "message", "retryable")) ||
+        !backend_json_string(error$category) || !error$category %in% categories ||
+        !backend_json_string(error$message) ||
+        !is.logical(error$retryable) || length(error$retryable) != 1L) {
+      invalid_control()
+    }
   }
   envelope
 }

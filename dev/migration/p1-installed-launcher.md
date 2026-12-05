@@ -34,7 +34,8 @@ installations.
 
 From the package root, use an R library with package and test dependencies,
 Python 3.11 or later, and a local uv cache containing the wheel's core runtime
-dependencies. The example creates a new library and venv for each run.
+dependencies. The Linux example uses an installed console in a non-ASCII
+directory and runs the focused tests under both the C and C.UTF-8 locales.
 
 ```sh
 set -eu
@@ -43,19 +44,17 @@ expected=$(Rscript --vanilla -e 'cat(jsonlite::read_json("inst/judgmentllm-compa
 printf '%s  %s\n' "$expected" "$wheel" | sha256sum --check --strict
 lane=$(mktemp -d)
 mkdir "$lane/R-library"
-uv venv --offline "$lane/backend space ; literal"
-uv pip install --offline --python "$lane/backend space ; literal/bin/python" "$wheel"
+backend="$lane/backend café space ; literal"
+uv venv --offline "$backend"
+uv pip install --offline --python "$backend/bin/python" "$wheel"
 R CMD INSTALL --install-tests -l "$lane/R-library" .
-R_LIBS="$lane/R-library" Rscript --vanilla -e '
-  testthat::test_package("pairwiseLLM", filter = "^0050-judgmentllm-contract$",
-                         stop_on_failure = TRUE, stop_on_warning = TRUE)
-'
-R_LIBS="$lane/R-library" \
-PAIRWISELLM_TEST_JUDGMENTLLM="$lane/backend space ; literal/bin/judgmentllm" \
-  Rscript --vanilla -e '
-    testthat::test_package("pairwiseLLM", filter = "^0051-judgmentllm-installed$",
+for locale in C C.UTF-8; do
+  LC_ALL="$locale" R_LIBS="$lane/R-library" \
+    PAIRWISELLM_TEST_JUDGMENTLLM="$backend/bin/judgmentllm" Rscript --vanilla -e '
+      testthat::test_package("pairwiseLLM", filter = "^005[01]-judgmentllm-",
                            stop_on_failure = TRUE, stop_on_warning = TRUE)
-  '
+    '
+done
 ```
 
 On macOS use `shasum -a 256 -c` for the digest. On Windows, select the
