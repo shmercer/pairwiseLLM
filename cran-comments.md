@@ -56,15 +56,15 @@ candidates. This entry records GitHub preparation only.
 
 ### Citation and checklist follow-up
 
-- The installed 1.6.0 software citation now matches the README's GitHub
-  citation. The repository's machine-readable software citation points to
-  the same source. The CRAN listing is for 1.3.1, and the GitHub citation
-  uses the repository URL while the 1.6.0 tag is pending.
+- The 1.6.0 software citation and the repository's machine-readable
+  citation point to GitHub, not CRAN. The CRAN listing is for 1.3.1.
+  The citation uses the repository URL while the 1.6.0 tag is pending.
 - On R 4.6.2, built a source archive with `R CMD build --no-build-vignettes
   --no-manual` and installed it into a temporary library with `R CMD INSTALL`.
   The source, archive and installed `CITATION` files matched byte for byte.
-  Installed `utils::citation("pairwiseLLM")` matched the README's formatted
-  citation, and its BibTeX entry reported version 1.6.0 and the GitHub URL.
+  The stored citation `textVersion` matches the README. The installed
+  `utils::citation("pairwiseLLM")` output and BibTeX confirm the author,
+  year, title, version 1.6.0, and GitHub repository URL.
   This targeted check supplements the original candidate evidence above.
 - Verified both dispatch paths from the checked-in workflows. Preparation
   site rendering is local because a manual pkgdown run can deploy its selected
