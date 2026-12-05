@@ -1,369 +1,262 @@
 # Changelog
 
-## pairwiseLLM (development version)
-
-- Document OpenAI Decisions and TypeSafe Jev setup, probability
-  interpretation, live collection, caching and recovery
-  ([\#337](https://github.com/shmercer/pairwiseLLM/issues/337)). The
-  dated October 16 synthetic pilot confirms compatibility for
-  `gpt-6-luna`/`decisions` and `jev-1.13.0`/`systemone`, with differing
-  reversal consistency; it does not establish probability calibration or
-  educational validity. Offline qualification extends bulk request
-  integrity, modeling compatibility and privacy regressions. Default
-  saved runs omit raw responses; in-memory failure objects can still
-  contain sensitive provider content when serialized by callers.
-
-- OpenAI Decisions and TypeSafe Jev support bounded concurrent live
-  collection through
-  [`submit_llm_pairs()`](https://shmercer.github.io/pairwiseLLM/reference/submit_llm_pairs.md)
-  and provider wrappers
-  ([\#336](https://github.com/shmercer/pairwiseLLM/issues/336)). Shared
-  integrity validation binds every transmission and saved result to its
-  scientific request. Locked atomic RDS journals preserve full
-  probabilities, valid results and attempt history; CSV exports can be
-  rebuilt safely. Retry budgets survive restarts, including at most one
-  automatic reissue of ambiguous interrupted work. Optional
-  promises/later enable concurrency; filelock is required for saved
-  decision runs. See
-  [`?decision_bulk`](https://shmercer.github.io/pairwiseLLM/reference/decision_bulk.md)
-  for controls, recovery guarantees and privacy limitations.
-
-- Single-pair comparisons support opt-in `backend = "typesafe"` and the
-  direct
-  [`typesafe_compare_pair_live()`](https://shmercer.github.io/pairwiseLLM/reference/typesafe_compare_pair_live.md)
-  helper ([\#335](https://github.com/shmercer/pairwiseLLM/issues/335)).
-  The default is versioned `jev-1.13.0`; explicit Jev versions and
-  documented moving aliases are supported without availability
-  guarantees or fallback. `TYPESAFE_API_KEY` is included in credential
-  checks. Jev reuses the shared decision prompt, request-to-wire
-  integrity checks, response parser, and probability-preserving
-  normalization. TypeSafe overload/rate-limit retries preserve validated
-  bytes; existing OpenAI Decisions, generative endpoints, and binary
-  modeling are unchanged. Resumable live bulk execution is available;
-  managed Batch remains unsupported.
-
-- Single-pair OpenAI comparisons now support opt-in
-  `endpoint = "decisions"` with `gpt-6-luna`
-  ([\#334](https://github.com/shmercer/pairwiseLLM/issues/334)). The
-  frozen decision instructions, selected winner, both probabilities,
-  independent confidence, usage and provenance are retained. Scientific
-  request bodies and final serialized bytes are checked before HTTP,
-  including retries. Unsupported controls fail early; existing
-  generative endpoints are unchanged. Resumable live bulk Decisions is
-  available; managed Batch remains unsupported.
-
-- Internal decision-model foundations freeze the approved
-  `decision_cj_v1` instructions and construct equivalent offline OpenAI
-  Decisions/TypeSafe Jev requests
-  ([\#333](https://github.com/shmercer/pairwiseLLM/issues/333)). Parsers
-  retain both probabilities, the selected winner, independent
-  confidence, and sample-free request provenance. Strict identity and
-  completeness checks exclude malformed, refused, or
-  choice/probability-mismatched decisions from model evidence. Existing
-  generative defaults and binary BT inputs are preserved; live
-  integration and resumable execution use these contracts.
-
-- Require `rlang >= 1.3.0` for stable linked-input and runtime hashing,
-  and optional `withr >= 3.0.3` for correct local RNG restoration.
-  `glmnet` remains optional without a new minimum version. macOS CI
-  updates its dependencies through the existing installer without
-  installing recursive optional packages.
-
-- Failed verification of linking hashes with recorded pre-1.3.0 rlang
-  provenance now reports a distinct
-  `pairwiseLLM_link_hash_incompatibility` error, including
-  stored/current versions and explicit recovery guidance. New standalone
-  rubric references record hash-engine provenance. Existing hashes and
-  artifacts are never migrated; mismatches without an established
-  version incompatibility remain integrity errors.
-
-- Frequentist BT bootstrap refits reuse item contrasts and pair designs
-  within each call
-  ([\#324](https://github.com/shmercer/pairwiseLLM/issues/324)). Indexed
-  counts replace repeated aggregation, and alpha information matrices
-  use the equivalent weighted graph Laplacian. Original Firth mean bias
-  reduction, all-pairs alpha pseudo-counts, solver controls, uncertainty
-  checks and public interfaces are preserved. Frozen-source oracles and
-  offline benchmarks cover numerical equivalence and worker scaling.
-
-- Direct `trueskill_p50` and `trueskill_pollitt` candidate scoring
-  validates and aligns the TrueSkill state once per candidate vector
-  ([\#326](https://github.com/shmercer/pairwiseLLM/issues/326)). Frozen
-  scalar references check exact probabilities, pair selection,
-  presentation order, diagnostics and RNG behavior. An offline benchmark
-  measures scoring, complete selection and synthetic trajectories;
-  fitting and stopping rules are unchanged.
-
-- OpenAI Batch disables implicit prompt caching by default for verified
-  GPT-5.6 and later model IDs
-  ([\#318](https://github.com/shmercer/pairwiseLLM/issues/318)).
-  `prompt_caching = "implicit"` restores provider caching; recognized
-  earlier models keep their defaults and cannot explicitly disable
-  caching. Unknown IDs require the explicit opt-in. Validation occurs
-  before IO, and segmented submissions/retries preserve the policy.
-  Parsed results now include `prompt_cache_write_tokens` alongside
-  cached reads from both endpoints, with `NA` for missing usage. The
-  advanced batch guide explains model-specific cache rates and Batch
-  pricing. Live APIs, frozen requests and study libraries are unchanged;
-  savings depend on observed usage.
-
-- Five-arm synthetic qualification
-  ([\#317](https://github.com/shmercer/pairwiseLLM/issues/317)) checks
-  matched initialization, outcome-leakage boundaries, Pollitt selection,
-  evidence budgets and continuation across the connected-bootstrap
-  boundary. The warm-start guide now executes all five arms with B
-  defined as mean exposures per item: `floor(B * N / 2)` total committed
-  pairs, including bootstrap. The tree benchmark separately reports
-  unprofiled wall time, fresh-process peak RSS and cumulative
-  allocations. These are package engineering checks, not estimates of
-  study effects.
-
-- An internal frozen predictive spanning-tree builder
-  ([\#315](https://github.com/shmercer/pairwiseLLM/issues/315)) ranks
-  allowed edges using initial TrueSkill probabilities near one third or
-  two thirds. Degree caps start at two and double only when stalled;
-  exact ties are seeded, recorded orientations are retained, and
-  diagnostics describe relaxation and exposure. Construction uses only
-  permitted endpoints and frozen predictions. Public
-  `bootstrap_policy = "predictive_connected"` integration
-  ([\#316](https://github.com/shmercer/pairwiseLLM/issues/316)) requires
-  a selectable replay reservoir, coherent predictive TrueSkill
-  uncertainty and Pollitt subsequent pairing. Existing bootstrap
-  defaults are unchanged.
-
-- Adaptive ranking can opt into
-  `warm_start_trueskill = "predictive_distribution"` to initialize
-  item-specific TrueSkill uncertainty from saved predictive prior SD
-  ([\#314](https://github.com/shmercer/pairwiseLLM/issues/314)). Model
-  input requires explicit SD; prebuilt priors retain their stored SD.
-  Versioned mapping and SD provenance survive validated resume without
-  remapping. Legacy initialization, BTL prior rules, and bootstrap
-  behavior are unchanged.
-
-- A new integrated CJ workflow guide connects pair selection,
-  frequentist and Bayesian estimation, SSR and EAP reliability,
-  empirical score recovery, scale dispersion, schedule-aware bootstrap,
-  and held-out predictive evaluation
-  ([\#306](https://github.com/shmercer/pairwiseLLM/issues/306)). Seeded
-  offline examples include experimental lapse-model interior and
-  boundary fits. Topic guides and reference help link to the shared
-  conceptual entry point; statistical implementations, defaults,
-  dependencies, and version are unchanged.
-
-- `fit_bt_model(engine = "lapse")` adds an experimental unpenalized
-  frequentist prototype matching the Bayesian `btl_e_b` likelihood
-  ([\#305](https://github.com/shmercer/pairwiseLLM/issues/305)). Bounded
-  optimization estimates centered item strengths, positional bias and
-  lapse probability. Valid epsilon-zero boundary fits retain point
-  estimates and predictions with explicit nonregular uncertainty status;
-  ordinary joint SEs and covariance are unavailable. Interior fits
-  retain validated joint uncertainty. Genuine numerical and
-  identification failures still fail closed. Conventional SSR and
-  simple-BT bootstrap integration remain unavailable. The unchanged
-  frozen qualification recovered all 450 cases: 352 interior and 98
-  boundary fits, with no numerical or recovery failures. Numerical
-  tolerances and the original evidence are preserved. Existing defaults,
-  dependencies and package version are unchanged.
-
-- [`bootstrap_bt_model()`](https://shmercer.github.io/pairwiseLLM/reference/bootstrap_bt_model.md)
-  adds provider-free, schedule-aware parametric BT bias correction
-  ([\#304](https://github.com/shmercer/pairwiseLLM/issues/304)). Fixed
-  schedules retain their pairs; adaptive replicates rerun canonical
-  selection, state updates and scheduled refits from frozen
-  initialization. Results include centered corrections, Monte Carlo
-  summaries, explicit failed-replicate diagnostics and reproducible
-  seeds, with optional parallel execution and artifact retention. See
-  the new bootstrap guide.
-
-- `fit_bt_model(engine = "alpha", alpha = ...)` adds Hamilton-style
-  alpha-adjusted Bradley-Terry estimation for adaptive schedules
-  ([\#303](https://github.com/shmercer/pairwiseLLM/issues/303)),
-  including explicit penalty settings, centered covariance/SEs,
-  numerical diagnostics and pairwise prediction. SEs are model-based
-  conditional on the realized comparison graph; schedule-aware
-  uncertainty remains separate from these model-based SEs. Numerical
-  failures retain auditable diagnostics without changing estimators.
-  Existing engine defaults and optional dependencies are unchanged.
-
-- `fit_bt_model(engine = "brglm2")` adds genuine Firth mean bias
-  reduction for random/nonadaptive schedules
-  ([\#307](https://github.com/shmercer/pairwiseLLM/issues/307)), using
-  optional brglm2. Fits include centered covariance/SEs, estimator
-  provenance, SSR, and pairwise
-  [`predict()`](https://rdrr.io/r/stats/predict.html). Connected
-  separated data are supported. Valid equal-strength fits retain
-  predictions and uncertainty with explicitly unavailable SSR. Existing
-  engine defaults and fallback behavior are unchanged.
-
-- Frequentist BT fits now expose independently checked scale-separation
-  reliability (SSR), its variance components, and engine/settings
-  provenance
-  ([\#302](https://github.com/shmercer/pairwiseLLM/issues/302)).
-  [`scale_separation_reliability()`](https://shmercer.github.io/pairwiseLLM/reference/scale_separation_reliability.md)
-  provides the calculation directly, and `fit_bt_model(sirt_eps = ...)`
-  makes sirt’s epsilon adjustment explicit while retaining legacy calls.
-  Disconnected comparisons and invalid/nonfinite reliability inputs now
-  error, including fixed-theta sirt fits with missing SEs. Explicit
-  engines never fall back; negative SSR remains unmodified.
-
-- Hybrid starvation reports now distinguish unused arithmetic pair
-  capacity from the restrictions encountered in each attempted candidate
-  pool ([\#298](https://github.com/shmercer/pairwiseLLM/issues/298)).
-  Use `summarize_adaptive(state, include_starvation = TRUE)` for the
-  optional report. Fixed-budget guidance explains why repeat rules can
-  stop a run early; selection rules, default summaries and existing log
-  formats are unchanged.
-
-- Hybrid pairing no longer stops when exploration misses pairs that are
-  still eligible
-  ([\#296](https://github.com/shmercer/pairwiseLLM/issues/296)). After
-  trying every fallback, it uses the usual exploitation rule to choose
-  from the last eligible pool. Existing successful selections, pairing
-  limits and saved-session formats are unchanged.
-
-- E2/E3 Gaussian prediction uses deterministic, error-budgeted
-  quadrature refinement to resolve global-tolerance failures on valid
-  saved fits
-  ([\#294](https://github.com/shmercer/pairwiseLLM/issues/294)). The
-  prediction target and requested global tolerances are unchanged; old
-  serialized fits remain usable without refitting or changing their
-  hashes.
-
-- Sampler draws are now stored as plain numeric matrices in BTL fit
-  contracts, preserving values and item alignment. This fixes standalone
-  linked-reference preparation for real CmdStan fits without relaxing
-  serialization checks or requiring new sampling to canonicalize
-  existing draws
-  ([\#292](https://github.com/shmercer/pairwiseLLM/issues/292)).
-
-- [`prepare_linked_rubric_reference()`](https://shmercer.github.io/pairwiseLLM/reference/prepare_linked_rubric_reference.md)
-  saves a completed standalone Bayesian ranking as a reusable reference
-  for `linked_anchors` rubric calibration. This includes rankings based
-  on pooled historical comparisons. E1, E2, and E3 can use the same
-  saved reference with their respective inputs
-  ([\#290](https://github.com/shmercer/pairwiseLLM/issues/290)).
-
-- New standalone fits record the comparisons used in each refit so
-  reference preparation can verify them. Older standalone fits must be
-  refitted from their original comparisons before becoming reusable
-  linked references; their existing same-set uses and adaptive Phase A
-  reference support are unchanged.
-
 ## pairwiseLLM 1.6.0
 
-### Breaking changes to linking
+### Linking across sets
 
-- Removed the anchored-joint estimator, its priors, initialization and
-  estimator-specific selection machinery. Saved anchored-joint Phase B
-  sessions cannot be resumed, reported or used for rubric scoring.
-  Restart from compatible original Phase A artifacts and intentionally
-  supplied cross-set comparisons. The Phase B posterior is never
-  silently migrated into a new method.
-- Linking requires an explicit method: `fixed_shape_offset` (E1),
-  `gaussian_posterior_bridge` (E2), or `joint_offset` (E3). There is no
-  default until the downstream study applies its frozen selection rule
+- Linking requires you to choose `fixed_shape_offset` (E1),
+  `gaussian_posterior_bridge` (E2), or `joint_offset` (E3). Method
+  selection for the downstream study remains subject to its frozen
+  selection rule
   ([\#273](https://github.com/shmercer/pairwiseLLM/issues/273)).
-- Adaptive Phase B D-optimal selection, including legacy aliases, is
-  unavailable pending separate selector validation. Explicit-evidence
-  fitting and continuation remain available. Ordinary within-set
-  adaptive ranking and Phase A preparation retain their existing
-  behavior.
-
-### Three linking methods
-
-- Added
-  [`prepare_link_input()`](https://shmercer.github.io/pairwiseLLM/reference/prepare_link_input.md),
+  Adaptive Phase B D-optimal selection, including legacy aliases, is
+  disabled pending separate validation. Explicit-evidence fitting and
+  append-only continuation are available, as are ordinary within-set
+  adaptive ranking and Phase A preparation
+  ([\#280](https://github.com/shmercer/pairwiseLLM/issues/280),
+  [\#274](https://github.com/shmercer/pairwiseLLM/issues/274),
+  [\#281](https://github.com/shmercer/pairwiseLLM/issues/281)).
+- The anchored-joint estimator and its priors, initialization and
+  selectors were removed. To replace a saved anchored-joint Phase B
+  session, start a new session from compatible original Phase A
+  artifacts and intentionally supplied cross-set judgments. Legacy Phase
+  B posteriors cannot be resumed, reported, used for rubric scoring, or
+  automatically migrated
+  ([\#274](https://github.com/shmercer/pairwiseLLM/issues/274)).
+- [`prepare_link_input()`](https://shmercer.github.io/pairwiseLLM/reference/prepare_link_input.md),
   [`fit_link()`](https://shmercer.github.io/pairwiseLLM/reference/fit_link.md)
   and
   [`predict_link()`](https://shmercer.github.io/pairwiseLLM/reference/predict_link.md)
-  to separate link estimation from pair selection. Inputs identify
-  hub/spoke samples, compatible Phase A information, explicit ordered
-  cross-set judgments and fixed shared judge settings. Each method uses
-  an explicit offset and enforces single-use evidence.
-- E1 estimates only the offset, using adaptive one-dimensional
-  quadrature and posterior-integrated prediction. It accepts Phase A
-  point scores or compatible artifacts. Its uncertainty is conditional
-  on fixed Phase A scores.
-- E2 uses saved joint posterior draws to construct full-covariance
-  Gaussian bridges. Only cross-set judgments enter its new likelihood.
-  MAP/Laplace fitting propagates approximate shape and offset
-  uncertainty; covariance jitter is bounded and recorded, with no
-  fallback to separate marginal standard errors.
-- E3 jointly fits the original raw within-set and cross-set comparisons,
-  each once, under compatible original model/prior assumptions.
-  MAP/Laplace fitting uses deterministic optimization, analytic
-  derivatives and observed-Hessian checks. An explicitly selected
-  `engine = "mcmc"` supplies a matching optional Stan audit model,
-  sampler diagnostics and retained serializable draws.
-- All methods preserve the offset prior at zero cross-set evidence and
-  report that the link is not identified. Numerical failures and missing
-  uncertainty are explicit; no engine silently falls back to another
-  estimator.
-
-### Sessions, reporting and rubric scoring
-
-- Added
-  [`start_link_session()`](https://shmercer.github.io/pairwiseLLM/reference/start_link_session.md),
+  separate estimation from pair selection. Inputs identify the hub and
+  spoke, compatible Phase A evidence, ordered cross-set judgments and
+  shared judge settings. All three estimators use an explicit offset,
+  enforce single-use evidence, and retain the offset prior at zero
+  cross-set evidence, when the link is unidentified. Numerical failures
+  and unavailable uncertainty are reported explicitly.
+- E1 estimates only the offset using adaptive one-dimensional quadrature
+  and integrates predictions over its posterior. It accepts Phase A
+  point scores or compatible artifacts. Its intervals are conditional on
+  fixed Phase A scores and cannot satisfy a full-uncertainty reliability
+  criterion
+  ([\#276](https://github.com/shmercer/pairwiseLLM/issues/276)).
+- E2 builds full-covariance Gaussian bridges from saved joint posterior
+  draws and uses only cross-set judgments in the new likelihood. Its
+  MAP/Laplace fit propagates approximate shape and offset uncertainty,
+  with bounded, recorded covariance jitter. Marginal standard errors
+  alone cannot replace joint draws
+  ([\#277](https://github.com/shmercer/pairwiseLLM/issues/277)).
+- E3 jointly fits the original raw within-set and cross-set judgments,
+  each once, under compatible original model and prior assumptions. Its
+  MAP/Laplace fit uses deterministic optimization and observed-Hessian
+  checks. The optional `engine = "mcmc"` runs a matching Stan model and
+  retains sampler diagnostics and serializable draws. Estimator or
+  engine failures never trigger a fallback
+  ([\#278](https://github.com/shmercer/pairwiseLLM/issues/278)).
+- [`start_link_session()`](https://shmercer.github.io/pairwiseLLM/reference/start_link_session.md),
   [`resume_link_session()`](https://shmercer.github.io/pairwiseLLM/reference/start_link_session.md),
   [`save_link_session()`](https://shmercer.github.io/pairwiseLLM/reference/save_link_session.md)
   and
   [`load_link_session()`](https://shmercer.github.io/pairwiseLLM/reference/save_link_session.md)
-  for exact save/load and append-only continuation. Unchanged resume
-  reuses the saved result. Multi-spoke sessions preserve separate
-  hub/spoke fits, and statuses describe the caller’s workflow without
-  enabling automatic stopping.
-- Common input, result and session schemas use version 1.
-  Estimator-neutral logs and summaries replace obsolete anchored-joint
-  fields with estimator identity, offset estimates, uncertainty scope,
-  fit diagnostics and evidence counts/hashes. `theta_link_eap` aliases
-  `theta_link_mean`: posterior averages for E1/E3-MCMC, MAP locations
-  for E2/E3 Laplace. Unknown source provenance remains missing.
-- Linked rubric scoring reuses the exact original hub calibration on
-  valid linked spoke scores. Compatible Phase A artifacts can be reused
-  where they retain the selected method’s required points, joint draws
-  or original raw observations.
-- Probe and stopping adapters consume common results, preserve
-  presentation order, and keep held-out outcomes outside fitting. E1
-  conditional uncertainty cannot satisfy a full-uncertainty reliability
-  criterion. These adapters do not enable or validate adaptive Phase B
-  selection or stopping.
+  support exact persistence and append-only continuation. Resuming
+  unchanged evidence reuses the saved fit. Multiple spokes retain
+  separate hub/spoke fits. Version 1 input, result and session schemas
+  use estimator-neutral logs and summaries that record uncertainty
+  scope, fit diagnostics, evidence counts and hashes, and retain missing
+  provenance as missing. `theta_link_eap` aliases `theta_link_mean`,
+  which gives posterior averages for E1 and E3-MCMC and MAP locations
+  for E2 and E3 Laplace
+  ([\#279](https://github.com/shmercer/pairwiseLLM/issues/279)).
+- Linked rubric scoring reuses the original hub calibration. Phase A
+  inputs must retain the selected method’s required point scores, joint
+  draws or raw observations.
+  [`prepare_linked_rubric_reference()`](https://shmercer.github.io/pairwiseLLM/reference/prepare_linked_rubric_reference.md)
+  also verifies completed standalone Bayesian rankings, including pooled
+  historical comparisons, for reuse by all three methods. Older
+  standalone fits without fit-time evidence identity must be refitted
+  from the original comparisons for this new use. Existing same-set and
+  adaptive Phase A reference use is preserved
+  ([\#290](https://github.com/shmercer/pairwiseLLM/issues/290)).
+- Probe and stopping adapters preserve presentation order and keep
+  held-out judgments out of fitting. Session statuses describe workflow
+  progress. Adaptive Phase B selection and stopping remain outside the
+  adapters’ validation. See the linking usage and design guides,
+  `inst/linking-contract.md`, and the synthetic
+  `scripts/linking-release-smoke.R` runner for exact revision pinning.
+  Provider-free invariance and known-offset simulations and optional
+  real E3-MCMC audits cover the estimators without selecting a default
+  ([\#281](https://github.com/shmercer/pairwiseLLM/issues/281)).
+- E2/E3 Gaussian prediction now uses deterministic, error-budgeted
+  refinement for valid saved fits that exceeded the global quadrature
+  tolerance. The prediction target and requested tolerances are
+  preserved, and affected fits can be used without refitting or changing
+  their hashes
+  ([\#294](https://github.com/shmercer/pairwiseLLM/issues/294)). Sampler
+  draws in standalone BTL fit contracts are stored as plain numeric
+  matrices, preserving values and item alignment for linked-reference
+  verification
+  ([\#292](https://github.com/shmercer/pairwiseLLM/issues/292)).
+- The package requires `rlang >= 1.3.0` for stable linking hashes, and
+  workflows that use `withr` require `withr >= 3.0.3` for local RNG
+  restoration. A failed hash check with recorded pre-1.3.0 provenance
+  raises `pairwiseLLM_link_hash_incompatibility` with versions and
+  recovery guidance. Keep original files and rebuild from verified
+  original inputs in a compatible environment as directed. New
+  standalone references record hash-engine provenance. Existing hashes
+  are never rewritten, and failures without corroborating version
+  evidence remain integrity errors. `glmnet` remains optional with no
+  new version floor
+  ([\#330](https://github.com/shmercer/pairwiseLLM/issues/330)).
 
-### Validation and documentation
+### Decision-model comparisons and provider recovery
 
-- Added a shared provider-free release matrix for invariance, repeated
-  judgments, evidence single-use, known-offset simulations and
-  integration. Real optional E3-MCMC audits cover density agreement, MAP
-  parity, symmetry, repeated likelihood information and seeded
-  repeatability. Tests never request provider judgments.
-- Rewrote linking usage guides with offline examples for all three
-  methods and practical save/resume guidance. Expanded the design guide
-  with full statistical models and plain-language explanations; audited
-  the series’ rubric and README changes for the same accessible style.
-- Added an inspectable downstream linking contract and standalone
-  synthetic smoke runner that records the exact package revision for
-  candidate production pinning.
+- Opt in to OpenAI `endpoint = "decisions"` with `gpt-6-luna`, or
+  `backend = "typesafe"` /
+  [`typesafe_compare_pair_live()`](https://shmercer.github.io/pairwiseLLM/reference/typesafe_compare_pair_live.md)
+  with Jev. TypeSafe defaults to the versioned `jev-1.13.0` and uses
+  `TYPESAFE_API_KEY`. Explicit versions and documented moving aliases
+  are accepted without fallback or availability guarantees. These
+  endpoints use the shared frozen `decision_cj_v1` instructions and
+  retain the selected winner, both probabilities, independent
+  confidence, usage and sample-free request provenance. BT and adaptive
+  models still use the binary winner, without probability weighting.
+  Invalid, refused or inconsistent decisions are excluded. Existing
+  generative defaults are preserved
+  ([\#333](https://github.com/shmercer/pairwiseLLM/issues/333)–#335).
+- Use
+  [`submit_llm_pairs()`](https://shmercer.github.io/pairwiseLLM/reference/submit_llm_pairs.md)
+  or the provider live wrappers for bounded collection. Shared
+  validation checks scientific requests and final serialized bytes
+  before each send, including retries. Optional `promises` and `later`
+  enable concurrent execution. Saved runs require `filelock` and use
+  locked, atomic RDS journals with rebuildable CSV exports. Valid
+  results and retry budgets survive restarts. At most one automatic
+  reissue per ambiguous pair is permitted across restarts, and it can be
+  disabled. This offers no exactly-once guarantee. Managed Batch is
+  unavailable for these endpoints. See
+  [`?decision_bulk`](https://shmercer.github.io/pairwiseLLM/reference/decision_bulk.md)
+  for recovery and privacy details
+  ([\#336](https://github.com/shmercer/pairwiseLLM/issues/336)).
+- Default checkpoints and ordinary exports omit raw provider responses.
+  In-memory failures can still contain sensitive provider content and
+  source text if callers serialize the complete result. The October 16,
+  2026 synthetic pilot observed compatibility for
+  `gpt-6-luna`/`decisions` and `jev-1.13.0`/`systemone` with different
+  reversal consistency. It did not establish probability calibration,
+  educational validity or present provider availability. See the model
+  compatibility and provider recovery guides
+  ([\#337](https://github.com/shmercer/pairwiseLLM/issues/337)).
+- OpenAI Batch disables implicit prompt caching by default for verified
+  GPT-5.6 and later model IDs. Use `prompt_caching = "implicit"` to
+  restore provider caching or to submit unknown IDs. Recognized earlier
+  models keep provider defaults and do not support explicitly disabling
+  caching. Segments and retries preserve the validated setting. Parsed
+  usage includes `prompt_cache_write_tokens` and cached reads, with `NA`
+  for missing usage. Savings depend on observed usage. See the advanced
+  batch guide for cache rates and Batch pricing
+  ([\#318](https://github.com/shmercer/pairwiseLLM/issues/318)).
 
-### Bug fixes
+### Frequentist Bradley–Terry estimation and reliability
 
-- Keep each item in exactly one ranking band when the top band includes
-  every item. Added regression tests for recovery, diagnostics and
-  numerical failures, and removed unreachable execution code behind the
-  Phase B selection gate.
-- Rubric Phase A imports verify evidence hashes against the original
-  stored table before normalization, preserving valid artifacts with
-  different serialized table attributes. Tampered evidence still fails
-  validation.
-- Warm-start glmnet tuning invalidates only verified nonconvergent
-  inner-fold lambda tails. Selection requires complete converged
-  evidence across all folds; full audits retain candidate eligibility
-  and convergence evidence. Reference-path failures and selected-lambda
-  refit failures remain fatal
-  ([\#271](https://github.com/shmercer/pairwiseLLM/issues/271)).
-- Increased the internal warm-start glmnet iteration ceiling from
-  100,000 to 10,000,000 while preserving the 1e-12 convergence
-  threshold, exact lambda paths and strict convergence checks
+- [`fit_bt_model()`](https://shmercer.github.io/pairwiseLLM/reference/fit_bt_model.md)
+  reports scale-separation reliability (SSR), variance components and
+  estimator provenance. Use
+  [`scale_separation_reliability()`](https://shmercer.github.io/pairwiseLLM/reference/scale_separation_reliability.md)
+  directly or `sirt_eps` to specify sirt’s epsilon adjustment.
+  Disconnected comparisons and invalid or missing reliability inputs
+  fail explicitly. Explicit engines never fall back. Negative SSR
+  remains visible, and a high SSR alone does not establish ranking
+  accuracy ([\#302](https://github.com/shmercer/pairwiseLLM/issues/302),
+  [\#306](https://github.com/shmercer/pairwiseLLM/issues/306)).
+- Optional `engine = "brglm2"` gives Firth mean bias reduction for
+  random or nonadaptive comparisons, including connected separated data.
+  Equal-strength fits retain predictions and uncertainty while reporting
+  SSR as unavailable
+  ([\#307](https://github.com/shmercer/pairwiseLLM/issues/307)).
+  `engine = "alpha"` adds Hamilton-style alpha adjustment for adaptive
+  schedules with an explicit penalty. Its model-based standard errors
+  are conditional on the realized graph
+  ([\#303](https://github.com/shmercer/pairwiseLLM/issues/303)). Both
+  expose centered covariance, standard errors, diagnostics and pairwise
+  prediction.
+- Experimental `engine = "lapse"` fits centered strengths, position bias
+  and lapse probability using the Bayesian `btl_e_b` likelihood without
+  a penalty. Valid zero-lapse boundary fits retain point estimates and
+  predictions, with nonregular uncertainty flagged and ordinary joint
+  SEs and covariance unavailable. Valid interior fits retain joint
+  uncertainty. Conventional SSR and simple-BT bootstrap integration are
+  unavailable for this engine. The frozen synthetic qualification
+  recovered 352 interior and 98 boundary fits with no numerical or
+  recovery failures. This is prototype evidence
+  ([\#305](https://github.com/shmercer/pairwiseLLM/issues/305)).
+- [`bootstrap_bt_model()`](https://shmercer.github.io/pairwiseLLM/reference/bootstrap_bt_model.md)
+  adds provider-free parametric bias correction. Fixed replicates retain
+  outcome-independent scheduled pairs. Adaptive replicates replay
+  selection, state updates and scheduled refits from the frozen
+  initialization. The result includes centered corrections, Monte Carlo
+  summaries, failed-replicate diagnostics, reproducible seeds, optional
+  parallel execution and optional artifact retention. Refits reuse pair
+  designs, and adaptive execution reuses setup and accepts caller-owned
+  worker pools through `executor`. Frozen oracles check numerical and
+  reproducibility contracts for the optimizations
+  ([\#304](https://github.com/shmercer/pairwiseLLM/issues/304),
+  [\#324](https://github.com/shmercer/pairwiseLLM/issues/324),
+  [\#325](https://github.com/shmercer/pairwiseLLM/issues/325)). See the
+  bootstrap guide and the integrated CJ guide for offline examples and
+  interpretation of reliability and held-out evaluation.
+
+### Adaptive pairing and warm starts
+
+- `warm_start_trueskill = "predictive_distribution"` initializes
+  item-specific TrueSkill uncertainty from predictive prior SDs. Model
+  input requires explicit SDs, and prebuilt priors retain their stored
+  SDs. Versioned mapping and SD provenance survive validated resume
+  ([\#314](https://github.com/shmercer/pairwiseLLM/issues/314)).
+- `bootstrap_policy = "predictive_connected"` builds an outcome-blind
+  spanning tree from permitted pairs and frozen predictions near one
+  third and two thirds. Degree caps start at two and relax when stalled.
+  Exact ties use a seed, and saved diagnostics retain orientations and
+  exposure. This policy requires a selectable replay reservoir, coherent
+  predictive TrueSkill uncertainty and Pollitt subsequent pairing.
+  Existing initialization and bootstrap defaults are preserved
+  ([\#315](https://github.com/shmercer/pairwiseLLM/issues/315),
+  [\#316](https://github.com/shmercer/pairwiseLLM/issues/316)).
+- The warm-start guide runs five synthetic arms. For B mean exposures
+  per item and N items, the budget is `floor(B * N / 2)` committed
+  pairs, including bootstrap. Qualification checks matched
+  initialization, outcome leakage, budgets and continuation. Timing and
+  memory benchmarks document engineering performance. The synthetic
+  trajectories do not estimate study effects
+  ([\#317](https://github.com/shmercer/pairwiseLLM/issues/317)).
+- Hybrid pairing recovers eligible pairs missed by exploration and uses
+  the usual exploitation rule if the fallback pools still leave viable
+  pairs. `summarize_adaptive(state, include_starvation = TRUE)`
+  distinguishes unused arithmetic capacity from restrictions in
+  attempted pools. A fixed budget can end early under repeat rules
+  ([\#296](https://github.com/shmercer/pairwiseLLM/issues/296),
+  [\#298](https://github.com/shmercer/pairwiseLLM/issues/298)).
+- Direct `trueskill_p50` and `trueskill_pollitt` scoring aligns and
+  validates the TrueSkill state once per candidate vector. Frozen scalar
+  oracles verify exact probabilities, selection, orientation,
+  diagnostics and RNG behavior
+  ([\#326](https://github.com/shmercer/pairwiseLLM/issues/326)).
+- Warm-start glmnet tuning excludes only verified nonconvergent
+  inner-fold lambda tails and requires complete converged evidence
+  across all folds for selection. Reference-path and selected-lambda
+  refit failures remain fatal. Audits retain convergence and candidate
+  eligibility. The internal iteration ceiling is now 10,000,000, with
+  the 1e-12 threshold and exact lambda paths preserved
   ([\#268](https://github.com/shmercer/pairwiseLLM/issues/268),
   [\#271](https://github.com/shmercer/pairwiseLLM/issues/271)).
+
+### Other fixes
+
+- Keep each item in exactly one adaptive ranking band even when the top
+  band covers the whole set
+  ([\#281](https://github.com/shmercer/pairwiseLLM/issues/281)).
+- Verify rubric Phase A evidence hashes against the original stored
+  table before normalization, so compatible serialized table attributes
+  are accepted while tampered evidence still fails verification
+  ([\#281](https://github.com/shmercer/pairwiseLLM/issues/281)).
 
 ## pairwiseLLM 1.5.2
 

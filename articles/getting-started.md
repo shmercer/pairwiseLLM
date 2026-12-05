@@ -23,14 +23,28 @@ experimental lapse-model options.
 
 ## Install the tools for this example
 
-Use **R 4.4 or later**. Install the package and the optional `sirt`
-modeling engine once, then load pairwiseLLM in each new R session:
+Use **R 4.4 or later**. To follow this guide with the stable GitHub
+version, install 1.6.0 once the `v1.6.0` tag is available. Install the
+optional `sirt` modeling engine separately and load pairwiseLLM in each
+new R session.
 
 ``` r
 
-install.packages(c("pairwiseLLM", "sirt"))
+# install.packages("pak")
+pak::pak("shmercer/pairwiseLLM@v1.6.0")
+install.packages("sirt")
 library(pairwiseLLM)
 ```
+
+For the version distributed through CRAN, use
+`install.packages("pairwiseLLM")` and consult the guides bundled with
+that version via `browseVignettes("pairwiseLLM")`. The development
+branch (`shmercer/pairwiseLLM@master`) changes over time. Record the tag
+and resolved commit, or the exact CRAN version, along with R and
+dependency versions for a reproducible analysis. See the [README
+installation
+guide](https://github.com/shmercer/pairwiseLLM#installation) for more on
+pinning.
 
 You do not need CmdStan, Python, or an LLM account for this first
 example. Bayesian and adaptive analyses have additional setup described

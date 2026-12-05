@@ -87,7 +87,7 @@ fixed$provenance[c("mode", "seed", "pairing_strategy", "refit", "versions")]
 #> 
 #> $versions
 #>           R pairwiseLLM       stats 
-#>     "4.6.1"     "1.6.0"     "4.6.1"
+#>     "4.6.2"     "1.6.0"     "4.6.2"
 ```
 
 The fitted object supplies both the generating scores and the estimator
@@ -161,7 +161,7 @@ adaptive$provenance[c("mode", "seed", "pairing_strategy", "refit", "versions")]
 #> 
 #> $versions
 #>           R pairwiseLLM       stats 
-#>     "4.6.1"     "1.6.0"     "4.6.1"
+#>     "4.6.2"     "1.6.0"     "4.6.2"
 ```
 
 The initial connected pairs and their presentations stay fixed across

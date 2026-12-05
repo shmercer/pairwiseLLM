@@ -58,5 +58,5 @@ cat(example_openai_batch_output[1], "\n")
 tmp <- tempfile(fileext = ".jsonl")
 writeLines(example_openai_batch_output, con = tmp)
 tmp
-#> [1] "/tmp/RtmpqsYGiS/file19ab79f502db.jsonl"
+#> [1] "/tmp/Rtmp9M7f2q/file1eb6389c7380.jsonl"
 ```

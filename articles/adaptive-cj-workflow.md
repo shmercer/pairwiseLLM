@@ -280,15 +280,15 @@ summarize_bt_fit(fixed_fit)
 #> # A tibble: 6 × 6
 #>   ID      theta    se  rank engine reliability
 #>   <chr>   <dbl> <dbl> <int> <chr>        <dbl>
-#> 1 a     -0.535  0.403     6 alpha        0.590
+#> 1 a     -0.535  0.403     5 alpha        0.590
 #> 2 b     -0.358  0.396     4 alpha        0.590
-#> 3 c     -0.535  0.403     5 alpha        0.590
+#> 3 c     -0.535  0.403     6 alpha        0.590
 #> 4 d     -0.0136 0.391     3 alpha        0.590
 #> 5 e      0.333  0.398     2 alpha        0.590
 #> 6 f      1.11   0.460     1 alpha        0.590
 fixed_fit$provenance[c("engine_version", "package_version", "adjustment")]
 #> $engine_version
-#> [1] "4.6.1"
+#> [1] "4.6.2"
 #> 
 #> $package_version
 #> [1] "1.6.0"
@@ -801,7 +801,7 @@ fixed_boot$provenance[c("mode", "seed", "pairing_strategy", "refit", "versions")
 #> 
 #> $versions
 #>           R pairwiseLLM       stats 
-#>     "4.6.1"     "1.6.0"     "4.6.1"
+#>     "4.6.2"     "1.6.0"     "4.6.2"
 ```
 
 An adaptive schedule depends on earlier outcomes. Its bootstrap must
@@ -861,7 +861,7 @@ adaptive_boot$provenance[c("mode", "seed", "pairing_strategy", "refit", "version
 #> 
 #> $versions
 #>           R pairwiseLLM       stats 
-#>     "4.6.1"     "1.6.0"     "4.6.1"
+#>     "4.6.2"     "1.6.0"     "4.6.2"
 ```
 
 The pristine initial connected pairs and presentations remain fixed;

@@ -159,7 +159,7 @@ digits to round-trip R doubles with a correctly rounded decimal reader.
 Some readers (including base numeric conversion on macOS ARM in
 qualification) can change the last bit. For exact numeric CSV recovery,
 read columns as character and decode probability cells with
-[`jsonlite::parse_json()`](https://jeroen.r-universe.dev/jsonlite/reference/read_json.html);
+[`jsonlite::parse_json()`](https://rdrr.io/pkg/jsonlite/man/read_json.html);
 use RDS for exact native recovery. Read IDs as character to preserve
 leading zeros. A missing or torn CSV export is rebuilt from RDS on
 resume. Journal envelopes are RDS lists with a SHA-256 and serialized

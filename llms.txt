@@ -15,21 +15,46 @@ for a step-by-step walkthrough using your own data.
 
 ## Installation
 
-The package requires **R \>= 4.4**. Install the published CRAN release
-with:
+The package requires **R \>= 4.4**. Choose the source that matches the
+version you need.
+
+**GitHub stable (1.6.0).** Once the `v1.6.0` tag is available, use the
+command below to install that version. See [GitHub
+Releases](https://github.com/shmercer/pairwiseLLM/releases) for
+published versions and the
+[changelog](https://shmercer.github.io/pairwiseLLM/news/index.html) for
+changes and compatibility notes.
+
+``` r
+
+# install.packages("pak")
+pak::pak("shmercer/pairwiseLLM@v1.6.0")
+```
+
+**CRAN.** This installs the version currently distributed by CRAN, which
+can differ from the GitHub release described here.
 
 ``` r
 
 install.packages("pairwiseLLM")
 ```
 
-For the development version on GitHub:
+**GitHub development.** The `master` branch changes over time. For a
+repeatable development install, replace `master` with the full commit
+SHA.
 
 ``` r
 
 # install.packages("pak")
-pak::pak("shmercer/pairwiseLLM")
+pak::pak("shmercer/pairwiseLLM@master")
 ```
+
+For reproducible analyses, record the tag and resolved commit (or the
+exact CRAN version), R and dependency versions, estimator and settings,
+and random seeds. Keep the original comparison evidence and saved
+artifacts. For provider runs, record the model ID, endpoint, prompt and
+request settings. Package pinning alone cannot reproduce a remote model
+response, and provider aliases can change.
 
 Optional tools depend on your task. The example below uses `sirt` for a
 Bradley–Terry model. Bayesian and adaptive workflows additionally need

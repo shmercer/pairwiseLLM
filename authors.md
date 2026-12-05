@@ -10,16 +10,14 @@
 Source:
 [`inst/CITATION`](https://github.com/shmercer/pairwiseLLM/blob/master/inst/CITATION)
 
-Mercer, S. H. (2026). \*pairwiseLLM: Pairwise comparison tools for large
-language model-based writing evaluation\* (Version 1.6.0) \[R package;
-Computer software\]. Comprehensive R Archive Network.
-https://doi.org/10.32614/CRAN.package.pairwiseLLM
+Mercer, S. H. (2026). \*pairwiseLLM: Pairwise writing quality
+comparisons with large language models\* (Version 1.6.0) \[R package;
+Computer software\]. https://github.com/shmercer/pairwiseLLM
 
     @Manual{,
-      title = {pairwiseLLM: Pairwise comparison tools for large language model-based writing evaluation},
+      title = {pairwiseLLM: Pairwise writing quality comparisons with large language models},
       author = {Sterett H. Mercer},
       year = {2026},
       note = {R package version 1.6.0},
-      url = {https://doi.org/10.32614/CRAN.package.pairwiseLLM},
-      organization = {Comprehensive R Archive Network},
+      url = {https://github.com/shmercer/pairwiseLLM},
     }
