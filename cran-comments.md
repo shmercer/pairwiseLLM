@@ -1,3 +1,147 @@
+## GitHub release preparation for pairwiseLLM 1.6.0 (#346)
+
+The pre-migration release candidate is one documentation and release-records
+commit on `release/prepare-v1.6.0`, based on
+`3cf49a9a2559f341e30f2e77e8df2ad4883ab7f5`. `DESCRIPTION` is already at 1.6.0.
+The last published GitHub release is `v1.3.1`. The 1.6.0 GitHub tag and release
+are pending maintainer approval. Publish the 1.6.0 section of `NEWS.md` as the
+release notes when the gates below are met.
+
+`CRAN-SUBMISSION` is the September 6, 2026 record for 1.3.1. The 1.5.2, 1.5.1
+and 1.5.0 preparation notes below are historical, including their "current"
+headings, coverage figures and pending checks. They record work on those
+candidates. This entry records GitHub preparation only.
+
+### Local candidate evidence
+
+- On Pop!_OS 24.04 x86-64 with R 4.6.2, one `R CMD build --no-manual`
+  rebuilt all 16 vignettes and produced `pairwiseLLM_1.6.0.tar.gz`. The archive
+  SHA-256 is `1064a5470225c5ca3ccfe5295508ed3fba0f295d27d23a3395259aad837ae6bf`.
+  The archive predates final NEWS wording edits from local review.
+  The executable package, rendered README and vignette source match the final
+  candidate, and the stable site includes the final NEWS wording.
+- `R CMD check --no-manual` on that archive finished `Status: OK`, with
+  39,386 passing installed-package expectations, 74 skips, and zero failures
+  or test warnings. It checked examples and rebuilt the vignettes. The skips
+  covered local socket availability (16), checkout-only material, and opt-in
+  Stan and Python integration. The dependency check completed using installed
+  packages after the offline CRAN index lookup failed. The PDF manual was
+  outside this check.
+- The focused checkout decision-lock tests (3073) passed all 19 expectations
+  with local PSOCK enabled. They exercised contention, termination of a
+  test-owned child, and restart under the same retry budget using mocked provider
+  transport. The other socket-dependent skips retain the prior platform evidence.
+- Regenerated `README.md` with `pkgload::load_all()` and
+  `rmarkdown::render("README.Rmd", output_options = list(html_preview = FALSE),
+  quiet = TRUE)`. The checkout documentation tests passed 579 expectations,
+  with one skip for the absent historical Task 07 export audit. The NEWS file
+  has one 1.6.0 section, and its sections from 1.5.2 onward are byte-identical
+  to the base.
+- The stable pkgdown 2.2.1 build rendered all 16 articles, reference pages,
+  and the final changelog. A local link audit checked 183 HTML files with no
+  missing targets or anchors. The offline build reused cached JavaScript, used
+  a local CRAN sidebar link and omitted the remote CRAN date lookup. Builds
+  remained outside the checkout.
+- The existing opt-in E3 Stan audit (6021) passed all 56 expectations on R
+  4.6.2, cmdstanr 0.9.0 and CmdStan 2.38.0. It used the installed candidate
+  package, synthetic evidence, a cached executable matched to the shipped Stan
+  source, and at most two single-threaded chains at once. The test harness
+  warned that the installed package was outside the checkout containing the
+  tests. This run exercises real sampling with the local toolchain. Compiling
+  from scratch and testing other platforms remain separate evidence.
+- An independent local review checked the release claims against merged source,
+  the historical NEWS boundary and the CI triggers. The review clarified the
+  per-pair retry limit, fixed-schedule inference, explicit-engine fallback,
+  and site snapshot verification. Maintainer PR review remains pending.
+
+### Prior evidence and remaining platform risk
+
+- Both hosted Linux and macOS release jobs for #345 finished `Status: OK` on
+  R 4.6.1. They checked merge-test SHA
+  `ae4ce1c2247473c51712fe0a1904e1a9cbf70f52`, whose patch matches the approved
+  base's patch from the same parent. The base also has a successful pkgdown
+  deploy run.
+  The unpublished candidate needs its own review-ready PR checks.
+  [Hosted check](https://github.com/shmercer/pairwiseLLM/actions/runs/39309184224),
+  [base site build](https://github.com/shmercer/pairwiseLLM/actions/runs/39309468929).
+- The five-lane local #344 qualification on
+  `da60ae3cab3b3e57c73f55c4f9e9f8d179a620ba` reported clean Linux release
+  (R 4.6.1), Linux oldrel (4.5.3), advisory R-devel (`r90668`), Windows
+  Server 2022 UCRT (4.6.1) and experimental macOS x86_64 (4.6.1) checks.
+  The two subsequent changes in `R/` remove Roxygen comments. The earlier run
+  remains applicable to the executable source. Windows remains relevant for
+  locks, subprocesses, atomic checkpoint replacement and compiled dependencies.
+  The release matrix's `oldrel-1` moves over time and the 4.5.3 evidence does
+  not exercise the declared R 4.4 floor. The #330 dependency-floor qualification
+  also used R 4.5.3 (rlang 1.3.0, withr 3.0.3, glmnet 4.1-10).
+  [Five-lane results](https://github.com/shmercer/pairwiseLLM/pull/344),
+  [dependency qualification](https://github.com/shmercer/pairwiseLLM/pull/330).
+- Optional fitting engines and compatible artifact loading depend on the
+  installed packages and numerical environment. Routine checks exercise the
+  installed frequentist, rubric and warm-start engines. Real E3-MCMC parity
+  is opt-in (`PAIRWISELLM_TEST_E3_STAN=true`, test 6021) and depends on CmdStan
+  and a C++17 toolchain. Keep the earlier #289 real Stan parity evidence with
+  its tested SHA `32b0fab35c2554c63a45dbba79bf242f1f275a21`. The Stan program,
+  sampler implementation and parity tests are unchanged. Shared linking code
+  has changed since then, so the prior audit supports the sampler and model
+  without freshly qualifying the full optional path. Synthetic sampler fixtures
+  cover interfaces and persistence only. Optional Python extraction needs its
+  own pinned environment. Portable prediction has a separate contract.
+  [Linking qualification](https://github.com/shmercer/pairwiseLLM/pull/289).
+- Keep the October 16, 2026 synthetic OpenAI Decisions and TypeSafe Jev pilot
+  with its exact models, endpoints and tested SHA
+  `8a220cb2a6ebdf55faed4d1712ce4e23c2b2dd79`. Offline contracts cover validation
+  of transmitted requests, probability retention, binary ingest, retries,
+  checkpoints and privacy behavior. The pilot cannot establish current service
+  availability, probability calibration or educational validity. September 5
+  generative-provider smoke evidence belongs to 1.3.1. A new live call is
+  unnecessary for this documentation candidate.
+  [Decision qualification](https://github.com/shmercer/pairwiseLLM/pull/344).
+
+### Before tagging
+
+1. Open a review-ready PR against protected `master`. Have an independent
+   reviewer check the NEWS and compatibility claims, install paths and local
+   evidence. Require green `ubuntu-latest (release)` and `macOS-latest (release)`
+   checks for the final PR head and verify the checkout used by those jobs.
+2. Verify the protected merge commit and reviewed tree, `DESCRIPTION` 1.6.0,
+   and the absence of a `v1.6.0` tag and release. Resolve any significant
+   package or documentation failure before tagging. Run a targeted offline
+   R 4.4 compatibility check on that tree with compatible dependencies and
+   record dependency resolution, install/load and a synthetic modeling example.
+   Carry the prior Windows/oldrel and real Stan evidence when the relevant
+   executable code and contracts still match. If they change, refresh the
+   affected evidence on the intended tag commit. The existing manual
+   `R-CMD-check.yaml` dispatch can cover Windows and oldrel in advance when the
+   earlier evidence is insufficient.
+3. With maintainer approval, create and push the annotated `v1.6.0` tag at the
+   recorded `master` commit. This starts the existing five-lane Extended check.
+
+### Before publishing the GitHub Release
+
+1. Confirm that the tag resolves to the approved merge SHA. Inspect the tag's
+   Extended workflow jobs for macOS release, Windows release, Ubuntu release
+   and Ubuntu `oldrel-1`. Require clean blocking lanes and inspect Ubuntu
+   R-devel separately because the workflow tolerates its failure. Record the
+   tested R versions, SHA, results and any advisory findings. A latest workflow
+   badge or a prior run cannot substitute for the tag run.
+2. In an isolated library, use `pak::pak("shmercer/pairwiseLLM@v1.6.0")`, check
+   the resolved SHA and version, and run the bundled Getting Started synthetic
+   BT example. Verify the stable site home, guide, reference and changelog, and
+   confirm the draft release notes match the 1.6.0 NEWS. Publish the GitHub
+   Release only after maintainer approval. CRAN submission is a separate process.
+
+### Preserve the site before migration
+
+Use the successful `master` pkgdown deployment of the release tree as the
+snapshot. Record its source SHA, workflow run and `gh-pages` commit. Save a copy
+of the built site so the same pages can be restored. At migration cutover, pause
+automatic pkgdown updates from `master` and keep serving the existing
+`gh-pages` branch at its current URL. Verify that it serves the recorded release
+snapshot and restore that snapshot if a later deployment replaced it. Verify
+that the home, articles, reference and changelog still resolve. The current
+trigger and deployment are in `.github/workflows/pkgdown.yaml`.
+
 ## Release preparation: pairwiseLLM 1.5.2
 
 This release completes issue #259: the additive 46-feature writing_features_v2,
