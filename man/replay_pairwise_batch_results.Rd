@@ -52,6 +52,7 @@ Other installed backend:
 \code{\link[=pairwise_template]{pairwise_template()}},
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},
 \code{\link[=validate_pairwise]{validate_pairwise()}},
+\code{\link[=write_pairwise_decisions_run_ref]{write_pairwise_decisions_run_ref()}},
 \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}},
 \code{\link[=write_pairwise_responses]{write_pairwise_responses()}}
 }

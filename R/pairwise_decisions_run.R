@@ -1,0 +1,183 @@
+#' Save, inspect and recover an original grouped OpenAI Decisions run
+#'
+#' @param run_id Exact JudgmentLLM run ID recorded for the original dispatch.
+#' @param store Original local JudgmentLLM store.
+#' @param source_manifest_sha256 SHA-256 recorded for the original executable
+#'   manifest.
+#' @param schedule_file Schedule saved before dispatch by
+#'   [write_pairwise_decisions_schedule()].
+#' @param path New file in which to save the versioned JSON reference.
+#' @param reference Path to a saved reference file.
+#' @param executable Installed console path for [pairwisellm_backend()].
+#' @return The writer invisibly returns the reference path. Status returns the
+#'   reference, durable run state, sealed settings and the CLI's local status
+#'   detail. Recovery returns that status, the original R `pairs`, the ordered
+#'   backend `occurrences` and the V5 `provenance` cut manifest.
+#' @details Keep the reference, schedule and original store together. The
+#'   reference records their absolute locations and the seals for the
+#'   executable manifest, configuration and schedule. Record the ID and
+#'   executable seal from the original dispatch. Associating an interrupted
+#'   launch also requires an independently recorded ID and seal.
+#'
+#'   Status only queries local state and verifies the saved commitments.
+#'   Recovery also asks JudgmentLLM to export the sealed occurrence crosswalk,
+#'   including members without results, and verifies it against the entire
+#'   saved schedule. The provenance export can publish immutable audit files
+#'   in the original store. Status and the cut are separate reads and may
+#'   reflect different points in an active run. Both operations work in a new
+#'   R session without credentials, the original config or the dispatch inputs.
+#'
+#'   Recovery is limited to local inspection and export. It returns planned
+#'   identities and provenance, including for interrupted and partial runs.
+#'   Use [import_pairwise_decisions_results()] to verify and admit recorded
+#'   outcomes. This interface supports grouped
+#'   RunSpec V4 OpenAI Decisions with execution mode `live`.
+#' @seealso [write_pairwise_decisions_schedule()], [import_pairwise_decisions_results()]
+#' @family installed backend
+#' @export
+write_pairwise_decisions_run_ref <- function(run_id, store, source_manifest_sha256,
+                                             schedule_file, path, executable = NULL) {
+  if (!pairwise_id(run_id) || !pairwise_sha256(source_manifest_sha256)) {
+    pairwise_decisions_run_error("the original run ID and executable manifest seal")
+  }
+  spec <- list(kind = "pairwise_grouped_decisions_run", schema_version = 1L,
+               backend = read_backend_pin()$backend, run_id = run_id,
+               store = pairwise_base_dir(store), source_manifest_sha256 = source_manifest_sha256,
+               schedule_file = pairwise_path(schedule_file, "schedule_file"))
+  target <- pairwise_decisions_run_target(spec, executable)
+  spec$configuration_sha256 <- target$settings$configuration_sha256
+  spec$schedule_sha256 <- target$source$schedule_sha256
+  pairwise_write_file(path, function(con) writeBin(charToRaw(pairwise_jsonl_line(spec)), con))
+}
+
+#' @rdname write_pairwise_decisions_run_ref
+#' @export
+pairwise_decisions_status <- function(reference, executable = NULL) {
+  ref <- pairwise_decisions_read_run_ref(reference)
+  target <- pairwise_decisions_run_target(ref, executable)
+  pairwise_decisions_run_status(ref, target)
+}
+
+#' @rdname write_pairwise_decisions_run_ref
+#' @export
+recover_pairwise_decisions_run <- function(reference, executable = NULL) {
+  ref <- pairwise_decisions_read_run_ref(reference)
+  target <- pairwise_decisions_run_target(ref, executable)
+  schemas <- target$backend$schemas
+  seal <- ref$source_manifest_sha256
+  report <- pairwise_decisions_run_query(target$backend, ref, c("results", "provenance"),
+                                        "--include-occurrences")
+  cut <- pairwise_decisions_bundle(report$data, schemas, ref$store, ref$run_id, seal, grouped = TRUE)
+  if (!identical(cut$directory, target$directory)) pairwise_decisions_run_error("the original run directory")
+  source <- pairwise_decisions_source(cut, target$schedule, schemas, ref$run_id, seal,
+                                     ref$store, ref$schedule_file)
+  occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
+  schedule <- pairwise_bind_decisions_occurrences(target$schedule, occurrences, source, schemas, ref$run_id)
+  list(status = pairwise_decisions_run_status(ref, target), pairs = target$pairs,
+       occurrences = schedule$occurrences, provenance = cut$manifest)
+}
+
+pairwise_decisions_run_error <- function(part) {
+  stop(errorCondition(
+    sprintf("Could not verify %s for the original grouped OpenAI Decisions run.", part),
+    class = "pairwisellm_unverified_decisions_run"
+  ))
+}
+
+pairwise_decisions_read_run_ref <- function(reference) {
+  ref <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"))
+  fields <- c("kind", "schema_version", "backend", "run_id", "store", "source_manifest_sha256",
+              "schedule_file", "configuration_sha256", "schedule_sha256")
+  if (!backend_json_object(ref) || anyDuplicated(names(ref)) || !setequal(names(ref), fields) ||
+      !identical(ref$kind, "pairwise_grouped_decisions_run") || !identical(ref$schema_version, 1L) ||
+      !identical(ref$backend, read_backend_pin()$backend) || !pairwise_id(ref$run_id) ||
+      !all(vapply(ref[c("source_manifest_sha256", "configuration_sha256", "schedule_sha256")],
+                  pairwise_sha256, logical(1L))) ||
+      !identical(ref$store, pairwise_base_dir(ref$store)) ||
+      !identical(ref$schedule_file, pairwise_path(ref$schedule_file, "schedule_file"))) {
+    pairwise_decisions_run_error("the saved reference")
+  }
+  ref
+}
+
+pairwise_decisions_run_query <- function(backend, ref, command, extra = character()) {
+  args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store), extra, "--json")
+  pairwise_batch_query(backend, command, args, ref$run_id, pairwise_decisions_run_error)
+}
+
+pairwise_decisions_run_target <- function(ref, executable) {
+  backend <- pairwisellm_backend(executable)
+  status <- pairwise_decisions_run_query(backend, ref, c("runs", "status"))
+  paths <- status$artifacts
+  if (!all(vapply(paths[c("store", "run_directory", "manifest")], pairwise_string, logical(1L))) ||
+      !identical(pairwise_path(paths$store, "store"), ref$store)) {
+    pairwise_decisions_run_error("the original store")
+  }
+  directory <- pairwise_path(paths$run_directory, "run_directory")
+  prefix <- paste0(sub("/$", "", ref$store), "/runs/")
+  manifest <- paste0(directory, "/manifest.json")
+  if (!startsWith(directory, prefix) || !pairwise_sha256(substring(directory, nchar(prefix) + 1L)) ||
+      !identical(pairwise_path(paths$manifest, "manifest"), manifest)) {
+    pairwise_decisions_run_error("the original run directory")
+  }
+
+  m <- pairwise_decisions_source_manifest(manifest, backend$schemas, ref$run_id, ref$source_manifest_sha256)
+  data <- status$data
+  decisions <- data[["decisions"]]
+  if (is.null(status$run_status) || !identical(data[["task_kind"]], m$task_kind) ||
+      !pairwise_batch_same(data, m$generation, c("provider", "endpoint", "model")) ||
+      !identical(data[["capture"]], m$capture) || !backend_json_object(decisions) ||
+      !identical(decisions[["detail_version"]], 1L) ||
+      !identical(decisions[["logical_tasks"]], m$logical_task_count) ||
+      !identical(decisions[["presentations"]], m[["presentation_count"]])) {
+    pairwise_decisions_run_error("the Decisions status")
+  }
+  pairs <- pairwise_read_decisions_schedule(ref$schedule_file)
+  schedule <- pairwise_grouped_decisions_schedule(pairs)
+  source <- pairwise_decisions_schedule_source(m, schedule, ref$store, ref$schedule_file)
+  if (!pairwise_sha256(m[["configuration_sha256"]]) ||
+      (!is.null(ref$configuration_sha256) &&
+       !identical(ref$configuration_sha256, m$configuration_sha256)) ||
+      (!is.null(ref$schedule_sha256) && !identical(ref$schedule_sha256, source$schedule_sha256))) {
+    pairwise_decisions_run_error("the saved settings and schedule seals")
+  }
+  list(backend = backend, directory = directory, status = status,
+       settings = m[c("configuration_sha256", "generation", "execution", "capture", "allow_ties")],
+       pairs = pairs, schedule = schedule, source = source)
+}
+
+pairwise_decisions_run_status <- function(ref, target) {
+  list(reference = ref, run_status = target$status$run_status,
+       settings = target$settings, data = target$status$data)
+}
+
+pairwise_read_decisions_schedule <- function(path) {
+  fail <- function() pairwise_decisions_run_error("the saved scientific schedule")
+  size <- file.size(pairwise_os_path(path))
+  if (!pairwise_batch_count(size) || size == 0 || size >= .Machine$integer.max) fail()
+  bytes <- pairwise_batch_read_bytes(path, size, archive = FALSE)
+  if (length(bytes) != size || any(bytes == as.raw(0L))) fail()
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  record <- pairwise_decisions_jsonl_record(text)
+  if (!backend_json_object(record) || !identical(record[["kind"]], "pairwise_grouped_decisions_schedule") ||
+      !identical(record[["schema_version"]], 1L) || !pairwise_batch_array(record[["occurrences"]]) ||
+      !length(record$occurrences) ||
+      !all(vapply(record$occurrences, backend_json_object, logical(1L)))) fail()
+
+  rows <- record$occurrences
+  ids <- c("pair_uid", "pair_id", "source_presentation_id", "source_pair_uid",
+           "trait_id", "left_item_id", "right_item_id")
+  column <- function(key, type) {
+    vapply(rows, function(x) x[[key]] %||% fail(), type)
+  }
+  pairs <- lapply(stats::setNames(ids, ids), column, type = "")
+  for (key in c("original_order", "presented_order")) {
+    pairs[[key]] <- lapply(rows, function(x) unlist(x[[key]], use.names = FALSE))
+  }
+  pairs$repetition_index <- column("repetition_index", 0L)
+  pairs$is_reversal <- column("is_reversal", FALSE)
+  groups <- vapply(rows, function(x) x[["reversal_group"]] %||% NA_character_, "")
+  if (any(!is.na(groups))) pairs$reversal_group <- groups
+  tibble::as_tibble(pairs)
+}

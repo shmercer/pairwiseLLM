@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -56,10 +57,11 @@ def respond(request):
     questions = body["questions"]
     mode = os.environ["PAIRWISE_DECISIONS_MODE"]
     receipts = Path(os.environ["PAIRWISE_DECISIONS_RECEIPTS"])
-    if mode == "sched1":
+    sched1 = mode in ("sched1", "sched1_partial", "sched1_interrupt")
+    if sched1:
         calls = len(receipts.read_text().splitlines()) if receipts.exists() else 0
         assert len(questions) == (2 - calls % 2)
-        if calls < 2:
+        if mode == "sched1" and calls < 2:
             capture_partial_cut(
                 os.environ["PAIRWISE_DECISIONS_CUT_STORE"],
                 os.environ["PAIRWISE_DECISIONS_CUT_PATH"] + str(calls),
@@ -86,7 +88,7 @@ def respond(request):
         assert tuple(choice["value"] for choice in question["choices"]) == aliases
         assert "001" not in question["instructions"] and "002" not in question["instructions"]
         p, confidence = (.75, .25), .83
-        if mode in ("grouped", "independent", "sched1"):
+        if sched1 or mode in ("grouped", "independent"):
             for criterion, values in cases.items():
                 if criterion in question["instructions"]:
                     p, confidence = values
@@ -101,6 +103,10 @@ def respond(request):
         if confidence != "omitted":
             answer["confidence"] = confidence
         answers.append(answer)
+    if mode == "sched1_interrupt" and calls == 1:
+        Path(os.environ["PAIRWISE_DECISIONS_TEST_PID"]).write_text(str(os.getpid()))
+        signal.raise_signal(signal.SIGINT)
+        raise asyncio.CancelledError
     if mode == "cut" and winner == 1:
         capture_partial_cut(os.environ["PAIRWISE_DECISIONS_CUT_STORE"],
                             os.environ["PAIRWISE_DECISIONS_CUT_PATH"])

@@ -253,11 +253,7 @@ test_that("installed Decisions cuts distinguish recorded failure, pending work a
   expect_null(p$selected_usage$definitive_failure_id)
 })
 
-test_that("the installed V5 cut binds all of SCHED1 before admitting grouped Decisions", {
-  executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
-  skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
-  folder <- withr::local_tempdir()
-  fixture <- normalizePath(test_path("fixtures", "compare-decisions-350"))
+p2_sched1_inputs <- function(folder, fixture) {
   source <- file.path(fixture, "sched1.jsonl")
   expect_identical(paste0(openssl::sha256(readBin(source, "raw", n = file.size(source)))),
     "4a5e08f7d65b45b932ae4dc91d1681729bb63ec78f3c296dc09d75009042a503")
@@ -276,6 +272,19 @@ test_that("the installed V5 cut binds all of SCHED1 before admitting grouped Dec
   responses <- file.path(folder, "responses.jsonl")
   write_pairwise_responses(data.frame(item_id = c("001", "002"),
     text = c("First synthetic essay.", "Second synthetic essay.")), responses)
+  list(source = source, pairs = pairs, criteria = criteria, responses = responses)
+}
+
+test_that("the installed V5 cut binds all of SCHED1 before admitting grouped Decisions", {
+  executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
+  skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
+  folder <- withr::local_tempdir()
+  fixture <- normalizePath(test_path("fixtures", "compare-decisions-350"))
+  inputs <- p2_sched1_inputs(folder, fixture)
+  source <- inputs$source
+  pairs <- inputs$pairs
+  criteria <- inputs$criteria
+  responses <- inputs$responses
   original_env <- pairwiseLLM:::backend_process_env
   prepare <- function(pairs, folder) {
     dir.create(folder)
@@ -419,4 +428,140 @@ test_that("the installed V5 cut binds all of SCHED1 before admitting grouped Dec
   writeBin(c(original, charToRaw("\n")), artifact)
   expect_error(at_cut(0L, import()), "provenance companion", class = unverified)
   expect_error(import(), "results provenance")
+})
+
+test_that("fresh R recovers the original grouped Decisions schedule after partial and interrupted exits", {
+  executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
+  skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
+  folder <- withr::local_tempdir()
+  fixture <- normalizePath(test_path("fixtures", "compare-decisions-350"))
+  inputs <- p2_sched1_inputs(folder, fixture)
+  store <- file.path(folder, "original store")
+  dir.create(store)
+  saved <- write_pairwise_decisions_schedule(inputs$pairs, inputs$source, store,
+                                             file.path(folder, "schedule.json"))
+  original_env <- pairwiseLLM:::backend_process_env
+
+  dispatch <- function(mode, exit_status) {
+    config <- file.path(folder, paste0(mode, ".json"))
+    write_pairwise_spec(pairwise_spec("openai", "decisions", "gpt-6-luna", inputs$responses, inputs$criteria,
+      schema_version = 4L, capture = "minimal", pair_presentations = saved$pair_presentations,
+      execution = pairwise_execution(mode = "live", concurrency = 1L, explanations = FALSE,
+        request_grouping = list(mode = "auto", max_questions_per_request = 2L))), config)
+    receipts <- file.path(folder, paste0(mode, "-receipts"))
+    pid <- file.path(folder, "process-id")
+    run <- with_mocked_bindings(
+      p2_decisions_run(executable, "run", store, paste0("--config=", config), status = exit_status),
+      backend_process_env = function() c(original_env(), PYTHONPATH = fixture,
+        PAIRWISE_DECISIONS_MODE = mode, PAIRWISE_DECISIONS_RECEIPTS = receipts,
+        PAIRWISE_DECISIONS_TEST_PID = pid),
+      .package = "pairwiseLLM")
+    # Both exits preserve the exact identity in the original control envelope.
+    manifest <- run$artifacts$manifest
+    seal <- paste0(openssl::sha256(readBin(manifest, "raw", n = file.size(manifest))))
+    path <- file.path(folder, paste0(mode, "-ref.json"))
+    write_pairwise_decisions_run_ref(run$run_id, store, seal, saved$schedule_file, path, executable)
+    unlink(config)
+    list(run = run, id = run$run_id, path = path, receipts = receipts, pid = pid)
+  }
+  partial <- dispatch("sched1_partial", 3L)
+  interrupted <- dispatch("sched1_interrupt", 130L)
+  expect_identical(partial$run$status, "partial")
+  expect_identical(interrupted$run$error$category, "interrupted")
+  expect_false(identical(partial$id, interrupted$id))
+  expect_identical(readLines(partial$receipts), rep(c("sched1_partial 2", "sched1_partial 1"), 4L))
+  expect_identical(readLines(interrupted$receipts), c("sched1_interrupt 2", "sched1_interrupt 1"))
+  if (.Platform$OS.type == "unix") {
+    pid <- as.integer(readLines(interrupted$pid, warn = FALSE))
+    expect_false(suppressWarnings(tools::pskill(pid, signal = 0L)))
+  }
+  unlink(c(saved$pair_presentations, inputs$responses))
+
+  # A new R process has only the installed package, the references and the
+  # saved local files. The transport fixture was scoped to the two run calls.
+  script <- file.path(folder, "recover.R")
+  child <- function() {
+    args <- commandArgs(TRUE)
+    library(pairwiseLLM)
+    stopifnot(Sys.getpid() != as.integer(args[5L]))
+    paths <- args[1:2]
+    executable <- args[3L]
+    original <- jsonlite::read_json(paths[1L])
+    files <- function() {
+      paths <- list.files(original$store, recursive = TRUE, all.files = TRUE)
+      paths[!grepl("-(wal|shm)$", paths)]
+    }
+    before <- files()
+    status <- lapply(paths, pairwise_decisions_status, executable = executable)
+    stopifnot(identical(before, files()))
+    recovered <- lapply(paths, recover_pairwise_decisions_run, executable = executable)
+    status_after <- lapply(paths, pairwise_decisions_status, executable = executable)
+    bad_ids <- list(withheld = NULL, unknown = "unknown-run", other = status[[2L]]$reference$run_id)
+    bad_ref <- tempfile(fileext = ".json")
+    identity_errors <- lapply(bad_ids, function(id) {
+      original["run_id"] <- list(id)
+      jsonlite::write_json(original, bad_ref, auto_unbox = TRUE, null = "null")
+      tryCatch(recover_pairwise_decisions_run(bad_ref, executable), error = identity)
+    })
+    saveRDS(list(status = status, recovered = recovered, status_after = status_after,
+                 identity_errors = identity_errors), args[4L])
+  }
+  writeLines(c("options(warn = 2)", deparse(body(child))), script)
+  result <- file.path(folder, "recovered.rds")
+  lib <- dirname(getNamespaceInfo(asNamespace("pairwiseLLM"), "path"))
+  process <- processx::run(file.path(R.home("bin"), "Rscript"),
+    c("--vanilla", script, partial$path, interrupted$path, executable, result, Sys.getpid()),
+    env = c("current", R_LIBS = paste(c(lib, .libPaths()), collapse = .Platform$path.sep)),
+    timeout = 120, error_on_status = FALSE)
+  if (process$status != 0L) stop(process$stdout, process$stderr)
+  evidence <- readRDS(result)
+  expect_identical(vapply(evidence$status, `[[`, "", "run_status")[1L], "partial")
+  expect_true(evidence$status[[2L]]$data$recovery_required)
+  expect_false(isTRUE(evidence$status[[2L]]$data$executor_active))
+  expect_identical(vapply(evidence$status, function(x) x$reference$run_id, ""),
+                   c(partial$id, interrupted$id))
+  expect_identical(vapply(evidence$recovered, function(x) x$provenance$result_high_water_mark, 0L),
+                   c(12L, 14L))
+  expect_identical(vapply(evidence$status, function(x) x$data$results, 0L), c(12L, 2L))
+  expect_s3_class(evidence$identity_errors$withheld, "pairwisellm_unverified_decisions_run")
+  expect_identical(evidence$identity_errors$unknown$category, "not_found")
+  expect_match(conditionMessage(evidence$identity_errors$other), "manifest bytes")
+  for (i in seq_along(evidence$recovered)) {
+    before <- evidence$status[[i]]
+    after <- evidence$status_after[[i]]
+    recovered <- evidence$recovered[[i]]
+    expect_identical(recovered$status$reference, before$reference)
+    expect_identical(recovered$provenance$source_manifest_sha256, before$reference$source_manifest_sha256)
+    expect_identical(before$settings$execution$request_grouping$max_questions_per_request, 2L)
+    expect_identical(before$settings, after$settings)
+    expect_identical(before$run_status, after$run_status)
+    fields <- c("attempts", "results", "requests", "submission_certainty", "retry_operations")
+    expect_identical(before$data[fields], after$data[fields])
+    expect_identical(sort(names(recovered)), c("occurrences", "pairs", "provenance", "status"))
+    expect_identical(recovered$pairs[names(inputs$pairs)], inputs$pairs)
+    expect_length(recovered$occurrences, 12L)
+    expect_identical(vapply(recovered$occurrences, function(x) x$identity$run_id, ""), rep(before$reference$run_id, 12L))
+  }
+
+  ref <- evidence$status[[1L]]$reference
+  expect_error(write_pairwise_decisions_run_ref(NULL, store, ref$source_manifest_sha256,
+    saved$schedule_file, file.path(folder, "withheld.json"), executable), "original run ID")
+  expect_false(file.exists(file.path(folder, "withheld.json")))
+  changed <- file.path(folder, "changed-ref.json")
+  change_ref <- function(field, value) {
+    edited <- ref
+    edited[field] <- list(value)
+    writeLines(pairwiseLLM:::pairwise_jsonl_line(edited), changed, useBytes = TRUE)
+  }
+  for (field in c("configuration_sha256", "schedule_sha256")) {
+    change_ref(field, strrep("0", 64L))
+    expect_error(pairwise_decisions_status(changed, executable), "settings and schedule seals")
+  }
+  expect_error(write_pairwise_decisions_run_ref(partial$id, store, ref$source_manifest_sha256,
+    saved$schedule_file, partial$path, executable), class = "pairwisellm_file_write_failed")
+  expect_identical(jsonlite::read_json(partial$path), ref)
+  writeLines(c(readLines(saved$schedule_file, warn = FALSE), ""), saved$schedule_file, useBytes = TRUE)
+  expect_error(recover_pairwise_decisions_run(partial$path, executable), "schedule commitment")
+  expect_identical(readLines(partial$receipts), rep(c("sched1_partial 2", "sched1_partial 1"), 4L))
+  expect_identical(readLines(interrupted$receipts), c("sched1_interrupt 2", "sched1_interrupt 1"))
 })

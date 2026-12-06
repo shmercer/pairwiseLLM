@@ -1,5 +1,7 @@
 # pairwiseLLM (development version)
 
+* Save grouped OpenAI Decisions run references and verify the original local
+  status and pre-dispatch schedule from a fresh R session (#351).
 * Prepare the migration of provider execution to JudgmentLLM. This foundation
   documents the integration contract and scientific compatibility baseline.
 * GitHub Pages continues to serve the verified v1.6.0 documentation. Use the
