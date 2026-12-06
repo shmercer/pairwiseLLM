@@ -4,7 +4,7 @@ This first [#350](https://github.com/shmercer/pairwiseLLM/issues/350) slice
 starts at pairwiseLLM `02cae1cd42f9dc5e47a0726f16ac12f608cb1fc5` and uses the
 merged [JudgmentLLM #138](https://github.com/shmercer/judgmentLLM/pull/138)
 commit `4274d13e58586c4a2d1962b0a4adf2bffb192cc2`. The locked build uses
-uv 0.13.6 and CPython 3.11.18. The [package pin](../../inst/judgmentllm-compatibility.json)
+uv 0.13.6 and CPython 3.11.18. The [pin for this slice](https://github.com/shmercer/pairwiseLLM/blob/15fdfd146c9f6b8ec6295ce65e7872d71d8e4f4e/inst/judgmentllm-compatibility.json)
 records the lockfile and wheel SHA-256. The locally rebuilt wheel matched
 `d4a96cda6b6219081badddb472889133347dd9c8678f86808e65cfe7a00e8ded`,
 the digest recorded at the merged commit. The installed version is
@@ -135,8 +135,8 @@ numeric `1, 0, 0` in schedule order from shuffled legacy rows. The installed
 and R-only tests require exact equality to those three rows. All fixture
 outcomes are deterministic.
 
-Use the [installed check](p1-installed-check.md#local-linux-replay) for
-the seven focused files in `^005[0-6]-`. It replays the V3 preparation cut and
+The [installed check](p1-installed-check.md#local-linux-replay)
+replays the V3 preparation cut and
 the V2 mock results before and after the retry with the backend store removed.
 Ordinary package tests exercise the import mapping, moved and incomplete cuts,
 tampering with every saved file and exact frozen binary rows with R dependencies
@@ -144,13 +144,8 @@ alone.
 
 ## Remaining P2 work
 
-- After [JudgmentLLM #143](https://github.com/shmercer/judgmentLLM/issues/143),
-  verify V4 Decisions end to end against the public physical/question
-  provenance and the [frozen Decisions contrast](compatibility.md#frozen-decisions-contrast).
-  Compare the v1.6.0 mismatch rule in both orientations, its probability
-  tolerance boundary and missing confidence before applying legacy-compatible
-  scientific admission. The generative discrepancy in this slice exercises
-  preservation of the supplied winner.
+- See [OpenAI Decisions scientific import](p2-decisions-import.md) for the
+  separate V4 slice and its legacy-compatible admission checks.
 - Extend identity and result import to applicable V3 live and bulk-live
   public cuts, including grouped physical usage and per-question or
   per-criterion attribution. Qualify normalized imports for additional Batch

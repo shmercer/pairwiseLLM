@@ -315,3 +315,10 @@ without contacting providers.
 Issue #350 also reserves 0056 for R-only sealed Batch research export and replay.
 It covers the frozen v1.6.0 binary inputs, incomplete evidence, moved files and
 altered manifests and companions. 0055 replays exports of the installed cuts.
+
+Issue #350 reserves 0057 and 0058 for OpenAI V4 Decisions scientific import.
+0057 checks joins, failed attempts and artifact commitments with R alone.
+0058 uses synthetic Choices through the pinned installed CLI to check the 13
+original CJ criteria, both orientations, grouped provenance and an explicit
+retry. The [Decisions import record](../../dev/migration/p2-decisions-import.md)
+describes the frozen v1.6.0 admission cases.

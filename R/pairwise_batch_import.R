@@ -96,7 +96,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   imported
 }
 
-pairwise_batch_query <- function(backend, command, args, run_id) {
+pairwise_batch_query <- function(backend, command, args, run_id,
+                                 fail = pairwise_batch_import_error) {
   process <- run_backend_process(backend$executable, c(command, args),
                                  max_stdout_bytes = 8L * 1024L * 1024L)
   command <- paste(command, collapse = " ")
@@ -104,7 +105,7 @@ pairwise_batch_query <- function(backend, command, args, run_id) {
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
     pairwise_backend_command_error(command, process$status, report$error$category)
   }
-  if (!identical(report$run_id, run_id)) pairwise_batch_import_error("run identity")
+  if (!identical(report$run_id, run_id)) fail("run identity")
   report
 }
 
@@ -185,21 +186,28 @@ pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL) {
   path <- if (is.null(bundle$research_dir)) paste0(bundle$run_directory, "/", relative) else
     file.path(bundle$research_dir, name)
   bytes <- pairwise_batch_read_bytes(path, artifact$byte_length, archive = !is.null(bundle$research_dir))
-  if (length(bytes) != artifact$byte_length ||
-      !pairwise_batch_matches_sha(bytes, digest) || any(bytes == as.raw(0L))) fail()
-  text <- rawToChar(bytes)
-  Encoding(text) <- "UTF-8"
-  if (nzchar(text) && !endsWith(text, "\n")) fail()
-  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
-  if (length(lines) != entry$rows) fail()
-  records <- lapply(lines, function(line) {
-    value <- if (validUTF8(line)) tryCatch(jsonlite::parse_json(line), error = function(e) NULL)
-    if (backend_json_object(value)) value else line
-  })
+  lines <- pairwise_verified_jsonl(bytes, artifact$byte_length, digest, entry$rows, fail)
+  records <- lapply(lines, pairwise_jsonl_record)
   if (!is.null(copy_dir)) {
     pairwise_write_file(file.path(copy_dir, name), function(con) writeBin(bytes, con))
   }
   records
+}
+
+pairwise_verified_jsonl <- function(bytes, byte_length, digest, rows, fail) {
+  if (length(bytes) != byte_length || !pairwise_batch_matches_sha(bytes, digest) ||
+      any(bytes == as.raw(0L))) fail()
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  if (nzchar(text) && !endsWith(text, "\n")) fail()
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
+  if (length(lines) != rows) fail()
+  lines
+}
+
+pairwise_jsonl_record <- function(line) {
+  value <- if (validUTF8(line)) tryCatch(jsonlite::parse_json(line), error = function(e) NULL)
+  if (backend_json_object(value)) value else line
 }
 
 pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal) {
