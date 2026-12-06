@@ -58,6 +58,15 @@ if __name__ == "__main__":
         ["R", "CMD", "INSTALL", "--clean", "--install-tests", f"--library={library}", lane / "source"],
         check=True,
     )
+    # Load this probe inside the installed console for the offline version check.
+    probe = lane / "home-probe"
+    probe.mkdir()
+    (probe / "sitecustomize.py").write_text(
+        "from pathlib import Path\n"
+        "if Path.home() == Path(__file__).parent.parent / 'home':\n"
+        "    print('Private HOME verified', flush=True)\n",
+        encoding="utf-8",
+    )
     for locale in ("C", "C.UTF-8"):
         print(f"Focused installed tests under {locale}", flush=True)
         subprocess.run(
@@ -66,6 +75,18 @@ if __name__ == "__main__":
                 expected <- normalizePath(file.path(args[1], "pairwiseLLM"), mustWork = TRUE)
                 ns <- loadNamespace("pairwiseLLM")
                 stopifnot(identical(normalizePath(getNamespaceInfo(ns, "path")), expected))
+                backend_env <- get("backend_process_env", envir = ns)
+                home <- Sys.getenv("HOME")
+                probe_env <- c(PYTHONPATH = args[3])
+                testthat::local_mocked_bindings(
+                  backend_process_env = function() c(backend_env(), HOME = home, probe_env),
+                  .package = "pairwiseLLM"
+                )
+                launch <- pairwiseLLM:::run_backend_process(args[2], "--version")
+                stopifnot(launch$status == 0L, identical(launch$stderr, ""),
+                          startsWith(launch$stdout, "Private HOME verified\\n"))
+                probe_env <- NULL
+                message("Installed console resolved the private HOME.")
                 Sys.setenv(PAIRWISELLM_TEST_JUDGMENTLLM = args[2],
                            PAIRWISELLM_TEST_PAIRWISE_BATCH = "true")
                 results <- as.data.frame(testthat::test_package(
@@ -73,7 +94,7 @@ if __name__ == "__main__":
                   stop_on_failure = TRUE, stop_on_warning = TRUE
                 ))
                 stopifnot(length(unique(results$file)) == 4L, !any(results$skipped))
-            """, library, console],
+            """, library, console, probe],
             env={**os.environ, "LC_ALL": locale},
             check=True,
         )
