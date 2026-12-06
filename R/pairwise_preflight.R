@@ -19,7 +19,8 @@
 #'   digest-verified `payload_text`, its decoded JSON `body`, and
 #'   `choice_alias_map` keyed by question name. Each map names the presented
 #'   item IDs by their wire aliases. Minimal capture and withheld previews have
-#'   empty request arrays. Unsupported routes raise
+#'   empty request arrays. A withheld preview returns `NULL` for `pair_uid`.
+#'   Unsupported routes raise
 #'   `pairwisellm_backend_command_error` with category `"unsupported_capability"`.
 #' @details These operations call only the installed CLI's offline commands.
 #'   They use the restricted launcher environment and temporary configuration
@@ -98,6 +99,7 @@ run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, p
   }
   data <- parse_pairwise_preflight(process, paste(command, collapse = " "), wire, pair_uid, prepared)
   if (is.null(pair_uid)) return(data)
+  if (prepared && identical(data[["availability"]], "withheld")) pair_uid <- NULL
   list(backend_version = backend$version, schema_version = wire$schema_version,
        pair_uid = pair_uid, configuration_sha256 = paste0(openssl::sha256(charToRaw(
          pairwise_encode_json(list(configuration = identity, template_sha256 = template_sha))))),

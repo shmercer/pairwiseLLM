@@ -34,7 +34,8 @@ With \code{prepared = TRUE}, \code{data$availability} is \code{"exact"},
 digest-verified \code{payload_text}, its decoded JSON \code{body}, and
 \code{choice_alias_map} keyed by question name. Each map names the presented
 item IDs by their wire aliases. Minimal capture and withheld previews have
-empty request arrays. Unsupported routes raise
+empty request arrays. A withheld preview returns \code{NULL} for \code{pair_uid}.
+Unsupported routes raise
 \code{pairwisellm_backend_command_error} with category \code{"unsupported_capability"}.
 }
 \description{

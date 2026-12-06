@@ -236,6 +236,28 @@ test_that("installed prepared Decisions previews expose exact comparative bodies
   expect_false(grepl("Other sample", conditionMessage(error), fixed = TRUE))
 })
 
+test_that("installed withheld prepared previews omit the screened selector", {
+  executable <- p1b_console()
+  folder <- withr::local_tempdir()
+  source <- p1b_sources(folder)
+  screened <- "/synthetic/private/marker.txt"
+  source$pairs$pair_uid[2L] <- screened
+  pairs <- file.path(folder, "screened pairs.jsonl")
+  write_pairwise_pairs(source$pairs, pairs)
+  spec <- pairwise_spec("openai", "decisions", "gpt-6-luna", "sample data.jsonl",
+    source$criteria, pairs, base_dir = folder, schema_version = 4L, capture = "full")
+
+  withheld <- preview_pairwise(spec, screened, executable, prepared = TRUE)
+  expect_identical(withheld$data$availability, "withheld")
+  expect_true("pair_uid" %in% names(withheld))
+  expect_null(withheld[["pair_uid"]])
+  expect_false(any(grepl(screened, capture.output(dput(withheld)), fixed = TRUE)))
+
+  available <- preview_pairwise(spec, "00001", executable, prepared = TRUE)
+  expect_identical(available$data$availability, "exact")
+  expect_identical(available$pair_uid, "00001")
+})
+
 test_that("preview bounds its larger stdout while retaining the ordinary stderr and validation limits", {
   p1b_console()
   skip_on_os("windows")
