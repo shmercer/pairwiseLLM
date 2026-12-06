@@ -1,0 +1,79 @@
+"""Run the focused Linux check with the socket filter used by rubricLLM #8."""
+
+import errno
+import os
+import socket
+import subprocess
+import sys
+from ctypes import CDLL, c_char_p, c_int, c_uint, c_uint32, c_void_p
+from pathlib import Path
+
+
+def block_sockets():
+    # The filter is inherited by R, the launcher and the console. Local
+    # socketpairs used for subprocess I/O remain available.
+    lib = CDLL("libseccomp.so.2")
+    lib.seccomp_init.argtypes = [c_uint32]
+    lib.seccomp_init.restype = c_void_p
+    lib.seccomp_syscall_resolve_name.argtypes = [c_char_p]
+    lib.seccomp_rule_add_array.argtypes = [c_void_p, c_uint32, c_int, c_uint, c_void_p]
+    lib.seccomp_load.argtypes = [c_void_p]
+    lib.seccomp_release.argtypes = [c_void_p]
+    lib.seccomp_release.restype = None
+
+    policy = lib.seccomp_init(0x7FFF0000)  # SCMP_ACT_ALLOW
+    if not policy:
+        raise SystemExit("Could not initialize Linux socket isolation.")
+    try:
+        deny = 0x00050000 | errno.EPERM  # SCMP_ACT_ERRNO(EPERM)
+        for name in (b"socket", b"socketcall", b"io_uring_setup"):
+            number = lib.seccomp_syscall_resolve_name(name)
+            if number == -1 or lib.seccomp_rule_add_array(policy, deny, number, 0, None):
+                raise SystemExit(f"Could not block {name.decode()} for offline tests.")
+        if lib.seccomp_load(policy):
+            raise SystemExit("Could not activate Linux socket isolation.")
+    finally:
+        lib.seccomp_release(policy)
+
+    for family in (socket.AF_INET, socket.AF_INET6):
+        try:
+            with socket.socket(family):
+                raise SystemExit("An IP socket opened during the offline check.")
+        except OSError as exc:
+            if exc.errno != errno.EPERM:
+                raise
+    print("Linux socket isolation verified.", flush=True)
+
+
+if __name__ == "__main__":
+    lane = Path(sys.argv[1])
+    library = lane / "r-library"
+    console = Path(sys.executable).with_name("judgmentllm")
+    if not console.is_file() or not os.access(console, os.X_OK):
+        raise SystemExit("The verified wheel must provide an installed JudgmentLLM console.")
+
+    os.chdir(os.environ["HOME"])
+    block_sockets()
+    subprocess.run(
+        ["R", "CMD", "INSTALL", "--clean", "--install-tests", f"--library={library}", lane / "source"],
+        check=True,
+    )
+    for locale in ("C", "C.UTF-8"):
+        print(f"Focused installed tests under {locale}", flush=True)
+        subprocess.run(
+            ["Rscript", "--vanilla", "-e", """
+                args <- commandArgs(TRUE)
+                expected <- normalizePath(file.path(args[1], "pairwiseLLM"), mustWork = TRUE)
+                ns <- loadNamespace("pairwiseLLM")
+                stopifnot(identical(normalizePath(getNamespaceInfo(ns, "path")), expected))
+                Sys.setenv(PAIRWISELLM_TEST_JUDGMENTLLM = args[2],
+                           PAIRWISELLM_TEST_PAIRWISE_BATCH = "true")
+                results <- as.data.frame(testthat::test_package(
+                  "pairwiseLLM", filter = "^005[0-3]-",
+                  stop_on_failure = TRUE, stop_on_warning = TRUE
+                ))
+                stopifnot(length(unique(results$file)) == 4L, !any(results$skipped))
+            """, library, console],
+            env={**os.environ, "LC_ALL": locale},
+            check=True,
+        )

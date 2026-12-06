@@ -1,0 +1,59 @@
+# P1 installed verification
+
+**Linux installed backend (advisory)** is a separate GitHub Actions job for
+ready-for-review pull requests to `master` and manual dispatch. Keep it
+outside branch protection and required rulesets. For a PR, the job checks out
+the exact PR head and logs the event's base SHA separately. For a manual run,
+the job tests the selected commit. Read the tested SHA in the log when citing
+evidence. This slice starts from the [merged P1-B commit][p1b]
+`04cb09eefe201b5850539b9118b7c1b453434799`.
+
+The job adopts [rubricLLM #8's locked wheel build][rubric-ci]. It checks out
+the full JudgmentLLM commit in the [compatibility record][pin], builds with
+the upstream lockfile's hashed build constraints and verifies the resulting
+wheel's SHA-256 before installation. A fresh venv receives the locked
+runtime dependencies and the verified local wheel. The OpenAI and Anthropic
+extras provide the reviewed offline Batch dependencies (`openai==3.42.1`,
+`anthropic==2.3.0`, `httpx2==2.16.0`). Provisioning may fetch public build
+inputs and R dependencies. The workflow uses read-only repository access,
+non-persisted checkout credentials and no shared dependency cache.
+
+The check installs the committed pairwiseLLM source into a fresh R library.
+It loads that namespace before opting into the console tests and runs
+`^005[0-3]-` under both `C` and `C.UTF-8`. Each run must exercise all four
+files with zero skips, warnings or failures. The R test process starts with a
+cleared environment and a temporary home. Linux socket isolation applies to
+the package install, R tests and their subprocesses. The existing tests
+exercise the installed launcher, synthetic credential sentinels, both
+presentation orders, and offline preview and preparation. See the recorded
+[P1-B evidence and public contract gaps](p1-typed-config.md#installed-acceptance-and-remaining-public-contracts).
+
+## Local Linux replay
+
+Use x86-64 Linux with `libseccomp.so.2`, `C.UTF-8`, the R C toolchain,
+R 4.6.2 with the package imports and `fs`, `processx`, `testthat` and
+`withr`, plus Bash, jq, and uv 0.13.6. Use a clean checkout of JudgmentLLM
+at the recorded commit and a credential-free account. With Python 3.11.18
+and the locked build and runtime wheels in uv's local cache, run the command
+below from the committed pairwiseLLM candidate.
+
+```sh
+UV_OFFLINE=1 bash .github/scripts/check-installed-backend.sh /path/to/pinned/judgmentllm
+```
+
+Provide any separate R dependency library through `R_LIBS_USER`,
+`R_LIBS_SITE` or `R_LIBS`. The script makes its own temporary work,
+installation and test directories. The hosted job resolves R dependencies
+from `DESCRIPTION` with the four focused test dependencies above.
+
+The hosted lane targets GitHub's Ubuntu 24.04 x86-64 runner. The socket filter
+and descendant-cleanup assertion use Linux facilities. Installed macOS,
+Windows and ARM64 qualification remains separate.
+The [P1-A recipe](p1-installed-launcher.md#focused-offline-check) describes
+the native macOS digest check and Windows executable layout. A future hosted
+lane needs an equivalent offline boundary and native launcher evidence for
+each additional platform.
+
+[p1b]: https://github.com/shmercer/pairwiseLLM/commit/04cb09eefe201b5850539b9118b7c1b453434799
+[rubric-ci]: https://github.com/shmercer/rubricLLM/blob/4f7664e/.github/workflows/installed-backend.yaml
+[pin]: ../../inst/judgmentllm-compatibility.json
