@@ -33,5 +33,12 @@ separately. Scientific workflows can run without JudgmentLLM.
 }
 \seealso{
 \code{\link[=llm_compare_pair]{llm_compare_pair()}} for the existing comparison interface.
+
+Other installed backend:
+\code{\link[=pairwise_generation]{pairwise_generation()}},
+\code{\link[=pairwise_spec]{pairwise_spec()}},
+\code{\link[=pairwise_template]{pairwise_template()}},
+\code{\link[=validate_pairwise]{validate_pairwise()}},
+\code{\link[=write_pairwise_responses]{write_pairwise_responses()}}
 }
 \concept{installed backend}

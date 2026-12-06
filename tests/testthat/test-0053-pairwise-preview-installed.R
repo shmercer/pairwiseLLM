@@ -1,0 +1,308 @@
+p1b_console <- function() {
+  console <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
+  skip_if(!nzchar(console), "Run the opt-in installed JudgmentLLM check.")
+  console
+}
+
+p1b_sources <- function(directory) {
+  text <- c("First sample caf\u00e9.\n{{ literal sample syntax }}", "Second sample \u6587.\nLine two.")
+  responses <- data.frame(item_id = c("001", "002"), text = text)
+  pairs <- data.frame(pair_id = "0001", pair_uid = c("00001", "00002"),
+    left_item_id = "001", right_item_id = "002", trait_id = "01",
+    source_pair_uid = c(NA_character_, "00001"), is_reversal = c(FALSE, TRUE),
+    presented_order = I(list(c("001", "002"), c("002", "001"))))
+  write_pairwise_responses(responses, file.path(directory, "sample data.jsonl"))
+  write_pairwise_pairs(pairs, file.path(directory, "pair data.jsonl"))
+  list(text = text, pairs = pairs, criteria = data.frame(
+    trait_id = "01", name = "Clarity", description = "Choose the clearer sample."))
+}
+
+p1b_spec <- function(directory, sources, provider, endpoint, model, ..., schema_version = 3L) {
+  pairwise_spec(provider, endpoint, model, "sample data.jsonl", sources$criteria,
+    "pair data.jsonl", base_dir = directory, schema_version = schema_version, ...)
+}
+
+p1b_cli <- function(executable, args, command) {
+  result <- pairwiseLLM:::run_backend_process(executable, c(args, "--json"))
+  expect_identical(result$status, 0L)
+  envelope <- pairwiseLLM:::parse_backend_control(result$stdout, command)
+  expect_identical(envelope$status, "ok")
+  envelope
+}
+
+p1b_sha <- function(bytes) paste0(openssl::sha256(bytes))
+
+p1b_artifact <- function(directory, artifact) {
+  expect_identical(artifact$schema_version, 1L)
+  expect_match(artifact$relative_path, "^objects/[0-9a-f]{2}/[0-9a-f]{64}$")
+  path <- file.path(directory, artifact$relative_path)
+  bytes <- readBin(path, "raw", n = artifact$byte_length + 1L)
+  expect_length(bytes, artifact$byte_length)
+  expect_identical(p1b_sha(bytes), artifact$sha256)
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  text
+}
+
+p1b_audit_rows <- function(prepared, audit, name) {
+  files <- audit$data$manifest$files
+  file <- Filter(function(file) identical(file$name, name), files)
+  expect_length(file, 1L)
+  file <- file[[1L]]
+  rows <- lapply(strsplit(p1b_artifact(prepared, file$artifact), "\n", fixed = TRUE)[[1L]],
+                 jsonlite::parse_json)
+  expect_length(rows, file$rows)
+  rows
+}
+
+test_that("installed Decisions previews use ordered shared input and exact question text", {
+  executable <- p1b_console()
+  folder <- file.path(withr::local_tempdir(), "comparisons caf\u00e9 ;")
+  dir.create(pairwiseLLM:::pairwise_os_path(folder))
+  source <- p1b_sources(folder)
+  instructions <- "  Choose the stronger sample.\nCaf\u00e9 {{ verbatim }}.  "
+  template <- pairwise_template("{% for entry in traits %}{{ entry['block'] }}{% endfor %}\n{{ output_instructions }}",
+                                advanced = TRUE)
+  withr::local_envvar(c(OPENAI_API_KEY = "offline-oa-sentinel",
+                        GEMINI_API_KEY = "offline-gemini-sentinel",
+                        GOOGLE_API_KEY = "offline-google-sentinel",
+                        TYPESAFE_API_KEY = "offline-jev-sentinel",
+                        ANTHROPIC_API_KEY = "offline-anthropic-sentinel"))
+  for (route in list(c("openai", "decisions", "gpt-6-luna"),
+                     c("gemini", "decisions", "gemini-decision-1"),
+                     c("typesafe", "systemone", "jev-1.14.0"))) {
+    spec <- p1b_spec(folder, source, route[1], route[2], route[3], schema_version = 4L,
+      prompt = pairwise_prompt(template = template, output_instructions = instructions))
+    check <- validate_pairwise(spec, executable)
+    expect_true(check$valid)
+    expect_identical(check$pair_count, 2L)
+    forward <- preview_pairwise(spec, "00001", executable)
+    reverse <- preview_pairwise(spec, "00002", executable)
+    expect_identical(forward$pair_uid, "00001")
+    expect_identical(reverse$pair_uid, "00002")
+    expect_identical(forward$configuration_sha256, reverse$configuration_sha256)
+    expect_identical(forward$template_sha256, p1b_sha(charToRaw(template$text)))
+    expect_identical(forward$data$shared_input, paste0("essay_01:\n", source$text[1L],
+                                                     "\n\nessay_02:\n", source$text[2L]))
+    expect_identical(reverse$data$shared_input, paste0("essay_01:\n", source$text[2L],
+                                                     "\n\nessay_02:\n", source$text[1L]))
+    questions <- lapply(list(forward, reverse), function(x) x$data$questions[[1L]])
+    expect_identical(questions[[1L]]$trait_id, "01")
+    expect_identical(questions[[1L]]$instructions, questions[[2L]]$instructions)
+    expect_match(questions[[1L]]$instructions, instructions, fixed = TRUE)
+    expect_false(identical(questions[[1L]]$task_id, questions[[2L]]$task_id))
+    expect_false(grepl("offline-.*-sentinel", paste(capture.output(str(list(check, reverse))), collapse = "\n")))
+    expect_error(preview_pairwise(spec, "missing-private-occurrence", executable),
+                 class = "pairwisellm_backend_command_error")
+  }
+  expect_identical(Sys.getenv("OPENAI_API_KEY"), "offline-oa-sentinel")
+  expect_identical(sort(list.files(pairwiseLLM:::pairwise_os_path(folder))),
+                   c("pair data.jsonl", "sample data.jsonl"))
+})
+
+test_that("installed validation enforces protected blocks, selectors and versioned sources", {
+  executable <- p1b_console()
+  folder <- withr::local_tempdir()
+  source <- p1b_sources(folder)
+  make <- function(template) p1b_spec(folder, source, "mock", "synthetic", "offline-decisions",
+    schema_version = 4L, prompt = pairwise_prompt(template = pairwise_template(template)))
+  omitted <- make("{{ output_instructions }}")
+  duplicate <- make("{{ criterion }}\n{{ criterion }}\n{{ output_instructions }}")
+  illegal <- make("{{ criterion }}\n{{ output_instructions }}\n{{ first_response }}")
+  for (spec in list(omitted, duplicate, illegal)) {
+    validation <- expect_error(validate_pairwise(spec, executable),
+                               class = "pairwisellm_backend_command_error")
+    expect_identical(validation$category, "execution")
+    error <- expect_error(preview_pairwise(spec, "00001", executable),
+                          class = "pairwisellm_backend_command_error")
+    expect_false(grepl("First sample|Second sample", conditionMessage(error)))
+  }
+
+  spec <- p1b_spec(folder, source, "mock", "synthetic", "offline-decisions", schema_version = 4L)
+  path <- file.path(folder, "pair data.jsonl")
+  original <- readLines(path, encoding = "UTF-8")
+  for (bad in c(sub('"schema_version":1', '"schema_version":1.0', original[1L], fixed = TRUE),
+                sub('"pair_id":', '"pair_id":"duplicate","pair_id":', original[1L], fixed = TRUE),
+                original[2L], "")) {
+    writeLines(enc2utf8(c(bad, original[2])), path, useBytes = TRUE)
+    check <- expect_error(validate_pairwise(spec, executable), class = "pairwisellm_backend_command_error")
+    expect_identical(check$category, "execution")
+  }
+
+  presentations <- file.path(folder, "explicit presentation.jsonl")
+  writeLines(paste0('{"source_presentation_id":"01","pair_id":"0001","left_item_id":"001",',
+    '"right_item_id":"002","members":[{"pair_uid":"01","trait_id":"01"}],',
+    '"schedule":{"repetitions":1,"include_reversals":true}}'), presentations)
+  spec$pairs <- NULL
+  spec$pair_presentations <- presentations
+  spec$execution <- pairwise_execution(request_grouping = list(mode = "auto", max_questions_per_request = 2))
+  expect_true(validate_pairwise(spec, executable)$valid)
+})
+
+test_that("installed preset authoring copies the reviewed source only on request", {
+  executable <- p1b_console()
+  folder <- withr::local_tempdir()
+  expect_identical(list_pairwise_presets(executable), "pairwise_forced_choice")
+  path <- file.path(folder, "editable caf\u00e9 ; copy.txt")
+  copy_pairwise_preset(path, executable)
+  template <- read_pairwise_template(path)
+  expect_match(template$text, "{{ first_response }}", fixed = TRUE)
+  expect_match(template$text, "{{ second_response }}", fixed = TRUE)
+  expect_error(copy_pairwise_preset(path, executable), class = "pairwisellm_file_write_failed")
+  expect_identical(read_pairwise_template(path), template)
+})
+
+test_that("installed V3 Batch text previews match public offline prepared requests", {
+  executable <- p1b_console()
+  skip_if(Sys.getenv("PAIRWISELLM_TEST_PAIRWISE_BATCH") != "true",
+          "Install the pinned OpenAI and Anthropic SDKs for offline Batch parity.")
+  folder <- withr::local_tempdir()
+  source <- p1b_sources(folder)
+  template <- pairwise_template(paste(
+    "Compare the samples using this criterion.", "{{ criterion }}", "{{ exemplars }}",
+    "{{ output_instructions }}", "{{ first_response }}", "{{ second_response }}", sep = "\n"))
+  template_path <- file.path(folder, "authored caf\u00e9.txt")
+  write_pairwise_template(template, template_path)
+
+  for (route in list(c("openai", "responses", "gpt-6-luna", "13", "2"),
+                     c("anthropic", "messages", "claude-haiku-5-5", "14", "3"))) {
+    spec <- p1b_spec(folder, source, route[1], route[2], route[3],
+      prompt = pairwise_prompt(file = template_path, structured_output = "text"),
+      execution = pairwise_execution(mode = "batch_native", cache_policy = "off",
+                                      explanations = FALSE, grouping = "independent"),
+      capture = "full")
+    expect_true(validate_pairwise(spec, executable)$valid)
+    views <- lapply(source$pairs$pair_uid, function(id) preview_pairwise(spec, id, executable))
+    config <- file.path(folder, paste0(route[1], ".json"))
+    write_pairwise_spec(spec, config)
+    store <- file.path(folder, paste0(route[1], " store"))
+    prepared <- p1b_cli(executable, c("batch", "prepare", paste0("--config=", config),
+      paste0("--store=", store), "--run=offline-pair"), "batch prepare")
+    expect_identical(prepared$data$batch$accepted_jobs, 0L)
+    manifest <- jsonlite::read_json(prepared$artifacts$manifest)
+    expect_identical(manifest$schema_version, as.integer(route[4]))
+    expect_identical(manifest$run_spec_version, 3L)
+    audit <- p1b_cli(executable, c("results", "provenance", "--run=offline-pair",
+                                  paste0("--store=", store)), "results provenance")
+    expect_identical(audit$data$manifest$schema_version, as.integer(route[5]))
+    members <- p1b_audit_rows(prepared$artifacts$run_directory, audit, "members.jsonl")
+    expect_length(members, 2L)
+    expect_length(unique(vapply(members, function(x) x$preparation$member_key, character(1L))), 2L)
+    for (i in seq_along(views)) {
+      view <- views[[i]]$data
+      committed_pair <- view$output_commitment$contract$pair
+      expect_identical(committed_pair$pair_uid, source$pairs$pair_uid[i])
+      expect_identical(committed_pair$original_order, list("001", "002"))
+      expect_identical(committed_pair$presented_order, as.list(source$pairs$presented_order[[i]]))
+      expect_identical(view$output_schema$properties$winner_id$enum, list("essay_01", "essay_02"))
+      expect_identical(view$output_commitment$selection$mechanism, "text")
+      expect_match(view$text, view$output_commitment$schema_text, fixed = TRUE)
+      expect_lt(regexpr(source$text[i], view$text, fixed = TRUE)[1L],
+                regexpr(source$text[3L - i], view$text, fixed = TRUE)[1L])
+      # The public Batch audit includes member keys and prompt commitments.
+      # The synthetic prompt digests are distinct across these two orientations.
+      digest <- p1b_sha(charToRaw(view$text))
+      member <- Filter(function(x) identical(x$preparation$prompt$sha256, digest), members)
+      expect_length(member, 1L)
+      member <- member[[1L]]$preparation
+      expect_identical(p1b_artifact(prepared$artifacts$run_directory, member$prompt), view$text)
+      body <- jsonlite::parse_json(p1b_artifact(prepared$artifacts$run_directory, member$payload))
+      expect_identical(body$model, route[3])
+      expect_false(body$stream)
+      if (route[1] == "openai") {
+        expect_identical(body$input, list(list(role = "user",
+          content = list(list(type = "input_text", text = view$text)))))
+        expect_false(body$store)
+        expect_false("max_output_tokens" %in% names(body))
+        expect_false("text" %in% names(body))
+      } else {
+        expect_identical(body$messages, list(list(role = "user", content = view$text)))
+        expect_false("system" %in% names(body))
+        expect_false("output_config" %in% names(body))
+      }
+      expect_false(any(c("temperature", "top_p", "reasoning", "thinking") %in% names(body)))
+    }
+  }
+
+  native <- p1b_spec(folder, source, "openai", "responses", "gpt-6-luna",
+    execution = pairwise_execution(mode = "batch_native"),
+    prompt = pairwise_prompt(structured_output = "native", native_mechanism = "openai.responses.text.format"))
+  expect_false(validate_pairwise(native, executable)$valid)
+  expect_error(preview_pairwise(native, "00001", executable),
+               class = "pairwisellm_backend_command_error")
+
+  scoped <- p1b_spec(folder, source, "openai", "responses", "gpt-6-luna",
+    execution = pairwise_execution(mode = "batch_native"),
+    prompt = pairwise_prompt(structured_output = "text"),
+    generation = pairwise_generation(temperature = 0, effort = "none"))
+  expect_true(validate_pairwise(scoped, executable)$valid)
+  preview <- preview_pairwise(scoped, "00001", executable)
+  expect_identical(preview$data$output_commitment$reasoning_policy$requested, list(effort = "none"))
+  scoped$generation <- pairwise_generation(temperature = 0)
+  rejected <- validate_pairwise(scoped, executable)
+  expect_false(rejected$valid)
+  expect_true("incompatible_generation" %in% vapply(rejected$issues, `[[`, character(1L), "code"))
+})
+
+test_that("installed synthetic V4 preview matches public prepared Decisions commitments", {
+  executable <- p1b_console()
+  folder <- withr::local_tempdir()
+  source <- p1b_sources(folder)
+  template_path <- file.path(folder, "question.txt")
+  write_pairwise_template(pairwise_template("{{ criterion }}\n{{ output_instructions }}"), template_path)
+  spec <- p1b_spec(folder, source, "mock", "synthetic", "offline-decisions", schema_version = 4L,
+    prompt = pairwise_prompt(file = template_path, output_instructions = "Choose one. Caf\u00e9."))
+  views <- lapply(source$pairs$pair_uid, function(id) preview_pairwise(spec, id, executable))
+  inline <- spec
+  inline$prompt <- pairwise_prompt(template = read_pairwise_template(template_path),
+                                   output_instructions = spec$prompt$output_instructions)
+  simple <- preview_pairwise(inline, "00001", executable)
+  inline$prompt$template$advanced <- TRUE
+  advanced <- preview_pairwise(inline, "00001", executable)
+  expect_identical(simple$template_sha256, advanced$template_sha256)
+  expect_identical(simple$data, advanced$data)
+  expect_false(identical(simple$configuration_sha256, advanced$configuration_sha256))
+  config <- file.path(folder, "mock.json")
+  write_pairwise_spec(spec, config)
+  store <- file.path(folder, "mock-only-store")
+  # The public wheel exposes Decisions preparation through the synthetic run.
+  # Its local provenance is readable once the requests are prepared, even if
+  # the mock scheduler has yet to finish.
+  result <- tryCatch(pairwiseLLM:::run_backend_process(executable,
+    c("run", paste0("--config=", config), paste0("--store=", store), "--json"), timeout = 10),
+    pairwisellm_backend_timeout = function(e) NULL)
+  if (!is.null(result)) expect_true(result$status %in% c(0L, 3L))
+  listing <- p1b_cli(executable, c("runs", "list", paste0("--store=", store)), "runs list")
+  expect_length(listing$data$runs, 1L)
+  run <- listing$data$runs[[1L]]
+  manifest <- jsonlite::read_json(run$artifacts$manifest)
+  expect_identical(manifest$run_spec_version, 4L)
+  expect_identical(manifest$question_renderer_version, 2L)
+  audit <- p1b_cli(executable, c("results", "provenance", paste0("--run=", run$run_id),
+    paste0("--store=", store)), "results provenance")
+  questions <- p1b_audit_rows(run$artifacts$run_directory, audit, "questions.jsonl")
+  physical <- p1b_audit_rows(run$artifacts$run_directory, audit, "physical.jsonl")
+  expect_length(questions, 2L)
+  expect_length(physical, 2L)
+  for (i in seq_along(views)) {
+    view <- views[[i]]$data
+    question <- Filter(function(x) identical(x$question$pair$pair_uid, views[[i]]$pair_uid), questions)
+    expect_length(question, 1L)
+    question <- question[[1L]]
+    request <- Filter(function(x) identical(x$identity, question$identity), physical)
+    expect_length(request, 1L)
+    request <- request[[1L]]
+    expect_identical(question$source_record_id, source$pairs$pair_uid[i])
+    expect_identical(question$question$pair$original_order, list("001", "002"))
+    expect_identical(question$question$pair$presented_order, as.list(source$pairs$presented_order[[i]]))
+    expect_identical(question$question$kind, "choice")
+    expect_identical(question$question$key, view$questions[[1]]$key)
+    expect_identical(question$question$task_id, view$questions[[1]]$task_id)
+    expect_identical(question$question$trait_id, view$questions[[1]]$trait_id)
+    expect_identical(question$question$question_sha256, p1b_sha(charToRaw(view$questions[[1]]$instructions)))
+    expect_identical(question$shared_input_sha256, p1b_sha(charToRaw(view$shared_input)))
+    expect_identical(request$shared_input_sha256, question$shared_input_sha256)
+    expect_identical(request$prompt_sha256, p1b_sha(charToRaw(view$text)))
+    expect_null(request$provider_remote_id)
+  }
+})

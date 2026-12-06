@@ -301,3 +301,8 @@ binary-ingest and privacy boundaries; existing 0046–0049, 2001–2003 and
 Issue #349 reserves 0050 for the backend pin and protocol checks and 0051 for
 the [opt-in installed JudgmentLLM lane](../../dev/migration/p1-installed-launcher.md).
 Both run offline.
+
+Issue #349 P1-B reserves 0052 for pairwise configuration, wire input and
+offline response checks, and 0053 for installed template and
+[preview/preparation parity](../../dev/migration/p1-typed-config.md).
+The fixtures use synthetic text and no provider calls.

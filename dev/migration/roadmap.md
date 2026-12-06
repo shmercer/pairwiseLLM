@@ -22,7 +22,8 @@ the study-critical routes.
 
 **Pin the installed JudgmentLLM CLI and support typed CJ configuration and previews.**
 
-See the [P1-A launcher and offline check](p1-installed-launcher.md).
+See the [P1-A launcher and offline check](p1-installed-launcher.md) and
+the [P1-B configuration and preview contract](p1-typed-config.md).
 
 - **Scope.** Discovery and diagnosis, safe platform launcher, sanitized
   credential handoff, supported V3/V4 pairwise configuration and path/JSONL
