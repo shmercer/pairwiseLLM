@@ -173,15 +173,39 @@ export metadata. `incomplete_source` also reflects unresolved scientific
 occurrences, even if the backend reports completion by the time the
 bounded result export is read.
 
+Before scientific mapping, each linked normalized result must match one
+of the pinned live outcome tuples below. The selected usage must identify
+the same run, request, attempt and submission. An observation must have
+the same non-null ID in the physical row and selected usage.
+
+| Result status | Result `error_kind` | Physical attempt | Submission state and certainty | Selected evidence |
+| --- | --- | --- | --- | --- |
+| `complete` | null | `normalized` | `resolved`, `accepted` | `response` observation |
+| `invalid` | `invalid_output` | `normalized` | `resolved`, `accepted` | `response` observation |
+| `refused` | `provider_refusal` | `normalized` | `resolved`, `accepted` | `refusal` observation |
+| `errored` | `provider_error` | `normalized` | `resolved`, `accepted` | `provider_error` observation, including a provider-reported incomplete response |
+| `cancelled` | `confirmed_cancellation` | `normalized` | `resolved`, `accepted` | `confirmed_cancellation` observation |
+| `errored` | `transport_not_submitted` | `not_submitted` | `confirmed_not_submitted`, `not_submitted` | `invocation` usage with a definitive failure ID and null observation IDs |
+
+An unverified tuple stops import. The physical row exposes an observation
+ID, and only selected usage exposes its kind. A cut without that usage
+cannot establish what the observation showed. The pinned bundle has no
+separate submission-failure kind or result-to-failure link. Its
+nonacceptance tuple requires the definitive invocation failure reference;
+the artifacts cannot verify cancellation recorded solely as a submission
+failure. An unresolved invocation or pre-submission stop has no verified
+normalized result.
+
 The audit retains every physical attempt, its public disposition, retry
 authorization, usage or reservation where available, and its member
 linkage, including null result links. The result audit retains normalized
 records and their dispositions. The scientific table has one row per
 scheduled occurrence. The model view admits one verified binary winner
-per occurrence with a trace to its selected attempt. A result-less
-uncertain attempt leaves its occurrence unresolved. A reconciled failure can
-precede a selected retry. Multiple successful attempts leave the occurrence
-in conflict, and verified ties stay outside binary model input. The
+per occurrence with a trace to its selected attempt. Every result-less
+attempt leaves its occurrence unresolved, including a result-less
+predecessor with a terminal physical state or a saved observation.
+A verified failure can precede a selected retry. Multiple successful attempts
+leave the occurrence in conflict, and verified ties stay outside binary model input. The
 explicit generative winner, independent confidence and both probability
 orientations are preserved where available.
 
@@ -196,7 +220,9 @@ after the source inputs have been removed, retain usage once per physical
 attempt and compare the admitted occurrences `001`, `002`, `003`, `004`
 and `007` to the tagged generative BT input. The first three binary rows
 match the frozen `1, 0, 0` above. R-only cases shuffle the companions and
-check missing or contradicted memberships and altered results.
+check missing or contradicted memberships and altered results. Both routes
+exercise digest-matched contradictions, verified retries, and incomplete
+cuts with result-less predecessors.
 
 [live-contract]: https://github.com/shmercer/judgmentLLM/blob/c1aeba5305e6baf0ee46d2eea49d8038b5fb442f/docs/data-contracts.md#comparative-live-occurrence-crosswalk
 

@@ -14,10 +14,12 @@
 #'   The importer verifies the occurrence and physical JSONL companions and
 #'   reads the canonical result export at that bundle's result high-water
 #'   mark. It verifies scope, explicit IDs, both item orders, lineage, and
-#'   result membership and digests. Contradictory or missing companions stop
-#'   import. Result-less attempts and prior failed attempts stay in the audit.
-#'   An unresolved attempt or conflicting successful attempts leave that
-#'   occurrence unresolved. Ties stay out of the binary model rows. Explicit
+#'   result membership and digests. Contradictory or missing companions and
+#'   unverified terminal results stop import. Prior failed and result-less
+#'   attempts stay in the audit. Every result-less attempt leaves its occurrence
+#'   unresolved, including when a later attempt has a verified result.
+#'   Conflicting successful attempts leave the occurrence in conflict.
+#'   Ties stay out of the binary model rows. Explicit
 #'   winners, independent confidence and both probability orientations are
 #'   preserved when present.
 #' @seealso [write_pairwise_pairs()], [build_bt_data()]
@@ -66,12 +68,10 @@ import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_s
     c(occurrence$pair, occurrence[c("task_id", "request_uid")],
       list(attempt_id = membership$attempt_id[i]))
   })
-  unresolved <- is.na(membership$result_seq) &
-    (membership$certainty %in% "unknown" |
-      !membership$attempt_state %in% c("not_submitted", "errored", "cancelled"))
   out <- pairwise_batch_map(
     pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
-    backend$schemas$normalized_result, rep(FALSE, length(links)), mode, unresolved
+    backend$schemas$normalized_result, rep(FALSE, length(links)), mode,
+    unresolved = is.na(membership$result_seq)
   )
   out$model$attempt_number <- membership$attempt_number[
     match(out$model$attempt_id, membership$attempt_id)
@@ -319,11 +319,49 @@ pairwise_live_results <- function(report, bundle, attempts, schema) {
     attempt <- attempts[indices[i], ]
     if (!pairwise_batch_same(row, attempt, c("request_uid", "task_id", "pair_uid")) ||
         !identical(pairwise_live_result_sha(lines[i], row, fail), attempt$result_sha256)) fail()
-    if (identical(row[["status"]], "complete") &&
-        !(attempt$attempt_state == "normalized" &&
-          identical(attempt$physical[[1L]]$certainty, "accepted"))) fail()
+    if (!pairwise_live_terminal_result(row, attempt$physical[[1L]])) {
+      pairwise_live_import_error("terminal result evidence")
+    }
   }
   results
+}
+
+pairwise_live_terminal_result <- function(row, physical) {
+  # A committed independent observation normalizes the attempt and resolves
+  # its accepted submission. Invoked nonacceptance has a failure reference.
+  status <- row[["status"]]
+  error_kind <- row[["error_kind"]]
+  if (!pairwise_string(status) || !"error_kind" %in% names(row)) return(FALSE)
+  nonacceptance <- identical(status, "errored") && identical(error_kind, "transport_not_submitted")
+  outcome <- switch(status,
+    complete = list(error = NULL, kind = "response"),
+    invalid = list(error = "invalid_output", kind = "response"),
+    refused = list(error = "provider_refusal", kind = "refusal"),
+    errored = if (nonacceptance) list(error = "transport_not_submitted", kind = "invocation")
+      else list(error = "provider_error", kind = "provider_error"),
+    cancelled = list(error = "confirmed_cancellation", kind = "confirmed_cancellation")
+  )
+  if (is.null(outcome) || !identical(error_kind, outcome$error)) return(FALSE)
+
+  usage <- physical[["selected_usage"]]
+  identity <- c("submission_id", "observation_id")
+  if (!backend_json_object(usage) || !identical(usage[["schema_version"]], 1L) ||
+      !pairwise_id(physical[["submission_id"]]) ||
+      !all(identity %in% names(physical)) ||
+      !all(c(identity, "definitive_failure_id") %in% names(usage)) ||
+      !pairwise_batch_same(usage, physical, identity) ||
+      !identical(usage[["observation_kind"]], outcome$kind)) return(FALSE)
+
+  if (nonacceptance) {
+    return(identical(physical[["attempt_state"]], "not_submitted") &&
+      identical(physical[["submission_state"]], "confirmed_not_submitted") &&
+      identical(physical[["certainty"]], "not_submitted") &&
+      is.null(physical[["observation_id"]]) && pairwise_id(usage[["definitive_failure_id"]]))
+  }
+  identical(physical[["attempt_state"]], "normalized") &&
+    identical(physical[["submission_state"]], "resolved") &&
+    identical(physical[["certainty"]], "accepted") &&
+    pairwise_id(physical[["observation_id"]]) && is.null(usage[["definitive_failure_id"]])
 }
 
 pairwise_live_result_sha <- function(line, row, fail) {

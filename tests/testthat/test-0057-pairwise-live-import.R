@@ -1,4 +1,13 @@
-p2_live_cut <- function(folder, mode = "live", change = identity, change_results = identity) {
+p2_live_usage <- function(physical, mode, kind, failure_id = NULL) {
+  c(list(schema_version = 1L), physical[c("run_id", "request_uid", "attempt_id",
+    "submission_id", "observation_id")], list(
+      invocation_kind = if (mode == "live") "live" else "managed_bulk_live",
+      observation_kind = kind, definitive_failure_id = failure_id
+    ))
+}
+
+p2_live_cut <- function(folder, mode = "live", change = identity, change_results = identity,
+                        complete_fourth = FALSE) {
   fixture <- p2_synthetic_mapping()
   schedule <- fixture$schedule
   run_id <- fixture$run_id
@@ -30,9 +39,18 @@ p2_live_cut <- function(folder, mode = "live", change = identity, change_results
     }
     c(list(schema_version = 1L, pair = pair), links[[i]][c("task_id", "request_uid")])
   })
-  results <- change_results(lapply(fixture$raw[1:4], function(row) {
+  rows <- fixture$raw[1:4]
+  if (complete_fourth) {
+    fourth <- rows[[1L]]
+    fourth[names(schedule[[4L]])] <- schedule[[4L]]
+    fourth[c("task_id", "request_uid", "attempt_id")] <-
+      links[[4L]][c("task_id", "request_uid", "attempt_id")]
+    rows[[5L]] <- fourth
+  }
+  results <- change_results(lapply(rows, function(row) {
     row$manifest_sha256 <- seal
     row$mode <- mode
+    row["error_kind"] <- list(if (row$status == "refused") "provider_refusal")
     row
   }))
   # Independent producer for the fixture's public result digest.
@@ -44,18 +62,24 @@ p2_live_cut <- function(folder, mode = "live", change = identity, change_results
   physical <- lapply(seq_along(links), function(i) {
     link <- links[[i]]
     row <- Filter(function(x) identical(x$attempt_id, link$attempt_id), results)
-    seq <- if (length(row)) c(2L, 4L, 5L, NA_integer_, 7L)[i]
+    seq <- if (length(row)) c(2L, 4L, 5L, 6L, 7L)[i]
     digest <- if (length(row)) sha(charToRaw(pairwiseLLM:::pairwise_encode_json(
       list(1L, "normalized-result", canonical(row[[1L]]))
     )))
-    list(schema_version = 1L, run_id = run_id, request_uid = link$request_uid,
+    attempt <- list(schema_version = 1L, run_id = run_id, request_uid = link$request_uid,
          attempt_id = link$attempt_id, attempt_number = link$attempt_number,
          payload_sha256 = strrep("c", 64L), authorization_id = if (i == 5L) "retry",
          attempt_state = if (length(row)) "normalized" else "uncertain",
+         submission_id = paste0("submission-", i),
+         submission_state = if (length(row)) "resolved" else "uncertain",
          certainty = if (length(row)) "accepted" else "unknown",
+         observation_id = if (length(row)) paste0("observation-", i),
          reservation = NULL, selected_usage = NULL,
          members = list(list(schema_version = 1L, task_id = link$task_id,
                              result_seq = seq, result_sha256 = digest)))
+    kind <- if (!length(row)) "invocation" else if (row[[1L]]$status == "refused") "refusal" else "response"
+    attempt$selected_usage <- p2_live_usage(attempt, mode, kind)
+    attempt
   })
   cut <- change(list(occurrences = occurrences[c(4, 1, 2, 3)], physical = rev(physical),
                      results = results, high_water = 7L))
@@ -163,7 +187,7 @@ test_that("missing and contradictory cut evidence fails before scientific admiss
       x$results <- x$results[-1L]
       x
     },
-    "canonical results and physical result links" = function(x) {
+    "terminal result evidence" = function(x) {
       x$physical[[1L]]$certainty <- "unknown"
       x
     }
@@ -176,6 +200,154 @@ test_that("missing and contradictory cut evidence fails before scientific admiss
     cut <- p2_live_cut(folder, mode = "bulk_live", change = changes[[i]])
     expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal),
                  names(changes)[i], fixed = TRUE, class = "pairwisellm_unverified_live_import")
+  }
+})
+
+test_that("both live routes admit a retry only after a supported terminal result", {
+  outcomes <- list(
+    list(status = "invalid", error = "invalid_output", kind = "response"),
+    list(status = "refused", error = "provider_refusal", kind = "refusal"),
+    list(status = "errored", error = "provider_error", kind = "provider_error"),
+    list(status = "errored", error = "transport_not_submitted", kind = "invocation"),
+    list(status = "cancelled", error = "confirmed_cancellation", kind = "confirmed_cancellation")
+  )
+  local_mocked_bindings(pairwise_batch_query = function(...) cut$query(...),
+    pairwisellm_backend = function(...) list(schemas = pairwiseLLM:::read_backend_pin()$schemas),
+    .package = "pairwiseLLM")
+  for (mode in c("live", "bulk_live")) {
+    for (outcome in outcomes) {
+      folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+      cut <- p2_live_cut(folder, mode, complete_fourth = TRUE, change_results = function(rows) {
+        rows[[3L]][c("status", "error_kind")] <- list(outcome$status, outcome$error)
+        rows
+      }, change = function(x) {
+        prior <- x$physical[[3L]]
+        failure_id <- NULL
+        if (outcome$error == "transport_not_submitted") {
+          prior[c("attempt_state", "submission_state", "certainty", "observation_id")] <-
+            list("not_submitted", "confirmed_not_submitted", "not_submitted", NULL)
+          failure_id <- "failure-3"
+        }
+        prior$selected_usage <- p2_live_usage(prior, mode, outcome$kind, failure_id)
+        if (outcome$error == "provider_error") prior$selected_usage$provider_outcome <- "incomplete"
+        x$physical[[3L]] <- prior
+        x
+      })
+      out <- import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal)
+      expect_identical(out$audit$results$disposition[3L], outcome$status)
+      expect_identical(out$scientific$status, rep("accepted", 4L))
+      expect_identical(out$model$attempt_number, c(1L, 1L, 2L, 1L))
+      expect_identical(build_bt_data(out$model)[1:3, ], p2_frozen_binary())
+      expect_false(out$provenance$incomplete_source)
+    }
+  }
+})
+
+test_that("digest-matched contradictions cannot clear a retry on either live route", {
+  update <- function(attempt, fields) {
+    attempt[names(fields)] <- fields
+    attempt
+  }
+  nonacceptance <- function(attempt, mode, failure_id) {
+    attempt <- update(attempt, list(attempt_state = "not_submitted",
+      submission_state = "confirmed_not_submitted", certainty = "not_submitted",
+      observation_id = NULL))
+    attempt$selected_usage <- p2_live_usage(attempt, mode, "invocation", failure_id)
+    attempt
+  }
+  cases <- list(
+    list("refused", "provider_refusal", function(a) nonacceptance(a, mode, "failure-3")),
+    list("invalid", "invalid_output", function(a) {
+      a$selected_usage$observation_kind <- "refusal"
+      a
+    }),
+    list("errored", "provider_error", function(a) {
+      a <- update(a, list(attempt_state = "prepared", submission_state = "prepared",
+                         certainty = "not_started", observation_id = NULL))
+      update(a, list(selected_usage = NULL))
+    }, "physical attempt membership"),
+    list("errored", "provider_error", function(a) {
+      a$selected_usage$observation_kind <- "response"
+      a
+    }),
+    list("errored", "transport_not_submitted", function(a) nonacceptance(a, mode, NULL)),
+    list("errored", "transport_not_submitted", function(a) {
+      a <- nonacceptance(a, mode, "failure-3")
+      update(a, list(attempt_state = "not_submitted", submission_state = "uncertain", certainty = "unknown"))
+    }),
+    list("errored", "unknown_error", identity),
+    list("unresolved", NULL, identity),
+    list("cancelled", "confirmed_cancellation", function(a) {
+      a <- nonacceptance(a, mode, "failure-3")
+      update(a, list(attempt_state = "cancelled", submission_state = "resolved"))
+    }),
+    list("refused", "provider_refusal", function(a) update(a, list(selected_usage = NULL))),
+    list("refused", "provider_refusal", function(a) {
+      a$selected_usage$observation_id <- "other-observation"
+      a
+    }),
+    list("refused", "provider_refusal", function(a) {
+      a$selected_usage$submission_id <- "other-submission"
+      a
+    }),
+    list("refused", "provider_refusal", function(a) update(a, list(submission_state = "acknowledged"))),
+    list("complete", NULL, function(a) {
+      a$selected_usage$observation_kind <- "provider_error"
+      a
+    })
+  )
+  local_mocked_bindings(pairwise_batch_query = function(...) cut$query(...),
+    pairwisellm_backend = function(...) list(schemas = pairwiseLLM:::read_backend_pin()$schemas),
+    .package = "pairwiseLLM")
+  for (mode in c("live", "bulk_live")) {
+    for (case in cases) {
+      folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+      cut <- p2_live_cut(folder, mode, complete_fourth = TRUE, change_results = function(rows) {
+        rows[[3L]][c("status", "error_kind")] <- case[1:2]
+        if (case[[1L]] == "complete") rows[[3L]]$winner_id <- "001"
+        rows
+      }, change = function(x) {
+        x$physical[[3L]] <- case[[3L]](x$physical[[3L]])
+        x
+      })
+      diagnostic <- if (length(case) == 4L) case[[4L]] else "terminal result evidence"
+      expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal),
+                   diagnostic, fixed = TRUE, class = "pairwisellm_unverified_live_import")
+    }
+  }
+})
+
+test_that("result-less predecessors hold retries and keep otherwise complete cuts incomplete", {
+  local_mocked_bindings(pairwise_batch_query = function(...) cut$query(...),
+    pairwisellm_backend = function(...) list(schemas = pairwiseLLM:::read_backend_pin()$schemas),
+    .package = "pairwiseLLM")
+  for (mode in c("live", "bulk_live")) {
+    for (state in c("uncertain", "not_submitted", "response_saved")) {
+      folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+      cut <- p2_live_cut(folder, mode, complete_fourth = TRUE,
+        change_results = function(rows) rows[-3L], change = function(x) {
+          prior <- x$physical[[3L]]
+          prior$attempt_state <- state
+          if (state == "not_submitted") {
+            prior$submission_state <- "confirmed_not_submitted"
+            prior$certainty <- "not_submitted"
+          } else if (state == "response_saved") {
+            prior$submission_state <- "acknowledged"
+            prior$certainty <- "accepted"
+            prior$observation_id <- "observation-3"
+            prior$selected_usage <- p2_live_usage(prior, mode, "response")
+          }
+          x$physical[[3L]] <- prior
+          x
+        })
+      out <- import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal)
+      expect_identical(out$audit$attempts$attempt_state[is.na(out$audit$attempts$result_seq)], state)
+      expect_identical(out$audit$attempts$attempt_id[is.na(out$audit$attempts$result_seq)], "attempt-3")
+      expect_identical(out$audit$results$disposition[1L], "unresolved_success")
+      expect_identical(out$scientific$status, c("accepted", "accepted", "unresolved", "accepted"))
+      expect_identical(out$model$pair_uid, c("001", "002", "004"))
+      expect_true(out$provenance$incomplete_source)
+    }
   }
 })
 
@@ -197,6 +369,7 @@ test_that("ties, conflicting successes and indeterminate prior attempts stay out
       list(TRUE, TRUE, NULL, NULL, NULL)
     rows[[3L]]$winner_id <- "001"
     rows[[3L]]$status <- "complete"
+    rows[[3L]]["error_kind"] <- list(NULL)
     rows
   })
   out <- import_pairwise_live_results(cut$pairs, cut$run_id, file.path(folder, "conflict"), cut$seal)

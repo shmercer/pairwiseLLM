@@ -44,10 +44,12 @@ identified in the package compatibility record.
 The importer verifies the occurrence and physical JSONL companions and
 reads the canonical result export at that bundle's result high-water
 mark. It verifies scope, explicit IDs, both item orders, lineage, and
-result membership and digests. Contradictory or missing companions stop
-import. Result-less attempts and prior failed attempts stay in the audit.
-An unresolved attempt or conflicting successful attempts leave that
-occurrence unresolved. Ties stay out of the binary model rows. Explicit
+result membership and digests. Contradictory or missing companions and
+unverified terminal results stop import. Prior failed and result-less
+attempts stay in the audit. Every result-less attempt leaves its occurrence
+unresolved, including when a later attempt has a verified result.
+Conflicting successful attempts leave the occurrence in conflict.
+Ties stay out of the binary model rows. Explicit
 winners, independent confidence and both probability orientations are
 preserved when present.
 }
