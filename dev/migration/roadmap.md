@@ -76,6 +76,9 @@ contract](p2-decisions-import.md) covers V4 `pairs` and frozen scientific admiss
 
 **Route live single and managed bulk judgments through JudgmentLLM.**
 
+The [offline grouped Decisions slice](p3-decisions-recovery.md) covers saved
+references, local status and recovery of the original schedule.
+
 - **Scope.** High-level live adapters, backend-managed bulk and Decisions
   modes, durable run references, local status, supported cancellation,
   import and same-store recovery. Excludes native Batch and adaptive

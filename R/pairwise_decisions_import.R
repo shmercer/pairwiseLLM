@@ -159,9 +159,8 @@ pairwise_decisions_read_manifest <- function(path, seal = NULL) {
   pairwise_decisions_jsonl_record(line)
 }
 
-pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal,
-                                      store = NULL, schedule_file = NULL) {
-  m <- pairwise_decisions_read_manifest(paste0(cut$directory, "/manifest.json"), seal)
+pairwise_decisions_source_manifest <- function(path, schemas, run_id, seal) {
+  m <- pairwise_decisions_read_manifest(path, seal)
   if (!backend_json_object(m) || !identical(m[["kind"]], "executable_run_manifest") ||
       !identical(m[["schema_version"]], schemas$decisions_executable) ||
       !identical(m[["run_spec_version"]], 4L) || !identical(m[["task_kind"]], "pairwise") ||
@@ -172,15 +171,27 @@ pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal,
       !pairwise_id(m$generation[["model"]]) || !identical(m$execution[["mode"]], "live") ||
       !identical(m[["service_identity"]], "openai.decisions.v1") ||
       !pairwise_batch_array(m[["sources"]])) pairwise_decisions_error("V4 live route")
+  m
+}
+
+pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal,
+                                      store = NULL, schedule_file = NULL) {
+  m <- pairwise_decisions_source_manifest(paste0(cut$directory, "/manifest.json"), schemas, run_id, seal)
+  if (!backend_json_object(cut$manifest[["totals"]]) ||
+      !identical(cut$manifest$totals[["logical_tasks"]], m$logical_task_count)) {
+    pairwise_decisions_error("schedule commitment")
+  }
+  pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
+}
+
+pairwise_decisions_schedule_source <- function(m, schedule, store, schedule_file) {
   fail <- function() pairwise_decisions_error("schedule commitment")
   roles <- pairwise_decisions_field(m$sources, function(x) x[["role"]])
   grouped <- !is.null(schedule_file)
   if ("pair_presentations" %in% roles && !grouped) pairwise_decisions_grouped_error()
   role <- if (grouped) "pair_presentations" else "pair"
   sources <- m$sources[which(roles == role)]
-  if (length(sources) != 1L || !identical(m[["logical_task_count"]], length(schedule$wires)) ||
-      !backend_json_object(cut$manifest[["totals"]]) ||
-      !identical(cut$manifest$totals[["logical_tasks"]], m$logical_task_count)) fail()
+  if (length(sources) != 1L || !identical(m[["logical_task_count"]], length(schedule$wires))) fail()
   source <- sources[[1L]]
   if (grouped) {
     if ("pair" %in% roles) fail()

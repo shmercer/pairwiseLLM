@@ -143,6 +143,7 @@ reference:
       - import_pairwise_batch_results
       - import_pairwise_decisions_results
       - write_pairwise_decisions_schedule
+      - write_pairwise_decisions_run_ref
       - replay_pairwise_batch_results
   - title: "Collect comparisons"
     desc: "Use the generic helpers first. Cost estimation runs a paid pilot; see [provider controls and recovery](../articles/provider-controls-and-recovery.html)."
