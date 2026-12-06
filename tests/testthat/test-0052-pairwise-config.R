@@ -156,7 +156,8 @@ test_that("template persistence is explicit and config paths survive working dir
   wire <- jsonlite::read_json(config)
   native <- normalizePath(pairwiseLLM:::pairwise_os_path(project), winslash = "/")
   expect_identical(wire$input, file.path(pairwiseLLM:::pairwise_path_utf8(native), "input.jsonl"))
-  expect_identical(wire$prompt$file, path)
+  expected_prompt <- normalizePath(pairwiseLLM:::pairwise_os_path(path), winslash = "/", mustWork = TRUE)
+  expect_identical(wire$prompt$file, pairwiseLLM:::pairwise_path_utf8(expected_prompt))
 })
 
 test_that("offline command adapters reject malformed envelopes and redact command output", {
