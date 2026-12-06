@@ -3,16 +3,18 @@
   "backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
-    "commit": "4274d13e58586c4a2d1962b0a4adf2bffb192cc2",
+    "commit": "c1aeba5305e6baf0ee46d2eea49d8038b5fb442f",
     "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
-    "wheel_sha256": "d4a96cda6b6219081badddb472889133347dd9c8678f86808e65cfe7a00e8ded"
+    "wheel_sha256": "2c6ae049be7e534f92ca87d8e278cd091d446b32c27d4b92740d33c812050333"
   },
   "schemas": {
     "control_envelope": 1,
     "stderr_event": 1,
     "batch_crosswalk": 1,
     "batch_audit": [1, 2, 3, 4],
-    "normalized_result": 1
+    "normalized_result": 1,
+    "live_provenance": 1,
+    "live_occurrences": 1
   }
 }

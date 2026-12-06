@@ -51,8 +51,9 @@ against the reviewed wheel on Linux.
 
 **Map backend results to scientific comparisons and model inputs.**
 
-See the [sealed Batch contract](p2-batch-import.md) for the accepted crosswalk,
-verified import, offline research replay and remaining P2 work.
+The [sealed Batch contract](p2-batch-import.md) covers verified import and
+offline research replay. The [V3 live contract](p2-batch-import.md#v3-comparative-live-import)
+covers ordinary and managed bulk-live import.
 
 - **Scope.** Versioned import and original/presented IDs, crosswalk,
   attempt/occurrence selection, audit and completeness, validated scientific

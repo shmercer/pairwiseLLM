@@ -315,3 +315,8 @@ without contacting providers.
 Issue #350 also reserves 0056 for R-only sealed Batch research export and replay.
 It covers the frozen v1.6.0 binary inputs, incomplete evidence, moved files and
 altered manifests and companions. 0055 replays exports of the installed cuts.
+
+Issue #350 reserves 0057 for R-only sealed V3 comparative live import and 0058
+for installed ordinary and managed bulk-live cuts. The offline probe exercises
+zero results, both orders, repetition, reversal, uncertain physical attempts,
+retry lineage and the frozen generative BT rows.

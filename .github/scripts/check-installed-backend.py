@@ -58,6 +58,11 @@ if __name__ == "__main__":
         ["R", "CMD", "INSTALL", "--clean", "--install-tests", f"--library={library}", lane / "source"],
         check=True,
     )
+    live_cuts = lane / "live-fixtures"
+    subprocess.run(
+        [sys.executable, "-IB", lane / "source/scripts/probe-p2-v3-live-cut.py", live_cuts],
+        check=True,
+    )
     # Load this probe inside the installed console for the offline version check.
     probe = lane / "home-probe"
     probe.mkdir()
@@ -88,13 +93,15 @@ if __name__ == "__main__":
                 probe_env <- NULL
                 message("Installed console resolved the private HOME.")
                 Sys.setenv(PAIRWISELLM_TEST_JUDGMENTLLM = args[2],
-                           PAIRWISELLM_TEST_PAIRWISE_BATCH = "true")
+                           PAIRWISELLM_TEST_PAIRWISE_BATCH = "true",
+                           PAIRWISELLM_TEST_LIVE_CUTS = args[4])
                 results <- as.data.frame(testthat::test_package(
-                  "pairwiseLLM", filter = "^005[0-6]-",
+                  "pairwiseLLM", filter = "^005[0-8]-",
                   stop_on_failure = TRUE, stop_on_warning = TRUE
                 ))
-                stopifnot(length(unique(results$file)) == 7L, !any(results$skipped))
-            """, library, console, probe],
+                stopifnot(length(unique(results$file)) == 9L, !any(results$skipped))
+                message(sum(results$passed), " assertions in nine focused installed files.")
+            """, library, console, probe, live_cuts],
             env={**os.environ, "LC_ALL": locale},
             check=True,
         )
