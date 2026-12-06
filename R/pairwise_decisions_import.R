@@ -1,12 +1,15 @@
 #' Import an OpenAI Decisions comparative result cut
 #'
-#' @param pairs The exact original scientific schedule for V4 `pairs` input,
-#'   as supplied to [write_pairwise_pairs()]. Keep its row and presentation order.
+#' @param pairs The exact original scientific schedule, as supplied to
+#'   [write_pairwise_pairs()] or [write_pairwise_decisions_schedule()].
+#'   Keep its row and presentation order.
 #' @param run_id Character JudgmentLLM run ID.
 #' @param store Path to the local JudgmentLLM store.
 #' @param source_manifest_sha256 SHA-256 of the executable manifest recorded
 #'   when associating the original scientific schedule with the backend run.
 #' @param executable Installed console path for [pairwisellm_backend()].
+#' @param schedule_file For grouped `pair_presentations` runs, the file saved by
+#'   [write_pairwise_decisions_schedule()] before dispatch.
 #' @return A list with `mapping_version`, `provenance`, `audit`, `scientific`
 #'   and `model`. Audit holds physical attempts, linked question dispositions,
 #'   and all canonical results. Scientific rows follow the R schedule. Model
@@ -16,8 +19,10 @@
 #'   exports at the same result high-water mark. It verifies file commitments
 #'   and joins the comparison, question and physical attempt by identity.
 #'   Usage and cost remain in the physical audit. Grouped `pair_presentations`
-#'   runs require a pre-dispatch record binding the complete expanded R schedule
-#'   and its occurrence IDs to the original run. The importer rejects this route.
+#'   runs use the public version-5 provenance bundle. Its ordered occurrences,
+#'   including members without results, must match the R schedule committed by
+#'   the sealed presentation source filename. `audit$occurrences` retains
+#'   the crosswalk from original R IDs to the backend's planned identities.
 #'   `provenance$run_status` and `provenance$canonical_export$incomplete_source`
 #'   describe the run at export time. `provenance$cut_complete` requires verified
 #'   terminal evidence for every scheduled occurrence and reconciliation of all
@@ -34,8 +39,9 @@
 #' @family installed backend
 #' @export
 import_pairwise_decisions_results <- function(pairs, run_id, store, source_manifest_sha256,
-                                              executable = NULL) {
-  schedule <- pairwise_decisions_schedule(pairs)
+                                              executable = NULL, schedule_file = NULL) {
+  grouped <- !is.null(schedule_file)
+  schedule <- if (grouped) pairwise_grouped_decisions_schedule(pairs) else pairwise_decisions_schedule(pairs)
   run_id <- pairwise_value(run_id, "id", "run_id")
   store <- pairwise_base_dir(store)
   seal <- source_manifest_sha256
@@ -49,9 +55,13 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
     pairwise_batch_query(backend, c("results", command), c(args, extra), run_id,
                          pairwise_decisions_error)
   }
-  report <- query("provenance")
-  cut <- pairwise_decisions_bundle(report$data, schemas, store, run_id, seal)
-  source <- pairwise_decisions_source(cut, schedule, schemas, run_id, seal)
+  report <- query("provenance", if (grouped) "--include-occurrences" else character())
+  cut <- pairwise_decisions_bundle(report$data, schemas, store, run_id, seal, grouped)
+  source <- pairwise_decisions_source(cut, schedule, schemas, run_id, seal, store, schedule_file)
+  if (grouped) {
+    occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
+    schedule <- pairwise_bind_decisions_occurrences(schedule, occurrences, source, schemas, run_id)
+  }
   high <- cut$manifest$result_high_water_mark
   export <- query("export", c("--format=jsonl", "--view=canonical",
                              paste0("--high-water-mark=", format(high, scientific = FALSE, trim = TRUE))))
@@ -60,7 +70,7 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
   questions <- pairwise_decisions_companion(cut, "questions.jsonl")
   mapped <- pairwise_decisions_map(pairs, schedule, source, questions, physical, canonical,
                                    schemas, run_id, seal)
-  list(mapping_version = 1L,
+  list(mapping_version = if (grouped) 2L else 1L,
        provenance = list(backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
                          run_id = run_id, store = store, source_manifest_sha256 = seal,
                          run_status = export$run_status, cut_complete = mapped$cut_complete,
@@ -79,8 +89,8 @@ pairwise_decisions_error <- function(part) {
 
 pairwise_decisions_grouped_error <- function() {
   stop(errorCondition(
-    paste("Grouped OpenAI Decisions import is unsupported.",
-          "It requires a pre-dispatch record binding the complete expanded R schedule",
+    paste("Grouped OpenAI Decisions import requires a pre-dispatch record",
+          "binding the complete expanded R schedule",
           "and its occurrence IDs to this original run."),
     class = "pairwisellm_unverified_decisions_import"
   ))
@@ -100,20 +110,28 @@ pairwise_decisions_schedule <- function(pairs) {
   list(wires = wires, keys = keys)
 }
 
-pairwise_decisions_bundle <- function(data, schemas, store, run_id, seal) {
+pairwise_decisions_bundle <- function(data, schemas, store, run_id, seal, grouped = FALSE) {
   fail <- function() pairwise_decisions_error("provenance cut")
   m <- data[["manifest"]]
   cuts <- c("result_high_water_mark", "usage_high_water_mark", "event_high_water_mark")
   versions <- c("physical_row_version", "question_row_version", "normalized_result_schema")
-  if (!backend_json_object(m) || !identical(data[["provenance_report_version"]], schemas$decisions_report) ||
+  report_version <- if (grouped) schemas$decisions_grouped_report else schemas$decisions_report
+  manifest_version <- if (grouped) schemas$decisions_grouped_manifest else schemas$decisions_manifest
+  if (!backend_json_object(m) || !identical(data[["provenance_report_version"]], report_version) ||
       !identical(m[["schema_version"]], 1L) ||
-      !identical(m[["provenance_manifest_version"]], schemas$decisions_manifest) ||
+      !identical(m[["provenance_manifest_version"]], manifest_version) ||
       !identical(unname(m[versions]), list(schemas$decisions_physical, schemas$decisions_question,
                                           schemas$normalized_result)) ||
       !identical(m[["run_id"]], run_id) || !identical(m[["source_manifest_sha256"]], seal) ||
       !all(vapply(cuts, function(k) pairwise_batch_count(m[[k]]), logical(1L))) ||
       !pairwise_sha256(m[["bundle_id"]]) || !identical(data[["bundle_id"]], m$bundle_id) ||
       !pairwise_batch_array(m[["files"]]) || !pairwise_string(data[["manifest_path"]])) fail()
+  if (grouped) {
+    names <- pairwise_decisions_field(m$files, function(x) x[["name"]])
+    if (anyDuplicated(names) ||
+        !setequal(names, c("questions.jsonl", "questions.csv", "physical.jsonl", "physical.csv",
+                           "occurrences.jsonl"))) fail()
+  }
   path <- pairwise_path(data$manifest_path, "manifest_path")
   prefix <- paste0(sub("/$", "", store), "/runs/")
   suffix <- paste0("/decisions-provenance/", m$bundle_id, ".json")
@@ -141,7 +159,8 @@ pairwise_decisions_read_manifest <- function(path, seal = NULL) {
   pairwise_decisions_jsonl_record(line)
 }
 
-pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal) {
+pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal,
+                                      store = NULL, schedule_file = NULL) {
   m <- pairwise_decisions_read_manifest(paste0(cut$directory, "/manifest.json"), seal)
   if (!backend_json_object(m) || !identical(m[["kind"]], "executable_run_manifest") ||
       !identical(m[["schema_version"]], schemas$decisions_executable) ||
@@ -155,19 +174,25 @@ pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal) {
       !pairwise_batch_array(m[["sources"]])) pairwise_decisions_error("V4 live route")
   fail <- function() pairwise_decisions_error("schedule commitment")
   roles <- pairwise_decisions_field(m$sources, function(x) x[["role"]])
-  if ("pair_presentations" %in% roles) pairwise_decisions_grouped_error()
-  sources <- m$sources[which(roles == "pair")]
+  grouped <- !is.null(schedule_file)
+  if ("pair_presentations" %in% roles && !grouped) pairwise_decisions_grouped_error()
+  role <- if (grouped) "pair_presentations" else "pair"
+  sources <- m$sources[which(roles == role)]
   if (length(sources) != 1L || !identical(m[["logical_task_count"]], length(schedule$wires)) ||
       !backend_json_object(cut$manifest[["totals"]]) ||
       !identical(cut$manifest$totals[["logical_tasks"]], m$logical_task_count)) fail()
   source <- sources[[1L]]
+  if (grouped) {
+    if ("pair" %in% roles) fail()
+    return(pairwise_decisions_grouped_source(m, source, schedule, store, schedule_file, fail))
+  }
   bytes <- charToRaw(paste(vapply(schedule$wires, pairwise_jsonl_line, ""), collapse = ""))
   if (!identical(source[["schema_version"]], 1L) || !pairwise_sha256(source[["raw_sha256"]]) ||
       !identical(source[["format"]], "jsonl") ||
       !identical(source[["record_count"]], length(schedule$wires)) ||
       !isTRUE(source[["byte_length"]] == length(bytes)) ||
       !pairwise_batch_matches_sha(bytes, source$raw_sha256)) fail()
-  list(requested_model = m$generation$model, role = "pair", raw_sha256 = source$raw_sha256)
+  list(requested_model = m$generation$model, role = role, raw_sha256 = source$raw_sha256)
 }
 
 pairwise_decisions_companion <- function(cut, name) {
@@ -262,15 +287,41 @@ pairwise_decisions_identity <- function(identity, run_id) {
                function(k) pairwise_id(identity[[k]]), logical(1L)))
 }
 
-pairwise_decisions_question <- function(q, physical, expected, source, run_id) {
+pairwise_decisions_physical_usage <- function(physical) {
+  usage <- physical[["selected_usage"]]
+  selection <- physical[["usage_selection"]]
+  if (is.null(usage)) return("selected_usage" %in% names(physical))
+  backend_json_object(usage) && identical(usage[["schema_version"]], 1L) &&
+    isTRUE(selection %in% c("revision", "forwarding_fact")) &&
+    pairwise_batch_same(usage, physical$identity, c("run_id", "request_uid", "attempt_id", "submission_id")) &&
+    (!identical(selection, "revision") ||
+       identical(usage[["observation_id"]], physical[["observation_id"]]))
+}
+
+pairwise_decisions_question <- function(q, physical, expected, source, run_id, occurrence = NULL) {
   question <- q[["question"]]
   if (!backend_json_object(question) || !backend_json_object(question[["pair"]])) return(FALSE)
   pair <- question$pair
   fields <- c("pair_id", "trait_id", "left_item_id", "right_item_id", "original_order", "presented_order",
               "source_pair_uid", "repetition_index", "is_reversal", "reversal_group")
-  if (!identical(q[["source_record_id"]], expected$pair_uid) ||
-      !identical(pair[["pair_uid"]], expected$pair_uid) ||
-      !is.null(q[["source_presentation_id"]])) return(FALSE)
+  if (is.null(occurrence)) {
+    if (!identical(q[["source_record_id"]], expected$pair_uid) ||
+        !identical(pair[["pair_uid"]], expected$pair_uid) ||
+        !is.null(q[["source_presentation_id"]])) return(FALSE)
+  } else {
+    expected <- occurrence$pair
+    parent <- q[["parent_commitment_sha256"]]
+    if (!"parent_commitment_sha256" %in% names(q) ||
+        !pairwise_batch_same(q, occurrence, c("source_presentation_id", "presentation_id")) ||
+        !identical(q[["source_record_id"]], occurrence$source_presentation_id) ||
+        !identical(q$identity[["request_uid"]], occurrence$identity$request_uid) ||
+        !identical(question[["task_id"]], occurrence$task_id) ||
+        !identical(question[["key"]], occurrence$question_key) ||
+        !identical(pair[["pair_uid"]], expected$pair_uid) ||
+        (is.null(parent) && !identical(q[["identity"]], occurrence$identity)) ||
+        (!is.null(parent) && (!pairwise_sha256(parent) ||
+          identical(q$identity[["attempt_id"]], occurrence$identity$attempt_id)))) return(FALSE)
+  }
   expected$repetition_index <- as.integer(expected[["repetition_index"]] %||% 0L)
   expected$is_reversal <- expected[["is_reversal"]] %||% FALSE
 
@@ -430,6 +481,8 @@ pairwise_decisions_lineage <- function(questions, commitments) {
 pairwise_decisions_map <- function(pairs, schedule, source, questions, physical, canonical,
                                    schemas, run_id, seal) {
   raw <- canonical$rows
+  occurrences <- schedule$occurrences
+  grouped <- !is.null(occurrences)
   get_id <- function(row, name) {
     identity <- row[["identity"]]
     if (backend_json_object(identity)) identity[[name]]
@@ -500,7 +553,10 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
       q <- questions[[i]]
       j <- pair_index[i]
       if (is.na(j) || ambiguous[i] ||
-          !pairwise_decisions_question(q, p, schedule$wires[[j]], source, run_id)) next
+          !pairwise_decisions_question(q, p, schedule$wires[[j]], source, run_id,
+                                       if (grouped) occurrences[[j]])) next
+      if (grouped && is.null(q[["parent_commitment_sha256"]]) &&
+          !identical(q$question[["ordinal"]], schedule$ordinals[j])) next
       hits <- by_result[[member_key[i]]]
       if (length(hits) > 1L) {
         disposition[i] <- "duplicate_attempt"
@@ -531,6 +587,19 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
   orphan_pair <- c(pair_index[match(result_task[orphan], task)],
                    match(orphan_backend_pair, schedule$keys))
   groups <- split(seq_along(questions), pair_index)
+  if (grouped) {
+    roots <- vapply(questions, function(q) is.null(q[["parent_commitment_sha256"]]), logical(1L))
+    if (any(disposition %in% c("identity_mismatch", "missing_result", "duplicate_attempt", "malformed")) ||
+        any(orphan) || anyDuplicated(result_index[linked]) ||
+        length(by_physical) != length(physical) || anyNA(commitment) || anyDuplicated(commitment) ||
+        !identical(sort(pair_index[roots]), seq_along(occurrences)) ||
+        !all(vapply(physical, pairwise_decisions_physical_usage, logical(1L)))) {
+      pairwise_decisions_error("grouped question, physical attempt or canonical result evidence")
+    }
+    if (!all(vapply(groups, function(group) {
+      pairwise_decisions_lineage(questions[group], commitment[physical_index[group]])
+    }, logical(1L)))) pairwise_decisions_error("grouped retry lineage")
+  }
   scientific <- tibble::as_tibble(pairs)
   scientific$original_order <- lapply(schedule$wires, function(x) unlist(x$original_order))
   n <- nrow(scientific)
@@ -539,6 +608,12 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
   for (name in c("attempt_id", "winner_id", "request_uid", "submission_id", "observation_id",
                  "backend_pair_uid", "task_id", "question_key", "presentation_id")) {
     scientific[[name]] <- rep(NA_character_, n)
+  }
+  if (grouped) {
+    scientific$backend_pair_uid <- schedule$keys
+    scientific$task_id <- vapply(occurrences, `[[`, "", "task_id")
+    scientific$question_key <- vapply(occurrences, `[[`, "", "question_key")
+    scientific$presentation_id <- vapply(occurrences, `[[`, "", "presentation_id")
   }
   scientific$winner_pos <- rep(NA_integer_, n)
   for (name in c("confidence", "p_left", "p_right", "p_first", "p_second")) {
@@ -554,7 +629,8 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
       unique_identity(backend_pair[group]) &&
       pairwise_decisions_lineage(questions[group], commitment[physical_index[group]])
     unresolved <- any(status %in% c("identity_mismatch", "malformed", "pending", "missing_result"))
-    occurrence_complete[i] <- lineage_ok && !unresolved && !any(status == "duplicate_attempt")
+    occurrence_complete[i] <- lineage_ok && !unresolved && !any(status == "duplicate_attempt") &&
+      (!grouped || length(eligible) <= 1L)
     if (any(status == "duplicate_attempt")) {
       scientific$status[i] <- "duplicate_attempt"
     } else if (length(eligible) > 1L || !lineage_ok) {
@@ -589,11 +665,16 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
   # Check coverage and reconciliation within this cut, independently of current run status.
   cut_complete <- all(occurrence_complete) && !anyNA(pair_index) &&
     length(by_physical) == length(physical) && !any(orphan) && !anyDuplicated(result_index[linked])
-  list(scientific = scientific, model = model, cut_complete = cut_complete,
-       audit = list(physical = physical,
-                    questions = tibble::tibble(pair_uid = pairs$pair_uid[pair_index], attempt_id = question_attempt,
-                                               task_id = task, question_key = question_key, disposition = disposition,
-                                               result_index = result_index, evidence = outcomes, record = questions),
-                    results = tibble::tibble(attempt_id = result_attempt, task_id = result_task,
-                                             disposition = result_disposition, record = raw)))
+  audit <- list(physical = physical,
+                questions = tibble::tibble(pair_uid = pairs$pair_uid[pair_index], attempt_id = question_attempt,
+                                           task_id = task, question_key = question_key, disposition = disposition,
+                                           result_index = result_index, evidence = outcomes, record = questions),
+                results = tibble::tibble(attempt_id = result_attempt, task_id = result_task,
+                                         disposition = result_disposition, record = raw))
+  if (grouped) {
+    audit$occurrences <- tibble::tibble(pair_uid = pairs$pair_uid, backend_pair_uid = schedule$keys,
+                                       task_id = scientific$task_id, question_key = scientific$question_key,
+                                       record = occurrences)
+  }
+  list(scientific = scientific, model = model, cut_complete = cut_complete, audit = audit)
 }

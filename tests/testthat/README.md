@@ -324,7 +324,10 @@ retry lineage and the frozen generative BT rows.
 Issue #350 reserves 0059 and 0060 for OpenAI V4 Decisions scientific import.
 0059 checks joins, failed attempts, artifact commitments and cut completeness
 with R alone. 0060 uses synthetic Choices through the pinned installed CLI
-to check the 13 original CJ criteria, both orientations, grouped import
-rejection, an explicit retry and a run finishing between CLI reads. The
+to check the 13 original CJ criteria, both orientations, rejection of an
+unverified live retry, and a run finishing between CLI reads. The installed
+SCHED1 cases verify the entire V5 occurrence crosswalk at zero, partial and
+finished result cuts, grouped usage, and rejection of unbound or altered
+schedules and evidence. The
 [Decisions import record](../../dev/migration/p2-decisions-import.md)
 describes the frozen v1.6.0 admission cases.

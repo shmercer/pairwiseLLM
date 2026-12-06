@@ -64,6 +64,10 @@ test_that("the installed OpenAI Decisions cut matches the frozen admission and o
       "pre-dispatch record binding the complete expanded R schedule",
       class = "pairwisellm_unverified_decisions_import")
   }
+  late <- write_pairwise_decisions_schedule(pairs, source_path, store, file.path(folder, "late.json"))
+  expect_error(import_pairwise_decisions_results(pairs, run$run_id, store, seal, executable,
+    schedule_file = late$schedule_file), "schedule commitment",
+    class = "pairwisellm_unverified_decisions_import")
 
   # The study condition uses one independent forced choice per request.
   pairs$source_presentation_id <- pairs$source_pair_uid <- NULL
@@ -131,22 +135,19 @@ test_that("the installed OpenAI Decisions cut matches the frozen admission and o
   expect_error(import_pairwise_decisions_results(pairs[27:1, ], run$run_id, store, seal, executable),
                class = "pairwisellm_unverified_decisions_import")
 
-  # Retry an invalid-confidence occurrence while retaining its earlier evidence.
+  # The merged pin refuses a live explicit retry without verified original account evidence.
   retry_task <- audit$task_id[6L]
   mode <- "retry"
-  p2_decisions_run(executable, "resume", store, paste0("--run=", run$run_id),
-    paste0("--retry-task=", retry_task), "--retry-id=confidence-001", status = 3L)
+  retry <- p2_decisions_run(executable, "resume", store, paste0("--run=", run$run_id),
+    paste0("--retry-task=", retry_task), "--retry-id=confidence-001", status = 2L)
+  expect_identical(retry$error$category, "retry_account_unverified")
+  expect_length(readLines(receipts), 29L)
   mode <- NULL
   unlink(c(config, pair_path, responses, source_path))
   retried <- import_pairwise_decisions_results(pairs, run$run_id, store, seal, executable)
-  expect_length(retried$audit$physical, 28L)
-  expect_true(retried$provenance$cut_complete)
-  expect_identical(retried$scientific$status[6L], "accepted")
-  expect_setequal(retried$audit$questions$disposition[retried$audit$questions$task_id == retry_task],
-                  c("invalid_confidence", "selected"))
-  expect_identical(sum(retried$model$task_id == retry_task), 1L)
-  expect_identical(retried$scientific, import_pairwise_decisions_results(
-    pairs, run$run_id, store, seal, executable)$scientific)
+  expect_identical(retried$audit, result$audit)
+  expect_identical(retried$scientific, result$scientific)
+  expect_identical(retried$provenance$manifest, result$provenance$manifest)
 })
 
 test_that("installed Decisions cuts distinguish recorded failure, pending work and late completion", {
@@ -250,4 +251,172 @@ test_that("installed Decisions cuts distinguish recorded failure, pending work a
   p <- Filter(function(p) identical(p$state, "uncertain"), timed_out$audit$physical)[[1L]]
   expect_null(p$observation_id)
   expect_null(p$selected_usage$definitive_failure_id)
+})
+
+test_that("the installed V5 cut binds all of SCHED1 before admitting grouped Decisions", {
+  executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
+  skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
+  folder <- withr::local_tempdir()
+  fixture <- normalizePath(test_path("fixtures", "compare-decisions-350"))
+  source <- file.path(fixture, "sched1.jsonl")
+  expect_identical(paste0(openssl::sha256(readBin(source, "raw", n = file.size(source)))),
+    "4a5e08f7d65b45b932ae4dc91d1681729bb63ec78f3c296dc09d75009042a503")
+  traits <- sprintf("%02d", seq_len(3L))
+  pairs <- tibble::tibble(
+    pair_uid = sprintf("%03d", seq_len(12L)), pair_id = "pair-001",
+    source_presentation_id = "comparison-001", source_pair_uid = rep(paste0("criterion-", traits), 4L),
+    trait_id = rep(traits, 4L), left_item_id = "001", right_item_id = "002",
+    presented_order = rep(list(c("002", "001"), c("001", "002")), each = 3L, times = 2L),
+    repetition_index = rep(0:1, each = 6L), is_reversal = rep(c(FALSE, TRUE), each = 3L, times = 2L),
+    reversal_group = rep(c("01", "02"), each = 6L)
+  )
+  criteria <- data.frame(trait_id = traits, name = c("Introduction", "Transition", "Support"),
+    description = c("There is an introductory sentence", "There is a transitional sentence",
+                    "There is support for each pro-argument"))
+  responses <- file.path(folder, "responses.jsonl")
+  write_pairwise_responses(data.frame(item_id = c("001", "002"),
+    text = c("First synthetic essay.", "Second synthetic essay.")), responses)
+  original_env <- pairwiseLLM:::backend_process_env
+  prepare <- function(pairs, folder) {
+    dir.create(folder)
+    store <- file.path(folder, "store")
+    dir.create(store)
+    bound <- write_pairwise_decisions_schedule(pairs, source, store, file.path(folder, "schedule.json"))
+    config <- file.path(folder, "config.json")
+    write_pairwise_spec(pairwise_spec("openai", "decisions", "gpt-6-luna", responses, criteria,
+      schema_version = 4L, capture = "minimal", pair_presentations = bound$pair_presentations,
+      execution = pairwise_execution(mode = "live", concurrency = 1L, explanations = FALSE,
+        request_grouping = list(mode = "auto", max_questions_per_request = 2L))), config)
+    receipts <- file.path(folder, "receipts")
+    prefix <- file.path(folder, "cut-")
+    run <- with_mocked_bindings(
+      p2_decisions_run(executable, "run", store, paste0("--config=", config), status = 3L),
+      backend_process_env = function() c(original_env(), PYTHONPATH = fixture,
+        PAIRWISE_DECISIONS_MODE = "sched1", PAIRWISE_DECISIONS_RECEIPTS = receipts,
+        PAIRWISE_DECISIONS_CUT_STORE = store, PAIRWISE_DECISIONS_CUT_PATH = prefix),
+      .package = "pairwiseLLM")
+    expect_identical(readLines(receipts), rep(c("sched1 2", "sched1 1"), 4L))
+    seal <- run$artifacts$manifest
+    out <- list(id = run$run_id, store = store, schedule = bound$schedule_file, prefix = prefix,
+                sha = paste0(openssl::sha256(readBin(seal, "raw", n = file.size(seal)))))
+    unlink(c(config, bound$pair_presentations))
+    out
+  }
+  saved <- prepare(pairs, file.path(folder, "original"))
+  import <- function(rows = pairs, run = saved, file = run$schedule, seal = run$sha) {
+    import_pairwise_decisions_results(rows, run$id, run$store, seal, executable, schedule_file = file)
+  }
+  run_process <- pairwiseLLM:::run_backend_process
+  at_cut <- function(cut, expression, wrong_export = FALSE) {
+    stdout <- paste(readLines(paste0(saved$prefix, cut), warn = FALSE), collapse = "\n")
+    with_mocked_bindings(expression, run_backend_process = function(executable, args, ...) {
+      if (identical(head(args, 2L), c("results", "provenance"))) {
+        expect_true("--include-occurrences" %in% args)
+        return(list(status = 0L, stdout = stdout, stderr = ""))
+      }
+      if (wrong_export && identical(head(args, 2L), c("results", "export"))) {
+        args <- args[!startsWith(args, "--high-water-mark=")]
+      }
+      run_process(executable, args, ...)
+    }, .package = "pairwiseLLM")
+  }
+  empty <- at_cut(0L, import())
+  partial <- at_cut(1L, import())
+  unlink(responses)
+  latest <- import()
+  expect_identical(latest$mapping_version, 2L)
+  expect_identical(latest$provenance$manifest$provenance_manifest_version, 5L)
+  expect_identical(vapply(list(empty, partial, latest), function(x) {
+    x$provenance$canonical_export$result_high_water_mark
+  }, 0L), c(0L, 2L, 12L))
+  expect_false(empty$provenance$cut_complete)
+  expect_false(partial$provenance$cut_complete)
+  expect_true(latest$provenance$cut_complete)
+  expect_identical(empty$audit$occurrences, latest$audit$occurrences)
+  expect_identical(partial$audit$occurrences, latest$audit$occurrences)
+  expect_identical(empty$scientific$status, rep("unresolved", 12L))
+  expect_length(empty$audit$physical, 8L)
+  expect_true(all(vapply(empty$audit$physical, function(x) is.null(x$selected_usage), TRUE)))
+  expect_equal(nrow(empty$model), 0L)
+  expect_identical(partial$model$pair_uid, "002")
+  expect_identical(latest$scientific$pair_uid, pairs$pair_uid)
+  expect_length(unique(latest$scientific$backend_pair_uid), 12L)
+  expect_length(unique(latest$scientific$presentation_id), 4L)
+  expect_identical(latest$scientific$status,
+    rep(c("choice_probability_mismatch", "accepted", "invalid_confidence"), 4L))
+  expect_identical(latest$model$pair_uid, pairs$pair_uid[c(2L, 5L, 8L, 11L)])
+  expect_identical(build_bt_data(latest$model),
+    tibble::tibble(object1 = rep(c("002", "001"), 2L), object2 = rep(c("001", "002"), 2L),
+                   result = rep(c(0, 1), 2L)))
+  evidence <- latest$audit$questions$evidence[match(pairs$pair_uid, latest$audit$questions$pair_uid)]
+  expect_identical(vapply(evidence, `[[`, "", "winner_id"), rep("001", 12L))
+  expect_identical(vapply(evidence, `[[`, 0, "p_left"), rep(c(.49, .5, .75), 4L))
+  expect_identical(vapply(evidence, `[[`, 0, "p_right"), rep(c(.51, .5, .25), 4L))
+  expect_identical(vapply(evidence, `[[`, 0, "p_first"), rep(c(.51, .5, .25, .49, .5, .75), 2L))
+  expect_identical(vapply(evidence, `[[`, 0, "p_second"), rep(c(.49, .5, .75, .51, .5, .25), 2L))
+  expect_identical(vapply(evidence, `[[`, 0, "confidence"), rep(c(.83, .83, NA_real_), 4L))
+  expect_length(latest$audit$physical, 8L)
+  usage <- vapply(latest$audit$physical, function(x) x$selected_usage$input_tokens, 0L)
+  expect_identical(sum(usage), 960L)
+
+  unverified <- "pairwisellm_unverified_decisions_import"
+  swapped <- pairs
+  swapped$pair_uid[c(1L, 7L)] <- swapped$pair_uid[c(7L, 1L)]
+  for (rows in list(swapped, pairs[-12L, ], pairs[c(1:10, 12:11), ])) {
+    expect_error(at_cut(0L, import(rows)), "schedule commitment", class = unverified)
+  }
+  expect_error(import(seal = strrep("0", 64L)), "provenance cut", class = unverified)
+  expect_error(at_cut(0L, import(run = utils::modifyList(saved, list(id = "other-run")))),
+               "run identity", class = unverified)
+  expect_error(at_cut(0L, import(), wrong_export = TRUE), "canonical result export", class = unverified)
+  bad_file <- file.path(folder, "edited-schedule.json")
+  writeLines(c(readLines(saved$schedule), ""), bad_file, useBytes = TRUE)
+  expect_error(at_cut(0L, import(file = bad_file)), "schedule commitment", class = unverified)
+
+  # Exercise joins on the verified installed companions independently of their
+  # file order. A swapped repeat or usage record must fail the identity checks.
+  companion <- pairwiseLLM:::pairwise_decisions_companion
+  change_evidence <- function(target, change) {
+    with_mocked_bindings(import(), pairwise_decisions_companion = function(cut, name) {
+      rows <- companion(cut, name)
+      if (identical(name, target)) change(rows) else rows
+    }, .package = "pairwiseLLM")
+  }
+  expect_identical(change_evidence("questions.jsonl", rev)$model, latest$model)
+  expect_error(change_evidence("questions.jsonl", function(rows) {
+    member <- vapply(rows, function(x) {
+      identical(x$question$pair$trait_id, "01") && !x$question$pair$is_reversal
+    }, TRUE)
+    j <- which(member)
+    names <- lapply(rows[j], function(x) x$question[c("task_id", "key")])
+    rows[[j[1L]]]$question[c("task_id", "key")] <- names[[2L]]
+    rows[[j[2L]]]$question[c("task_id", "key")] <- names[[1L]]
+    rows
+  }), "grouped question, physical attempt or canonical result evidence", class = unverified)
+  expect_error(change_evidence("physical.jsonl", function(rows) {
+    rows[[1L]]$selected_usage <- rows[[2L]]$selected_usage
+    rows
+  }), "grouped question, physical attempt or canonical result evidence", class = unverified)
+
+  # Even a genuinely sealed R commitment cannot make a wrong expanded order
+  # match the backend's full schedule. Exercise the error at a zero-result cut.
+  write_pairwise_responses(data.frame(item_id = c("001", "002"),
+    text = c("First synthetic essay.", "Second synthetic essay.")), responses)
+  wrong_order <- pairs
+  wrong_order$presented_order[[12L]] <- rev(wrong_order$presented_order[[12L]])
+  wrong <- prepare(wrong_order, file.path(folder, "wrong-order"))
+  expected <- saved
+  saved <- wrong
+  expect_error(at_cut(0L, import(wrong_order)), "ordered grouped occurrence crosswalk", class = unverified)
+  saved <- expected
+
+  # Tamper with the committed occurrence file after the public read and
+  # before the R consumer reads it. The same-cut CLI also checks it on reopen.
+  data <- jsonlite::read_json(paste0(saved$prefix, "0"))$data
+  entry <- Filter(function(x) identical(x$name, "occurrences.jsonl"), data$manifest$files)[[1L]]
+  artifact <- file.path(dirname(dirname(data$manifest_path)), entry$artifact$relative_path)
+  original <- readBin(artifact, "raw", n = file.size(artifact))
+  writeBin(c(original, charToRaw("\n")), artifact)
+  expect_error(at_cut(0L, import()), "provenance companion", class = unverified)
+  expect_error(import(), "results provenance")
 })

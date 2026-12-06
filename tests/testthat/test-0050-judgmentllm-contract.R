@@ -3,18 +3,19 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   expect_identical(pin$schema_version, 1L)
   expect_identical(pin$backend$name, "judgmentllm")
   expect_identical(pin$backend$version, "0.1.0a3")
-  expect_identical(pin$backend$commit, "6565fcb68140da16508becb24691a26999a83929")
+  expect_identical(pin$backend$commit, "967caa7602bd1c8bb1f4e5bc8c4489a5b8914f9a")
   expect_identical(pin$backend$uv_lock_sha256,
                    "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469")
   expect_identical(pin$backend$wheel, "judgmentllm-0.1.0a3-py3-none-any.whl")
   expect_identical(pin$backend$wheel_sha256,
-                   "f652e503eed5781d778e91e9ed80a958f082525becff202c6cf81f3b7ea2890a")
+                   "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb")
   expect_identical(pin$schemas, list(control_envelope = 1L, stderr_event = 1L,
     prepared_request_preview = 1L,
     batch_crosswalk = 1L, batch_audit = as.list(1:4), normalized_result = 1L,
     live_provenance = 1L, live_occurrences = 1L,
     decisions_executable = 9L, decisions_report = 2L, decisions_manifest = 2L,
-    decisions_physical = 2L, decisions_question = 1L, decisions_choice_evidence = 1L))
+    decisions_physical = 2L, decisions_question = 1L, decisions_choice_evidence = 1L,
+    decisions_grouped_report = 5L, decisions_grouped_manifest = 5L, decisions_occurrence = 1L))
 })
 
 test_that("missing and invalid backend selections diagnose their source", {

@@ -17,10 +17,22 @@ ORIGINAL = ["001", "002"]
 
 def install_transport():
     """Replace only the credential resolver and SDK transport in fixture children."""
+    import asyncio
     from types import SimpleNamespace
 
     import httpx2
     from judgmentllm.providers import openai
+
+    class FixtureLoopPolicy(asyncio.DefaultEventLoopPolicy):
+        def new_event_loop(self):
+            loop = super().new_event_loop()
+
+            def tick():
+                loop.call_later(.03, tick)
+
+            # Keep mocked completions moving if sandbox wakeups are delayed.
+            tick()
+            return loop
 
     def fixture_identity(provider):
         assert provider == "openai"
@@ -47,6 +59,7 @@ def install_transport():
             "usage": {"input_tokens": 20, "output_tokens": 10, "total_tokens": 30},
         })
 
+    asyncio.set_event_loop_policy(FixtureLoopPolicy())
     openai._resolve_credentials = fixture_identity
     httpx2.AsyncHTTPTransport = lambda **kwargs: httpx2.MockTransport(respond)
 

@@ -3,10 +3,19 @@
 This [#350 slice](https://github.com/shmercer/pairwiseLLM/issues/350) starts at
 pairwiseLLM `15fdfd146c9f6b8ec6295ce65e7872d71d8e4f4e` and uses the Choice
 evidence published by [JudgmentLLM #146](https://github.com/shmercer/judgmentLLM/pull/146).
-It combines with the V3 routes at pairwiseLLM `eda2a8854eeb39cb3eea377edc3dcd07e136b6e8`
-and uses their [verified package pin](../../inst/judgmentllm-compatibility.json).
-The console version is shared by earlier builds, so verify the wheel digest
-at installation.
+The [single import in #363](https://github.com/shmercer/pairwiseLLM/pull/363)
+combines with the V3 routes at pairwiseLLM `eda2a8854eeb39cb3eea377edc3dcd07e136b6e8`.
+Grouped input builds on `244b71a48248f62e8c90d0ae1a3d7e4cbaab81bb`
+and consumes the [public occurrence export](https://github.com/shmercer/judgmentLLM/blob/967caa7602bd1c8bb1f4e5bc8c4489a5b8914f9a/docs/data-contracts.md#grouped-decisions-occurrence-crosswalk)
+accepted in JudgmentLLM [#152](https://github.com/shmercer/judgmentLLM/issues/152)
+and [#153](https://github.com/shmercer/judgmentLLM/pull/153).
+The [pin](../../inst/judgmentllm-compatibility.json) is for the exact protected
+main commit `967caa7602bd1c8bb1f4e5bc8c4489a5b8914f9a`, tree
+`f360d52aea8f016e6b78272afde0a4b04b64f1e0`. Two offline Python 3.11.18,
+uv 0.13.6 locked builds from its Git archive produced wheel SHA-256
+`497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb`.
+Verify the wheel digest at installation because earlier wheels share the
+same console version.
 
 ## Import contract
 
@@ -20,20 +29,38 @@ Record the executable manifest's SHA-256 when associating the backend run with
 the original scientific schedule. For V4 `pairs`, pass the exact table submitted
 to `write_pairwise_pairs()`. Its byte digest must match the manifest's source
 commitment, even when the result cut is empty or the original inputs have been
-removed. The importer rejects V4 `pair_presentations` runs. The executable
-manifest seals the presentation source, and observed questions identify
-backend members. The complete expanded schedule, including its R occurrence
-IDs and unseen rows, has no run-bound commitment. The legacy R Decisions
-journal binds its own workset and execution events and has no association
-with this JudgmentLLM run.
+removed.
 
-Grouped import requires a separately accepted run-lifecycle slice. That
-slice must persist the complete expanded R schedule or its versioned
-commitment before dispatch, including every occurrence ID, source presentation
-and member, repetition, reversal, criterion and presentation order. It must
-durably associate that record with the store, run ID and original executable
-manifest seal, then verify the entire schedule from that record on import,
-including rows beyond the result cut.
+For V4 `pair_presentations`, save the expanded R schedule before dispatch.
+`expanded_pairs` has a distinct original R `pair_uid` for every occurrence,
+including repeated orders. Keep source presentation order, zero-based
+repetition order, base then reversal, and declared criterion member order.
+Each row includes both item IDs, presentation order, `source_presentation_id`,
+`source_pair_uid`, `trait_id`, `repetition_index` and `is_reversal`.
+
+~~~r
+saved <- write_pairwise_decisions_schedule(
+  expanded_pairs, "presentations.jsonl", store, "scientific-schedule.json"
+)
+spec <- pairwise_spec("openai", "decisions", "gpt-6-luna", "responses.jsonl",
+  "criteria.yaml", schema_version = 4L, pair_presentations = saved$pair_presentations)
+# Use this input location when preparing the JudgmentLLM run.
+# Record the returned run ID and SHA-256 of its executable manifest.
+cut <- import_pairwise_decisions_results(expanded_pairs, run_id, store,
+  source_manifest_sha256, schedule_file = saved$schedule_file)
+~~~
+
+The schedule records the store and presentation source byte identity. Its
+SHA-256 is in the filename of the exact presentation input copy. The backend
+seals that location and the source digest in the executable manifest. Import
+requires the saved schedule bytes, the original R rows, the exact store,
+run ID and seal. The public `results provenance --include-occurrences` command
+verifies the backend's original schedule and exports it in provenance V5,
+including at a zero-result cut. Import compares every ordered row against
+the saved design before mapping outcomes. `audit$occurrences` retains both
+original R IDs and the backend's occurrence, task, question, presentation
+and physical identities. Grouped imports use mapping version 2. Ordinary
+single imports use version 1 and their original provenance command.
 
 The importer uses local `results provenance` and `results export` from the
 installed console. It reads executable manifest 9, production provenance
@@ -76,18 +103,31 @@ rows to recover their audit records.
 
 ## Offline evidence and scope
 
-The installed fixture uses the [original #39 criterion source](https://github.com/shmercer/judgmentLLM/issues/39)
+The single installed fixture uses the [original #39 criterion source](https://github.com/shmercer/judgmentLLM/issues/39)
 with 12 individual criteria and the holistic deep-structure-first criterion.
 The independent condition sends one forced Choice per request with positional
 essay aliases, without explanations or ties, in both orientations and with an
-intentional repeat. It exercises an explicit single-question retry and
-physical usage attribution. A grouped fixture verifies that the importer
-rejects the expanded schedule, swapped occurrence IDs and a grouped run
-presented as independent input. A separate installed fixture captures
+intentional repeat. The merged pin rejects an explicit single-question live
+retry with `retry_account_unverified`. The test verifies that the saved
+scientific and attempt evidence survives that rejection. The R-only tests
+exercise import of already saved retry lineage. An unbound grouped fixture
+checks rejection of expanded schedules and grouped input presented as
+independent rows. A separate installed fixture captures
 provenance during a two-request run and exports at that saved mark after
 the run finishes. The installed CLI also records a synthetic HTTP rejection
 with a matching failure reference, exports a prepared attempt before invocation,
 and retains an uncertain timeout without a definitive failure reference.
+
+The grouped installed fixture uses the exact synthetic
+[SCHED1 input](https://github.com/shmercer/judgmentLLM/blob/967caa7602bd1c8bb1f4e5bc8c4489a5b8914f9a/tests/fixtures/decisions/sched1.json)
+with three criteria, two repetitions and both orientations. A maximum of
+two questions yields eight original physical requests for twelve scientific
+occurrences. The fixture reads zero, partial and finished cuts, including
+after removal of the input files. It verifies the exact BT rows, preserved
+Choice fields, and usage once per physical request. Negative cases cover
+swapped R IDs on unseen same-order occurrences, dropped and reordered rows,
+wrong run, seal and result cut, altered schedule bytes, an incorrect but
+sealed orientation, and a tampered occurrence companion.
 
 The [frozen contrast](compatibility.md#frozen-decisions-contrast) uses a supplied
 winner of `001` and explicit confidence `0.83` in both orientations. The
@@ -101,8 +141,8 @@ rows stay invalid with null winner, probabilities and confidence.
 
 Run the [installed check](p1-installed-check.md#local-linux-replay) for the
 versioned CLI path and R-only failure tests. The fixture intercepts the
-installed SDK with an in-memory transport. This slice covers OpenAI V4 live
-scientific import for `pairs` input from a local store. It reads the bounded
-cut into memory.
-A portable Decisions research archive, other Decisions routes and vendor
-qualification remain outside this slice.
+installed SDK with an in-memory transport. This slice supports ordinary
+OpenAI V4 live scientific import for both input types from the original local
+store and reads the bounded cut into memory. A portable Decisions research
+archive, managed bulk-live Decisions, other providers and vendor qualification
+remain outside this slice.
