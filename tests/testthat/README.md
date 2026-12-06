@@ -311,3 +311,7 @@ Issue #350 reserves 0054 and 0055 for [sealed Batch CJ import](../../dev/migrati
 0054 runs with R dependencies alone. 0055 verifies the `#39` study criteria,
 the prepared crosswalk and synthetic result import against the installed wheel
 without contacting providers.
+
+Issue #350 also reserves 0056 for R-only sealed Batch research export and replay.
+It covers the frozen v1.6.0 binary inputs, incomplete evidence, moved files and
+altered manifests and companions. 0055 replays exports of the installed cuts.
