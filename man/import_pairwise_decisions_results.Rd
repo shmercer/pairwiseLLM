@@ -9,12 +9,14 @@ import_pairwise_decisions_results(
   run_id,
   store,
   source_manifest_sha256,
-  executable = NULL
+  executable = NULL,
+  schedule_file = NULL
 )
 }
 \arguments{
-\item{pairs}{The exact original scientific schedule for V4 \code{pairs} input,
-as supplied to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}. Keep its row and presentation order.}
+\item{pairs}{The exact original scientific schedule, as supplied to
+\code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} or \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}}.
+Keep its row and presentation order.}
 
 \item{run_id}{Character JudgmentLLM run ID.}
 
@@ -24,6 +26,9 @@ as supplied to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}. Keep
 when associating the original scientific schedule with the backend run.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+
+\item{schedule_file}{For grouped \code{pair_presentations} runs, the file saved by
+\code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}} before dispatch.}
 }
 \value{
 A list with \code{mapping_version}, \code{provenance}, \code{audit}, \code{scientific}
@@ -40,8 +45,10 @@ Uses the pinned console's local provenance and canonical result
 exports at the same result high-water mark. It verifies file commitments
 and joins the comparison, question and physical attempt by identity.
 Usage and cost remain in the physical audit. Grouped \code{pair_presentations}
-runs require a pre-dispatch record binding the complete expanded R schedule
-and its occurrence IDs to the original run. The importer rejects this route.
+runs use the public version-5 provenance bundle. Its ordered occurrences,
+including members without results, must match the R schedule committed by
+the sealed presentation source filename. \code{audit$occurrences} retains
+the crosswalk from original R IDs to the backend's planned identities.
 \code{provenance$run_status} and \code{provenance$canonical_export$incomplete_source}
 describe the run at export time. \code{provenance$cut_complete} requires verified
 terminal evidence for every scheduled occurrence and reconciliation of all
@@ -67,6 +74,7 @@ Other installed backend:
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},
 \code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}},
 \code{\link[=validate_pairwise]{validate_pairwise()}},
+\code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}},
 \code{\link[=write_pairwise_responses]{write_pairwise_responses()}}
 }
 \concept{installed backend}

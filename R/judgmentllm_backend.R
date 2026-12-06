@@ -198,7 +198,7 @@ parse_backend_control <- function(stdout, command) {
   error <- envelope$error
   if (!is.null(error)) {
     categories <- c("usage", "validation", "unsupported_capability", "not_found", "execution",
-                    "partial_completion", "interrupted", "internal")
+                    "partial_completion", "interrupted", "internal", "retry_account_unverified")
     if (!backend_json_object(error) ||
         !setequal(names(error), c("category", "message", "retryable")) ||
         !backend_json_string(error$category) || !error$category %in% categories ||

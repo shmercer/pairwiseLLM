@@ -36,12 +36,12 @@ def fixture_credentials(provider):
     return SimpleNamespace(_api_key=lambda: "inert-sdk-placeholder")
 
 
-def capture_partial_cut(store, output):
+def capture_partial_cut(store, output, *options):
     def cli(*args):
         return subprocess.check_output([sys.argv[0], *args, f"--store={store}", "--json"])
 
     run, = json.loads(cli("runs", "list"))["data"]["runs"]
-    Path(output).write_bytes(cli("results", "provenance", f"--run={run['run_id']}"))
+    Path(output).write_bytes(cli("results", "provenance", f"--run={run['run_id']}", *options))
 
 
 def respond(request):
@@ -55,7 +55,18 @@ def respond(request):
     assert f"essay_02:\n{other} synthetic" in body["input"]
     questions = body["questions"]
     mode = os.environ["PAIRWISE_DECISIONS_MODE"]
-    assert len(questions) == (13 if mode == "grouped" else 1)
+    receipts = Path(os.environ["PAIRWISE_DECISIONS_RECEIPTS"])
+    if mode == "sched1":
+        calls = len(receipts.read_text().splitlines()) if receipts.exists() else 0
+        assert len(questions) == (2 - calls % 2)
+        if calls < 2:
+            capture_partial_cut(
+                os.environ["PAIRWISE_DECISIONS_CUT_STORE"],
+                os.environ["PAIRWISE_DECISIONS_CUT_PATH"] + str(calls),
+                "--include-occurrences",
+            )
+    else:
+        assert len(questions) == (13 if mode == "grouped" else 1)
     if mode == "grouped":
         assert "Focus primarily on the text's deep structure:" in questions[-1]["instructions"]
     cases = {
@@ -68,14 +79,14 @@ def respond(request):
         "There is support for each pro-argument": ((.75, .25), None),
     }
     answers = []
-    with Path(os.environ["PAIRWISE_DECISIONS_RECEIPTS"]).open("a") as handle:
+    with receipts.open("a") as handle:
         handle.write(f"{mode} {len(questions)}\n")
     for question in questions:
         assert question["type"] == "choice"
         assert tuple(choice["value"] for choice in question["choices"]) == aliases
         assert "001" not in question["instructions"] and "002" not in question["instructions"]
         p, confidence = (.75, .25), .83
-        if mode in ("grouped", "independent"):
+        if mode in ("grouped", "independent", "sched1"):
             for criterion, values in cases.items():
                 if criterion in question["instructions"]:
                     p, confidence = values
