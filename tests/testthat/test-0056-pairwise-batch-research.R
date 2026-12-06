@@ -2,7 +2,10 @@ p2_research_fixture <- function(dir, empty = FALSE) {
   skip_if_not_installed("fs")
   input <- p2_synthetic_mapping()
   store <- file.path(dir, "local store")
-  run_dir <- file.path(store, "runs", strrep("a", 64L))
+  dir.create(store)
+  # The CLI reports paths under the resolved store.
+  reported_store <- normalizePath(store, winslash = "/", mustWork = TRUE)
+  run_dir <- file.path(reported_store, "runs", strrep("a", 64L))
   dir.create(file.path(run_dir, "batch", "audits"), recursive = TRUE)
   pair_path <- file.path(dir, "pairs.jsonl")
   write_pairwise_pairs(input$pairs, pair_path)
@@ -54,7 +57,7 @@ p2_research_fixture <- function(dir, empty = FALSE) {
       batch_audit = 1L, normalized_result = 1L, batch_crosswalk = 1L)),
     query = function(backend, command, args, run_id) {
       if (identical(command, c("results", "provenance"))) {
-        return(list(run_id = run_id, run_status = "running", artifacts = list(store = store,
+        return(list(run_id = run_id, run_status = "running", artifacts = list(store = reported_store,
           export = manifest_path), data = list(manifest_path = manifest_path, manifest = manifest)))
       }
       stopifnot(identical(command, c("batch", "crosswalk")))
