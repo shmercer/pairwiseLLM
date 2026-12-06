@@ -38,6 +38,11 @@ contains sample and potentially exemplar text. Keep it private as needed.
 The local configuration hash commits the R wire configuration, including
 source paths and custom template content identity. The backend issues
 its own source and run commitments during preparation.
+Preview allows up to 8 MiB of standard output for its JSON envelope.
+This includes JSON escaping and the V4 shared input in both shared input
+and combined display text. Preview standard error and each validation
+stream are limited to 1 MiB. Exceeding a limit raises a
+\code{pairwisellm_backend_output_limit} error without returning partial output.
 }
 \seealso{
 \code{\link[=pairwise_template]{pairwise_template()}}

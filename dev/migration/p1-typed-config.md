@@ -74,11 +74,18 @@ content. The R-side configuration and template hashes identify the requested
 configuration and custom template bytes. Backend preparation commits source
 contents separately. Never put credentials in any of these objects or files.
 
+The R preview captures up to 8 MiB of stdout for the serialized JSON envelope.
+The limit counts bytes on the wire, including JSON escaping, metadata, and V4
+shared input repeated in `shared_input` and `text`. Preview stderr and each
+validation stream retain their 1 MiB limits. Exceeding either stream's limit
+raises `pairwisellm_backend_output_limit` with the affected stream and no partial
+output. The envelope limit is independent of backend rendering safeguards.
+
 ## Installed acceptance and remaining public contracts
 
 | Area | Evidence and dependency |
 | --- | --- |
-| V3 text Batch | OpenAI Responses and Anthropic Messages expose exact rendered text, schema, presentation IDs and the output commitment through preview. Installed tests compare both orientations and the exact text and roles in prepared payloads through the documented full-capture Batch `results provenance` artifacts. These tests stop at offline preparation and assert zero accepted jobs. |
+| V3 text Batch | OpenAI Responses and Anthropic Messages expose rendered text, schema, occurrence IDs, and order commitments through preview. Installed tests verify each preview's IDs and order, then compare exact prompt text and user-message roles across the digest-verified full-capture Batch artifacts, including the count of identical forward and same-order repeat payloads. The prepared comparison establishes payload parity only. Tests stop at offline preparation and assert zero accepted jobs. See the [P2 crosswalk dependency](#v3-prepared-occurrence-crosswalk-for-p2). |
 | V4 Decisions | OpenAI, Gemini and TypeSafe return exact shared input and named questions. The synthetic V4 route exposes prepared question, shared input and display-prompt hashes through public `results provenance`. The test matches them by occurrence and question/task IDs for both orientations. Production Decisions still need public no-submit inspection of exact provider payloads and a preview contract that exposes the question renderer version and Choice wire schema. The synthetic manifest verifies question renderer 2 for the synthetic preparation. |
 | Gemini Developer native Batch | The installed CLI accepts offline validation and text-mode preparation, but rejects `templates preview`. R gives an explicit unavailable error. A public Gemini Batch preview is needed to test same-route parity. |
 | Native CJ study output | The installed OpenAI Responses, Anthropic Messages and Gemini Developer Batch routes reject explicit native output in the synthetic pairwise fixtures. The documented exact native study projections cover rubric scoring. Exact CJ native mechanism/admission and verification remain upstream [#114](https://github.com/shmercer/judgmentLLM/issues/114). |
@@ -93,6 +100,29 @@ child boundary from [#35](https://github.com/shmercer/rubricLLM/issues/35).
 Both packages use the same reviewed wheel and retain independent installation
 and authoring. Share upstream preview, capability and preset-registry gaps
 before either package relies on a new or expanded contract.
+
+### V3 prepared occurrence crosswalk for P2
+
+At this pin, `plan --json` reports aggregate counts and the public Batch
+`results provenance` companion `members.jsonl` reports prepared `request_uid`,
+`attempt_id`, `member_key` and payload commitments. The audit lacks a link from
+the source `pair_uid` to those prepared IDs, including at a cut with zero result
+rows. P1-B leaves that join unverified. R owns the scientific schedule and
+matches results using verified IDs and committed orientation. Identical prompt
+text can belong to multiple intentional occurrences. See the [pinned Batch
+audit contract](https://github.com/shmercer/judgmentLLM/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md#public-controls-and-audit-files)
+and the [scientific identity contract](specification.md#scientific-identity-and-result-import).
+
+P2 needs a shared, public, versioned JudgmentLLM preparation crosswalk, for
+example a digest-verified `results provenance` companion bound to the same
+sealed run and audit cut. It must be readable offline before submission, with
+zero results and under minimal capture. For each source occurrence it must bind
+the exact `pair_uid`, pair and criterion IDs, and original and presented item
+orders to the prepared task, request and attempt IDs and, for Batch, the member
+key. The same occurrence link must be available for later attempts so P2 can
+distinguish a retry from a separately scheduled repeat. Qualify the crosswalk
+with forward, reversed and same-order repeated occurrences and shuffled audit
+rows in [pairwiseLLM P2](https://github.com/shmercer/pairwiseLLM/issues/350).
 
 ## Running the focused tests
 

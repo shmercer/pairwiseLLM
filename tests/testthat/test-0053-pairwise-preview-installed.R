@@ -4,13 +4,21 @@ p1b_console <- function() {
   console
 }
 
-p1b_sources <- function(directory) {
-  text <- c("First sample caf\u00e9.\n{{ literal sample syntax }}", "Second sample \u6587.\nLine two.")
+p1b_sources <- function(directory, repeat_forward = FALSE,
+                        text = c("First sample caf\u00e9.\n{{ literal sample syntax }}",
+                                 "Second sample \u6587.\nLine two.")) {
   responses <- data.frame(item_id = c("001", "002"), text = text)
   pairs <- data.frame(pair_id = "0001", pair_uid = c("00001", "00002"),
     left_item_id = "001", right_item_id = "002", trait_id = "01",
     source_pair_uid = c(NA_character_, "00001"), is_reversal = c(FALSE, TRUE),
     presented_order = I(list(c("001", "002"), c("002", "001"))))
+  if (repeat_forward) {
+    repeat_pair <- pairs[1L, ]
+    repeat_pair$pair_uid <- "00003"
+    repeat_pair$source_pair_uid <- "00001"
+    pairs <- rbind(pairs, repeat_pair)
+    pairs$repetition_index <- c(0L, 0L, 1L)
+  }
   write_pairwise_responses(responses, file.path(directory, "sample data.jsonl"))
   write_pairwise_pairs(pairs, file.path(directory, "pair data.jsonl"))
   list(text = text, pairs = pairs, criteria = data.frame(
@@ -100,6 +108,58 @@ test_that("installed Decisions previews use ordered shared input and exact quest
                    c("pair data.jsonl", "sample data.jsonl"))
 })
 
+test_that("installed V4 preview accepts shared input that exceeds the ordinary stdout envelope", {
+  executable <- p1b_console()
+  folder <- withr::local_tempdir()
+  text <- c(strrep("First sample.\n", 24000L), strrep("Second sample.\n", 24000L))
+  source <- p1b_sources(folder, text = text)
+  spec <- p1b_spec(folder, source, "openai", "decisions", "gpt-6-luna", schema_version = 4L)
+  expect_true(validate_pairwise(spec, executable)$valid)
+
+  view <- preview_pairwise(spec, "00001", executable)$data
+  expected <- paste0("essay_01:\n", text[1L], "\n\nessay_02:\n", text[2L])
+  expect_gt(2 * nchar(expected, type = "bytes"), 1024^2)
+  expect_identical(view$shared_input, expected)
+  expect_length(view$questions, 1L)
+  expect_identical(view$text, paste(expected, view$questions[[1L]]$instructions, sep = "\n\n"))
+})
+
+test_that("preview bounds its larger stdout while retaining the ordinary stderr and validation limits", {
+  p1b_console()
+  skip_on_os("windows")
+  folder <- withr::local_tempdir()
+  executable <- file.path(folder, "output-limit-console")
+  writeLines(c(
+    "#!/bin/sh",
+    'emit_kib() { dd if=/dev/zero bs=1024 count="$1" 2>/dev/null | tr "\\000" x; }',
+    'case "$1" in',
+    '  --version) printf "judgmentllm 0.1.0a3\\n" ;;',
+    '  validate) printf private-output-sentinel; emit_kib 1024 ;;',
+    '  templates) case "$*" in',
+    '    *--pair-uid=00002) { printf private-output-sentinel; emit_kib 1024; } >&2 ;;',
+    '    *) printf private-output-sentinel; emit_kib 8192 ;;',
+    '  esac ;;',
+    'esac'
+  ), executable)
+  Sys.chmod(executable, mode = "0755")
+  source <- p1b_sources(folder)
+  spec <- p1b_spec(folder, source, "mock", "synthetic", "offline-decisions", schema_version = 4L)
+
+  stdout <- expect_error(preview_pairwise(spec, "00001", executable),
+                         class = "pairwisellm_backend_output_limit")
+  stderr <- expect_error(preview_pairwise(spec, "00002", executable),
+                         class = "pairwisellm_backend_output_limit")
+  validation <- expect_error(validate_pairwise(spec, executable),
+                             class = "pairwisellm_backend_output_limit")
+  expect_identical(stdout$stream, "stdout")
+  expect_identical(stderr$stream, "stderr")
+  expect_identical(validation$stream, "stdout")
+  for (error in list(stdout, stderr, validation)) {
+    expect_null(error$call)
+    expect_false(grepl("private-output-sentinel", conditionMessage(error), fixed = TRUE))
+  }
+})
+
 test_that("installed validation enforces protected blocks, selectors and versioned sources", {
   executable <- p1b_console()
   folder <- withr::local_tempdir()
@@ -152,12 +212,12 @@ test_that("installed preset authoring copies the reviewed source only on request
   expect_identical(read_pairwise_template(path), template)
 })
 
-test_that("installed V3 Batch text previews match public offline prepared requests", {
+test_that("installed V3 Batch previews and prepared requests have the same text payloads and counts", {
   executable <- p1b_console()
   skip_if(Sys.getenv("PAIRWISELLM_TEST_PAIRWISE_BATCH") != "true",
           "Install the pinned OpenAI and Anthropic SDKs for offline Batch parity.")
   folder <- withr::local_tempdir()
-  source <- p1b_sources(folder)
+  source <- p1b_sources(folder, repeat_forward = TRUE)
   template <- pairwise_template(paste(
     "Compare the samples using this criterion.", "{{ criterion }}", "{{ exemplars }}",
     "{{ output_instructions }}", "{{ first_response }}", "{{ second_response }}", sep = "\n"))
@@ -186,8 +246,10 @@ test_that("installed V3 Batch text previews match public offline prepared reques
                                   paste0("--store=", store)), "results provenance")
     expect_identical(audit$data$manifest$schema_version, as.integer(route[5]))
     members <- p1b_audit_rows(prepared$artifacts$run_directory, audit, "members.jsonl")
-    expect_length(members, 2L)
-    expect_length(unique(vapply(members, function(x) x$preparation$member_key, character(1L))), 2L)
+    expect_length(members, 3L)
+    expect_length(unique(vapply(members, function(x) x$preparation$member_key, character(1L))), 3L)
+    expect_identical(views[[1L]]$data$text, views[[3L]]$data$text)
+    expect_false(identical(views[[1L]]$data$text, views[[2L]]$data$text))
     for (i in seq_along(views)) {
       view <- views[[i]]$data
       committed_pair <- view$output_commitment$contract$pair
@@ -197,31 +259,36 @@ test_that("installed V3 Batch text previews match public offline prepared reques
       expect_identical(view$output_schema$properties$winner_id$enum, list("essay_01", "essay_02"))
       expect_identical(view$output_commitment$selection$mechanism, "text")
       expect_match(view$text, view$output_commitment$schema_text, fixed = TRUE)
-      expect_lt(regexpr(source$text[i], view$text, fixed = TRUE)[1L],
-                regexpr(source$text[3L - i], view$text, fixed = TRUE)[1L])
-      # The public Batch audit includes member keys and prompt commitments.
-      # The synthetic prompt digests are distinct across these two orientations.
-      digest <- p1b_sha(charToRaw(view$text))
-      member <- Filter(function(x) identical(x$preparation$prompt$sha256, digest), members)
-      expect_length(member, 1L)
-      member <- member[[1L]]$preparation
-      expect_identical(p1b_artifact(prepared$artifacts$run_directory, member$prompt), view$text)
+      order <- match(source$pairs$presented_order[[i]], c("001", "002"))
+      positions <- vapply(source$text[order],
+                          function(text) regexpr(text, view$text, fixed = TRUE)[[1L]], integer(1L))
+      expect_true(all(positions > 0L))
+      expect_lt(positions[1L], positions[2L])
+    }
+    # Public V3 Batch provenance does not map pair_uid to prepared member IDs.
+    # Check each member's payload and compare prompt texts including multiplicity.
+    prompts <- vapply(members, function(row) {
+      member <- row$preparation
+      prompt <- p1b_artifact(prepared$artifacts$run_directory, member$prompt)
       body <- jsonlite::parse_json(p1b_artifact(prepared$artifacts$run_directory, member$payload))
       expect_identical(body$model, route[3])
       expect_false(body$stream)
       if (route[1] == "openai") {
         expect_identical(body$input, list(list(role = "user",
-          content = list(list(type = "input_text", text = view$text)))))
+          content = list(list(type = "input_text", text = prompt)))))
         expect_false(body$store)
         expect_false("max_output_tokens" %in% names(body))
         expect_false("text" %in% names(body))
       } else {
-        expect_identical(body$messages, list(list(role = "user", content = view$text)))
+        expect_identical(body$messages, list(list(role = "user", content = prompt)))
         expect_false("system" %in% names(body))
         expect_false("output_config" %in% names(body))
       }
       expect_false(any(c("temperature", "top_p", "reasoning", "thinking") %in% names(body)))
-    }
+      prompt
+    }, character(1L))
+    preview_texts <- vapply(views, function(view) view$data$text, character(1L))
+    expect_identical(sort(prompts, method = "radix"), sort(preview_texts, method = "radix"))
   }
 
   native <- p1b_spec(folder, source, "openai", "responses", "gpt-6-luna",

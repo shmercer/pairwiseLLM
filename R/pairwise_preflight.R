@@ -19,6 +19,11 @@
 #'   The local configuration hash commits the R wire configuration, including
 #'   source paths and custom template content identity. The backend issues
 #'   its own source and run commitments during preparation.
+#'   Preview allows up to 8 MiB of standard output for its JSON envelope.
+#'   This includes JSON escaping and the V4 shared input in both shared input
+#'   and combined display text. Preview standard error and each validation
+#'   stream are limited to 1 MiB. Exceeding a limit raises a
+#'   `pairwisellm_backend_output_limit` error without returning partial output.
 #' @seealso [pairwise_template()]
 #' @family installed backend
 #' @export
@@ -69,8 +74,12 @@ run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL) {
   }
   write_pairwise_wire(wire, config)
   args <- c(command, paste0("--config=", config), "--json")
-  if (!is.null(pair_uid)) args <- c(args, paste0("--pair-uid=", pair_uid))
-  process <- run_backend_process(backend$executable, args)
+  process <- if (is.null(pair_uid)) {
+    run_backend_process(backend$executable, args)
+  } else {
+    run_backend_process(backend$executable, c(args, paste0("--pair-uid=", pair_uid)),
+                        max_stdout_bytes = 8L * 1024L * 1024L)
+  }
   data <- parse_pairwise_preflight(process, paste(command, collapse = " "), wire, pair_uid)
   if (is.null(pair_uid)) return(data)
   list(backend_version = backend$version, schema_version = wire$schema_version,
