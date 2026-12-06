@@ -93,6 +93,12 @@ def respond(request):
     if mode == "cut" and winner == 1:
         capture_partial_cut(os.environ["PAIRWISE_DECISIONS_CUT_STORE"],
                             os.environ["PAIRWISE_DECISIONS_CUT_PATH"])
+    if mode == "rejection" and winner == 0:
+        capture_partial_cut(os.environ["PAIRWISE_DECISIONS_CUT_STORE"],
+                            os.environ["PAIRWISE_DECISIONS_CUT_PATH"])
+        return httpx2.Response(400, json={"error": {"message": "Synthetic request rejected"}})
+    if mode == "timeout" and winner == 0:
+        raise httpx2.ReadTimeout("Synthetic response unavailable", request=request)
     return httpx2.Response(200, json=dict(
         model=body["model"], answers=answers,
         usage=dict(input_tokens=120, output_tokens=4, total_tokens=124),

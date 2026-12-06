@@ -149,7 +149,7 @@ test_that("the installed OpenAI Decisions cut matches the frozen admission and o
     pairs, run$run_id, store, seal, executable)$scientific)
 })
 
-test_that("an installed Decisions run can finish after the importer freezes a partial cut", {
+test_that("installed Decisions cuts distinguish recorded failure, pending work and late completion", {
   executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
   skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
   folder <- withr::local_tempdir()
@@ -172,26 +172,34 @@ test_that("an installed Decisions run can finish after the importer freezes a pa
   store <- file.path(folder, "store")
   cut_path <- file.path(folder, "partial.json")
   original_env <- pairwiseLLM:::backend_process_env
-  launch <- function() c(original_env(), PYTHONPATH = fixture, PAIRWISE_DECISIONS_MODE = "cut",
+  mode <- "cut"
+  launch <- function() c(original_env(), PYTHONPATH = fixture, PAIRWISE_DECISIONS_MODE = mode,
     PAIRWISE_DECISIONS_RECEIPTS = file.path(folder, "receipts"),
     PAIRWISE_DECISIONS_CUT_STORE = store, PAIRWISE_DECISIONS_CUT_PATH = cut_path)
-  run <- with_mocked_bindings(
-    p2_decisions_run(executable, "run", store, paste0("--config=", config)),
+  execute <- function(status = 0L) with_mocked_bindings(
+    p2_decisions_run(executable, "run", store, paste0("--config=", config), status = status),
     backend_process_env = launch, .package = "pairwiseLLM")
-  seal <- paste0(openssl::sha256(readBin(run$artifacts$manifest, "raw", n = file.size(run$artifacts$manifest))))
+  manifest_sha <- function(run) {
+    path <- run$artifacts$manifest
+    paste0(openssl::sha256(readBin(path, "raw", n = file.size(path))))
+  }
 
   # The transport captured genuine provenance before returning the last result.
   # Replay that first CLI read, then export from the now-completed store.
-  stdout <- paste(readLines(cut_path, warn = FALSE), collapse = "\n")
   run_process <- pairwiseLLM:::run_backend_process
-  frozen <- with_mocked_bindings(
-    import_pairwise_decisions_results(pairs, run$run_id, store, seal, executable),
-    run_backend_process = function(executable, args, ...) {
-      if (identical(head(args, 2L), c("results", "provenance"))) {
-        return(list(status = 0L, stdout = stdout, stderr = ""))
-      }
-      run_process(executable, args, ...)
-    }, .package = "pairwiseLLM")
+  import_frozen <- function(run) {
+    stdout <- paste(readLines(cut_path, warn = FALSE), collapse = "\n")
+    with_mocked_bindings(
+      import_pairwise_decisions_results(pairs, run$run_id, store, manifest_sha(run), executable),
+      run_backend_process = function(executable, args, ...) {
+        if (identical(head(args, 2L), c("results", "provenance"))) {
+          return(list(status = 0L, stdout = stdout, stderr = ""))
+        }
+        run_process(executable, args, ...)
+      }, .package = "pairwiseLLM")
+  }
+  run <- execute()
+  frozen <- import_frozen(run)
   expect_identical(frozen$provenance$run_status, "completed")
   expect_false(frozen$provenance$canonical_export$incomplete_source)
   expect_false(frozen$provenance$cut_complete)
@@ -201,8 +209,45 @@ test_that("an installed Decisions run can finish after the importer freezes a pa
   expect_identical(frozen$model$pair_uid, "01")
   expect_true(any(frozen$audit$questions$disposition == "pending"))
 
-  latest <- import_pairwise_decisions_results(pairs, run$run_id, store, seal, executable)
+  latest <- import_pairwise_decisions_results(pairs, run$run_id, store, manifest_sha(run), executable)
   expect_identical(latest$provenance$run_status, "completed")
   expect_true(latest$provenance$cut_complete)
   expect_identical(latest$model$pair_uid, pairs$pair_uid)
+
+  store <- file.path(folder, "rejection-store")
+  mode <- "rejection"
+  run <- execute(status = 3L)
+  rejected <- import_pairwise_decisions_results(pairs, run$run_id, store, manifest_sha(run), executable)
+  expect_true(rejected$provenance$cut_complete)
+  expect_identical(rejected$scientific$status, c("errored", "accepted"))
+  expect_identical(rejected$model$pair_uid, "02")
+  row <- rejected$audit$results$record[[which(rejected$audit$results$disposition == "errored")]]
+  expect_identical(row$error_kind, "transport_not_submitted")
+  p <- Filter(function(p) identical(p$identity$attempt_id, row$attempt_id), rejected$audit$physical)[[1L]]
+  ids <- c("run_id", "request_uid", "attempt_id", "submission_id")
+  expect_identical(p$state, "confirmed_not_submitted")
+  expect_identical(p$invocation_evidence, "known")
+  expect_null(p$observation_id)
+  expect_identical(p$usage_selection, "revision")
+  expect_identical(p$selected_usage$observation_kind, "invocation")
+  expect_true(pairwiseLLM:::pairwise_id(p$selected_usage$definitive_failure_id))
+  expect_identical(p$selected_usage[ids], p$identity[ids])
+
+  frozen <- import_frozen(run)
+  expect_false(frozen$provenance$cut_complete)
+  expect_equal(nrow(frozen$model), 0L)
+  expect_identical(frozen$provenance$canonical_export$result_high_water_mark, 0L)
+  p <- Filter(function(p) identical(p$state, "prepared"), frozen$audit$physical)[[1L]]
+  expect_identical(p$invocation_evidence, "not_started")
+  expect_null(p$selected_usage)
+
+  store <- file.path(folder, "timeout-store")
+  mode <- "timeout"
+  run <- execute(status = 3L)
+  timed_out <- import_pairwise_decisions_results(pairs, run$run_id, store, manifest_sha(run), executable)
+  expect_false(timed_out$provenance$cut_complete)
+  expect_identical(timed_out$model$pair_uid, "02")
+  p <- Filter(function(p) identical(p$state, "uncertain"), timed_out$audit$physical)[[1L]]
+  expect_null(p$observation_id)
+  expect_null(p$selected_usage$definitive_failure_id)
 })

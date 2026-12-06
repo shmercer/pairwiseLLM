@@ -200,20 +200,51 @@ test_that("invalid Decisions outcomes need matching observation IDs for terminal
   expect_false(p2_decisions_map(d)$cut_complete)
 })
 
-test_that("terminal Decisions submission failures can cover occurrences without observations", {
+test_that("only matching recorded Decisions submission failures cover errored results without observations", {
   d <- p2_decisions_fixture()
-  d$physical[[1L]][c("observation_id", "complete_response_evidence", "validation")] <- NULL
-  d$physical[[1L]]$state <- "confirmed_not_submitted"
+  p <- d$physical[[1L]]
+  p[c("observation_id", "complete_response_evidence", "validation")] <- rep(list(NULL), 3L)
+  p$state <- "confirmed_not_submitted"
+  p$invocation_evidence <- "known"
+  p$usage_selection <- "revision"
+  ids <- c("run_id", "request_uid", "attempt_id", "submission_id")
+  usage <- c(list(schema_version = 1L, observation_kind = "invocation", observation_id = NULL,
+                  definitive_failure_id = "failure-1"), p$identity[ids])
+  p$selected_usage <- usage
+  d$physical[[1L]] <- p
   for (i in seq_along(d$rows)) {
     d$questions[[i]][c("observation_id", "answer")] <- NULL
     d$rows[[i]][c("winner_id", "p_left", "p_right", "confidence")] <- rep(list(NULL), 4L)
     d$rows[[i]]$status <- d$questions[[i]]$status <- "errored"
     d$rows[[i]]$error_kind <- "transport_not_submitted"
   }
-  got <- p2_decisions_map(p2_decisions_seal_rows(d))
+  d <- p2_decisions_seal_rows(d)
+  got <- p2_decisions_map(d)
   expect_true(got$cut_complete)
   expect_identical(got$scientific$status, rep("errored", 2L))
   expect_equal(nrow(got$model), 0L)
+
+  prepared <- utils::modifyList(p, list(state = "prepared", invocation_evidence = "not_started"))
+  cases <- list(prepared = utils::modifyList(prepared, list(selected_usage = NULL)),
+    prepared_with_stale_proof = prepared,
+    unknown = utils::modifyList(p, list(invocation_evidence = "unknown")),
+    missing_usage = utils::modifyList(p, list(selected_usage = NULL)),
+    missing_failure = utils::modifyList(p, list(selected_usage = list(definitive_failure_id = NULL))),
+    wrong_kind = utils::modifyList(p, list(selected_usage = list(observation_kind = "response"))),
+    wrong_observation = utils::modifyList(p, list(selected_usage = list(observation_id = "other"))))
+  for (field in ids) {
+    bad <- p
+    bad$selected_usage[[field]] <- "other"
+    cases[[field]] <- bad
+  }
+  for (name in names(cases)) {
+    d$physical[[1L]] <- cases[[name]]
+    got <- p2_decisions_map(d)
+    expect_false(got$cut_complete, info = name)
+    expect_identical(got$scientific$status, rep("unresolved", 2L), info = name)
+    expect_equal(nrow(got$model), 0L, info = name)
+    expect_identical(got$audit$results$disposition, rep("malformed", 2L), info = name)
+  }
 })
 
 test_that("Decisions companion bytes and normalized evidence hashes are verified", {

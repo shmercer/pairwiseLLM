@@ -97,7 +97,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
 }
 
 pairwise_batch_query <- function(backend, command, args, run_id,
-                                 fail = pairwise_batch_import_error) {
+                                 import_error = pairwise_batch_import_error) {
   process <- run_backend_process(backend$executable, c(command, args),
                                  max_stdout_bytes = 8L * 1024L * 1024L)
   command <- paste(command, collapse = " ")
@@ -105,7 +105,7 @@ pairwise_batch_query <- function(backend, command, args, run_id,
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
     pairwise_backend_command_error(command, process$status, report$error$category)
   }
-  if (!identical(report$run_id, run_id)) fail("run identity")
+  if (!identical(report$run_id, run_id)) import_error("run identity")
   report
 }
 
@@ -186,32 +186,29 @@ pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL) {
   path <- if (is.null(bundle$research_dir)) paste0(bundle$run_directory, "/", relative) else
     file.path(bundle$research_dir, name)
   bytes <- pairwise_batch_read_bytes(path, artifact$byte_length, archive = !is.null(bundle$research_dir))
-  lines <- pairwise_verified_jsonl(bytes, artifact$byte_length, digest, entry$rows, fail)
-  records <- lapply(lines, pairwise_jsonl_record)
+  if (length(bytes) != artifact$byte_length ||
+      !pairwise_batch_matches_sha(bytes, digest) || any(bytes == as.raw(0L))) fail()
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  if (nzchar(text) && !endsWith(text, "\n")) fail()
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
+  if (length(lines) != entry$rows) fail()
+  records <- lapply(lines, function(line) {
+    value <- if (validUTF8(line)) tryCatch(jsonlite::parse_json(line), error = function(e) NULL)
+    if (backend_json_object(value)) value else line
+  })
   if (!is.null(copy_dir)) {
     pairwise_write_file(file.path(copy_dir, name), function(con) writeBin(bytes, con))
   }
   records
 }
 
-pairwise_verified_jsonl <- function(bytes, byte_length, digest, rows, fail) {
-  if (length(bytes) != byte_length || !pairwise_batch_matches_sha(bytes, digest) ||
-      any(bytes == as.raw(0L))) fail()
-  text <- rawToChar(bytes)
-  Encoding(text) <- "UTF-8"
-  if (nzchar(text) && !endsWith(text, "\n")) fail()
-  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
-  if (length(lines) != rows) fail()
-  lines
-}
-
-pairwise_jsonl_record <- function(line) {
-  value <- if (validUTF8(line)) tryCatch(jsonlite::parse_json(line), error = function(e) NULL)
-  if (backend_json_object(value)) value else line
-}
-
-pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal) {
-  fail <- function() pairwise_batch_import_error("preparation schedule commitment")
+pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal, mode = "batch_native") {
+  live <- mode != "batch_native"
+  fail <- function() {
+    if (live) pairwise_live_import_error("preparation schedule commitment")
+    pairwise_batch_import_error("preparation schedule commitment")
+  }
   path <- pairwise_os_path(paste0(bundle$run_directory, "/manifest.json"))
   limit <- 8L * 1024L * 1024L
   bytes <- tryCatch({
@@ -228,7 +225,14 @@ pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal) {
       !identical(manifest[["run_id"]], run_id) ||
       !identical(manifest[["task_kind"]], "pairwise") ||
       !is.integer(manifest[["schema_version"]]) || length(manifest$schema_version) != 1L ||
-      !manifest$schema_version %in% 12:16 || !pairwise_batch_array(manifest[["sources"]])) fail()
+      !manifest$schema_version %in% (if (live) 3:7 else 12:16) ||
+      !pairwise_batch_array(manifest[["sources"]])) fail()
+  if (live && (!identical(manifest[["run_spec_version"]], 3L) ||
+      !backend_json_object(manifest[["execution"]]) ||
+      !identical(manifest$execution[["mode"]], mode) ||
+      !identical(manifest$execution[["grouping"]], "independent") ||
+      !pairwise_sha256(manifest[["initial_transport_sha256"]]) ||
+      !identical(manifest[["initial_transport_count"]], length(schedule)))) fail()
 
   # Compare exact R writer bytes to the public source hash in the sealed file.
   # This includes every lineage field and works after removing the source JSONL.
@@ -335,7 +339,8 @@ pairwise_batch_cut_links <- function(links, members, jobs, run_id, result_high_w
   links
 }
 
-pairwise_batch_result_status <- function(row, link, pair, run_id, seal, schema) {
+pairwise_batch_result_status <- function(row, link, pair, run_id, seal, schema,
+                                         mode = "batch_native") {
   if (!identical(row[["schema_version"]], schema) ||
       !identical(row[["task_kind"]], "pairwise")) return("unsupported_result")
   fields <- c("pair_uid", "pair_id", "trait_id", "task_id", "request_uid",
@@ -344,7 +349,7 @@ pairwise_batch_result_status <- function(row, link, pair, run_id, seal, schema) 
   if (is.null(pair$repetition_index)) pair$repetition_index <- 0L
   if (is.null(pair$is_reversal)) pair$is_reversal <- FALSE
   if (!identical(row[["run_id"]], run_id) || !identical(row[["manifest_sha256"]], seal) ||
-      !identical(row[["mode"]], "batch_native") || !pairwise_batch_same(row, link, fields) ||
+      !identical(row[["mode"]], mode) || !pairwise_batch_same(row, link, fields) ||
       !pairwise_batch_same(row, pair, c("left_item_id", "right_item_id", lineage))) {
     return("identity_mismatch")
   }
@@ -376,7 +381,8 @@ pairwise_batch_result_status <- function(row, link, pair, run_id, seal, schema) 
   status
 }
 
-pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, seal, schema, conflicted) {
+pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, seal, schema, conflicted,
+                               mode = "batch_native", unresolved = rep(FALSE, length(links))) {
   result_attempt_id <- vapply(raw, function(row) {
     if (backend_json_object(row) && pairwise_id(row[["attempt_id"]])) row$attempt_id else NA_character_
   }, "")
@@ -394,7 +400,7 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
       status[i] <- "identity_mismatch"
     } else if (!is.na(j)) {
       status[i] <- pairwise_batch_result_status(row, links[[j]], schedule[[link_pair[j]]],
-                                                run_id, seal, schema)
+                                                run_id, seal, schema, mode)
     }
   }
 
@@ -407,7 +413,7 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
   observed_count <- tabulate(link_index, nbins = length(links))
   declared <- unlist(result_ids)
   shared_ids <- declared[duplicated(declared)]
-  unreconciled <- result_count != verified_count | result_count != observed_count |
+  unreconciled <- unresolved | result_count != verified_count | result_count != observed_count |
     vapply(result_ids, function(ids) any(ids %in% shared_ids), logical(1L))
   duplicated_attempt <- tabulate(link_index[known], nbins = length(links)) > 1L | result_count > 1L
   status[known & duplicated_attempt[link_index] %in% TRUE] <- "duplicate_attempt"
@@ -465,9 +471,11 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
     better_id = scientific$winner_id[keep], winner_pos = scientific$winner_pos[keep],
     attempt_id = scientific$attempt_id[keep],
     task_id = vapply(admitted, `[[`, "", "task_id"),
-    request_uid = vapply(admitted, `[[`, "", "request_uid"),
-    member_key = vapply(admitted, `[[`, "", "member_key")
+    request_uid = vapply(admitted, `[[`, "", "request_uid")
   )
+  if (mode == "batch_native") {
+    model$member_key <- vapply(admitted, `[[`, "", "member_key")
+  }
   result_audit <- tibble::tibble(attempt_id = result_attempt_id, disposition = status, record = raw)
   list(scientific = scientific, model = model, result_audit = result_audit)
 }

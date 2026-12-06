@@ -44,6 +44,7 @@ references. Existing backend-format sources can be used by path.
 Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
+\code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},

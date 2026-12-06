@@ -3,10 +3,10 @@
   "backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
-    "commit": "180ac88f15f8b865f46103f8ed6e0a05611bbf95",
+    "commit": "c1aeba5305e6baf0ee46d2eea49d8038b5fb442f",
     "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
-    "wheel_sha256": "405a48145a8b3d3860ea155b923d478deb6f1a08f108f34874bfc6dd26b137b9"
+    "wheel_sha256": "2c6ae049be7e534f92ca87d8e278cd091d446b32c27d4b92740d33c812050333"
   },
   "schemas": {
     "control_envelope": 1,
@@ -14,6 +14,8 @@
     "batch_crosswalk": 1,
     "batch_audit": [1, 2, 3, 4],
     "normalized_result": 1,
+    "live_provenance": 1,
+    "live_occurrences": 1,
     "decisions_executable": 9,
     "decisions_report": 2,
     "decisions_manifest": 2,

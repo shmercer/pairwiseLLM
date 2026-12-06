@@ -22,6 +22,8 @@
 #'   describe the run at export time. `provenance$cut_complete` requires verified
 #'   terminal evidence for every scheduled occurrence and reconciliation of all
 #'   retained attempts. Terminal invalid results can count toward completeness.
+#'   An errored result without an observation requires a matching definitive
+#'   submission failure in the sealed physical attempt's selected usage.
 #'   The legacy choice rule requires the supplied winner, two probabilities
 #'   and independent confidence. A competing probability greater than the
 #'   winner's by more than `1e-8` excludes the outcome. Equal probabilities with
@@ -136,7 +138,7 @@ pairwise_decisions_read_manifest <- function(path, seal = NULL) {
   }
   line <- rawToChar(bytes)
   Encoding(line) <- "UTF-8"
-  pairwise_jsonl_record(line)
+  pairwise_decisions_jsonl_record(line)
 }
 
 pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal) {
@@ -179,7 +181,7 @@ pairwise_decisions_companion <- function(cut, name) {
       !identical(a[["media_type"]], "application/x-ndjson") || !pairwise_sha256(a[["sha256"]]) ||
       !identical(a[["relative_path"]], pairwise_decisions_object_path(a$sha256))) fail()
   lapply(pairwise_decisions_lines(paste0(cut$directory, "/", a$relative_path),
-                                 a, entry[["rows"]], fail), pairwise_jsonl_record)
+                                 a, entry[["rows"]], fail), pairwise_decisions_jsonl_record)
 }
 
 pairwise_decisions_object_path <- function(digest) {
@@ -201,7 +203,7 @@ pairwise_decisions_export <- function(report, directory, store, high) {
   path <- pairwise_path(a$path, "export")
   if (!identical(path, paste0(directory, "/", pairwise_decisions_object_path(a$sha256)))) fail()
   lines <- pairwise_decisions_lines(path, a, data[["row_count"]], fail)
-  rows <- lapply(lines, pairwise_jsonl_record)
+  rows <- lapply(lines, pairwise_decisions_jsonl_record)
   hashes <- vapply(seq_along(lines), function(i) pairwise_decisions_result_hash(lines[[i]], rows[[i]]), "")
   list(rows = rows, hashes = hashes)
 }
@@ -210,10 +212,22 @@ pairwise_decisions_lines <- function(path, artifact, rows, fail) {
   size <- artifact[["byte_length"]]
   if (!pairwise_batch_count(size) || size >= .Machine$integer.max || !pairwise_batch_count(rows)) fail()
   bytes <- pairwise_batch_read_bytes(path, size, archive = FALSE)
-  pairwise_verified_jsonl(bytes, size, artifact$sha256, rows, fail)
+  if (length(bytes) != size || !pairwise_batch_matches_sha(bytes, artifact$sha256) ||
+      any(bytes == as.raw(0L))) fail()
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  if (nzchar(text) && !endsWith(text, "\n")) fail()
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
+  if (length(lines) != rows) fail()
+  lines
 }
 
-pairwise_decisions_result_hash <- function(line, row = pairwise_jsonl_record(line)) {
+pairwise_decisions_jsonl_record <- function(line) {
+  value <- if (validUTF8(line)) tryCatch(jsonlite::parse_json(line), error = function(e) NULL)
+  if (backend_json_object(value)) value else line
+}
+
+pairwise_decisions_result_hash <- function(line, row = pairwise_decisions_jsonl_record(line)) {
   # Pairwise normalized schema 1 has scalar fields and two string order arrays.
   # Sort the field tokens and remove JSON separators' spaces, retaining the
   # original numeric and string spellings for the public semantic digest.
@@ -316,6 +330,20 @@ pairwise_decisions_answer <- function(answer, key, physical, failure) {
     identical(members[[1L]][["failure"]], failure)
 }
 
+pairwise_decisions_submission_failure <- function(row, physical) {
+  usage <- physical[["selected_usage"]]
+  identical(row[["error_kind"]], "transport_not_submitted") &&
+    identical(physical[["state"]], "confirmed_not_submitted") &&
+    identical(physical[["invocation_evidence"]], "known") &&
+    identical(physical[["usage_selection"]], "revision") &&
+    "observation_id" %in% names(physical) && is.null(physical[["observation_id"]]) &&
+    backend_json_object(usage) && identical(usage[["schema_version"]], 1L) &&
+    identical(usage[["observation_kind"]], "invocation") &&
+    "observation_id" %in% names(usage) && is.null(usage[["observation_id"]]) &&
+    pairwise_id(usage[["definitive_failure_id"]]) &&
+    pairwise_batch_same(usage, physical$identity, c("run_id", "request_uid", "attempt_id", "submission_id"))
+}
+
 pairwise_decisions_outcome <- function(row, question, physical, schemas) {
   out <- list(disposition = row$status, winner_id = NA_character_, confidence = NA_real_,
               confidence_state = NA_character_, p_first = NA_real_, p_second = NA_real_,
@@ -326,7 +354,11 @@ pairwise_decisions_outcome <- function(row, question, physical, schemas) {
       !is.null(row[["p_tie"]])) return(malformed)
   # The question join matches the observation IDs. Invalid results require a
   # response observation even when there is no Choice evidence to retain.
-  if (identical(row$status, "invalid") && !pairwise_id(physical[["observation_id"]])) return(malformed)
+  observed <- pairwise_id(physical[["observation_id"]])
+  if (identical(row$status, "invalid") && !observed) return(malformed)
+  if (identical(row$status, "errored") &&
+      (!observed || identical(row[["error_kind"]], "transport_not_submitted")) &&
+      !pairwise_decisions_submission_failure(row, physical)) return(malformed)
   answer <- question[["answer"]]
   evidence <- if (backend_json_object(answer)) answer[["choice_evidence"]]
   complete <- identical(row$status, "complete")

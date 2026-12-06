@@ -46,6 +46,8 @@ and its occurrence IDs to the original run. The importer rejects this route.
 describe the run at export time. \code{provenance$cut_complete} requires verified
 terminal evidence for every scheduled occurrence and reconciliation of all
 retained attempts. Terminal invalid results can count toward completeness.
+An errored result without an observation requires a matching definitive
+submission failure in the sealed physical attempt's selected usage.
 The legacy choice rule requires the supplied winner, two probabilities
 and independent confidence. A competing probability greater than the
 winner's by more than \code{1e-8} excludes the outcome. Equal probabilities with
@@ -58,6 +60,7 @@ null state. Ambiguous or unreconciled attempts block scientific selection.
 
 Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
+\code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},

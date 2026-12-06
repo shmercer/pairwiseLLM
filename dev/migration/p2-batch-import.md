@@ -4,8 +4,8 @@ This first [#350](https://github.com/shmercer/pairwiseLLM/issues/350) slice
 starts at pairwiseLLM `02cae1cd42f9dc5e47a0726f16ac12f608cb1fc5` and uses the
 merged [JudgmentLLM #138](https://github.com/shmercer/judgmentLLM/pull/138)
 commit `4274d13e58586c4a2d1962b0a4adf2bffb192cc2`. The locked build uses
-uv 0.13.6 and CPython 3.11.18. The [pin for this slice](https://github.com/shmercer/pairwiseLLM/blob/15fdfd146c9f6b8ec6295ce65e7872d71d8e4f4e/inst/judgmentllm-compatibility.json)
-records the lockfile and wheel SHA-256. The locally rebuilt wheel matched
+uv 0.13.6 and CPython 3.11.18. The original Batch pin recorded the lockfile and wheel SHA-256.
+The locally rebuilt wheel matched
 `d4a96cda6b6219081badddb472889133347dd9c8678f86808e65cfe7a00e8ded`,
 the digest recorded at the merged commit. The installed version is
 `0.1.0a3`. Earlier source commits produced that same version string, so
@@ -135,21 +135,103 @@ numeric `1, 0, 0` in schedule order from shuffled legacy rows. The installed
 and R-only tests require exact equality to those three rows. All fixture
 outcomes are deterministic.
 
-The [installed check](p1-installed-check.md#local-linux-replay)
-replays the V3 preparation cut and
+The Batch cases in the [installed check](p1-installed-check.md#local-linux-replay)
+replay the V3 preparation cut and
 the V2 mock results before and after the retry with the backend store removed.
 Ordinary package tests exercise the import mapping, moved and incomplete cuts,
 tampering with every saved file and exact frozen binary rows with R dependencies
 alone.
 
+## V3 comparative live import
+
+[JudgmentLLM #148](https://github.com/shmercer/judgmentLLM/pull/148)
+publishes the sealed [comparative occurrence crosswalk][live-contract]
+for independent ordinary live and managed bulk-live. The
+[package pin](../../inst/judgmentllm-compatibility.json) uses the merged
+commit `c1aeba5305e6baf0ee46d2eea49d8038b5fb442f`, wheel
+`judgmentllm-0.1.0a3-py3-none-any.whl`, SHA-256
+`2c6ae049be7e534f92ca87d8e278cd091d446b32c27d4b92740d33c812050333`.
+The installed Linux check also reruns the sealed Batch cases on this pin.
+
+Call `import_pairwise_live_results(pairs, run_id, store, source_manifest_sha256)`
+with the exact schedule supplied to `write_pairwise_pairs()`. Record the
+preparation seal when assigning the run. The importer checks the seal and
+the exact schedule bytes, including lineage and both orders. It requires
+a sealed V3 executable manifest (versions 3–7) with the initial transport
+commitment. The original sample, schedule and configuration files can be
+removed once the run has finished or stopped.
+
+The importer checks one published provenance manifest and its version-1
+`occurrences.jsonl` and `physical.jsonl` companions. It verifies their
+digests, lengths and row counts and reads canonical results at that
+manifest's result high-water mark. It joins by exact run, occurrence,
+request, task and attempt identities. It also verifies each normalized
+result against the physical member's canonical result digest. Result
+sequences are cursors and may have gaps. The return value records the
+bundle, manifest digest, cut counters, artifact commitments and result
+export metadata. `incomplete_source` also reflects unresolved scientific
+occurrences, even if the backend reports completion by the time the
+bounded result export is read.
+
+Before scientific mapping, each linked normalized result must match one
+of the pinned live outcome tuples below. The selected usage must identify
+the same run, request, attempt and submission. An observation must have
+the same non-null ID in the physical row and selected usage.
+
+| Result status | Result `error_kind` | Physical attempt | Submission state and certainty | Selected evidence |
+| --- | --- | --- | --- | --- |
+| `complete` | null | `normalized` | `resolved`, `accepted` | `response` observation |
+| `invalid` | `invalid_output` | `normalized` | `resolved`, `accepted` | `response` observation |
+| `refused` | `provider_refusal` | `normalized` | `resolved`, `accepted` | `refusal` observation |
+| `errored` | `provider_error` | `normalized` | `resolved`, `accepted` | `provider_error` observation, including a provider-reported incomplete response |
+| `cancelled` | `confirmed_cancellation` | `normalized` | `resolved`, `accepted` | `confirmed_cancellation` observation |
+| `errored` | `transport_not_submitted` | `not_submitted` | `confirmed_not_submitted`, `not_submitted` | `invocation` usage with a definitive failure ID and null observation IDs |
+
+An unverified tuple stops import. The physical row exposes an observation
+ID, and only selected usage exposes its kind. A cut without that usage
+cannot establish what the observation showed. The pinned bundle has no
+separate submission-failure kind or result-to-failure link. Its
+nonacceptance tuple requires the definitive invocation failure reference;
+the artifacts cannot verify cancellation recorded solely as a submission
+failure. An unresolved invocation or pre-submission stop has no verified
+normalized result.
+
+The audit retains every physical attempt, its public disposition, retry
+authorization, usage or reservation where available, and its member
+linkage, including null result links. The result audit retains normalized
+records and their dispositions. The scientific table has one row per
+scheduled occurrence. The model view admits one verified binary winner
+per occurrence with a trace to its selected attempt. Every result-less
+attempt leaves its occurrence unresolved, including a result-less
+predecessor with a terminal physical state or a saved observation.
+A verified failure can precede a selected retry. Multiple successful attempts
+leave the occurrence in conflict, and verified ties stay outside binary model input. The
+explicit generative winner, independent confidence and both probability
+orientations are preserved where available.
+
+The [installed fixture probe](../../scripts/probe-p2-v3-live-cut.py)
+runs OpenAI Responses V3 in a socket-blocked environment with a synthetic
+transport. Each route exercises a zero-result cut and a seven-occurrence
+schedule with both orientations and intentional repeats. At the later cut
+it verifies eight physical attempts and six results, including the invalid
+first attempt and its successful retry for `004`. The two result-less
+attempts map explicitly to `005` and `006`. The R tests reimport that cut
+after the source inputs have been removed, retain usage once per physical
+attempt and compare the admitted occurrences `001`, `002`, `003`, `004`
+and `007` to the tagged generative BT input. The first three binary rows
+match the frozen `1, 0, 0` above. R-only cases shuffle the companions and
+check missing or contradicted memberships and altered results. Both routes
+exercise digest-matched contradictions, verified retries, and incomplete
+cuts with result-less predecessors.
+
+[live-contract]: https://github.com/shmercer/judgmentLLM/blob/c1aeba5305e6baf0ee46d2eea49d8038b5fb442f/docs/data-contracts.md#comparative-live-occurrence-crosswalk
+
 ## Remaining P2 work
 
 - See [OpenAI Decisions scientific import](p2-decisions-import.md) for the
-  separate V4 slice and its legacy-compatible admission checks.
-- Extend identity and result import to applicable V3 live and bulk-live
-  public cuts, including grouped physical usage and per-question or
-  per-criterion attribution. Qualify normalized imports for additional Batch
-  audit routes using their own offline evidence.
+  V4 `pairs` route and its legacy-compatible admission checks.
+- Qualify normalized imports for additional Batch audit routes using their
+  own offline evidence.
 - Explicit resolution of multiple successful attempts and compatibility
   checks for affected downstream analyses as those views expand remain
   separate reviewable increments.

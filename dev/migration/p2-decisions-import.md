@@ -1,16 +1,12 @@
 # P2 OpenAI Decisions scientific import
 
 This [#350 slice](https://github.com/shmercer/pairwiseLLM/issues/350) starts at
-pairwiseLLM `15fdfd146c9f6b8ec6295ce65e7872d71d8e4f4e`. Its
-[package pin](../../inst/judgmentllm-compatibility.json) uses
-[JudgmentLLM #146](https://github.com/shmercer/judgmentLLM/pull/146), merged as
-`180ac88f15f8b865f46103f8ed6e0a05611bbf95`. Building the exact Git archive with
-uv 0.13.6, CPython 3.11.18 and hashed locked build constraints produced
-`judgmentllm-0.1.0a3-py3-none-any.whl` with SHA-256
-`405a48145a8b3d3860ea155b923d478deb6f1a08f108f34874bfc6dd26b137b9`.
-The installed console reports `judgmentllm 0.1.0a3`. The lockfile and earlier
-schema pins are unchanged. The console version is shared by earlier builds, so
-verify the wheel digest at installation.
+pairwiseLLM `15fdfd146c9f6b8ec6295ce65e7872d71d8e4f4e` and uses the Choice
+evidence published by [JudgmentLLM #146](https://github.com/shmercer/judgmentLLM/pull/146).
+It combines with the V3 routes at pairwiseLLM `eda2a8854eeb39cb3eea377edc3dcd07e136b6e8`
+and uses their [verified package pin](../../inst/judgmentllm-compatibility.json).
+The console version is shared by earlier builds, so verify the wheel digest
+at installation.
 
 ## Import contract
 
@@ -57,8 +53,13 @@ time. `provenance$cut_complete` describes the frozen evidence. It requires
 verified terminal coverage of every scheduled occurrence and reconciliation
 of the retained physical attempts, questions, canonical results and retry
 lineage. A terminal invalid result can satisfy coverage even when it yields
-no model row. A run can finish between the two CLI reads while the frozen
-cut still lacks results.
+no model row. A `transport_not_submitted` result without an observation
+requires the matched physical row to be `confirmed_not_submitted` with known
+invocation evidence. Its selected usage revision must identify the same run,
+request, attempt and submission and carry a definitive invocation failure ID
+with a null observation. Missing or inconsistent proof leaves the occurrence
+unresolved. A run can finish between the two CLI reads while the frozen cut
+still lacks results.
 
 Scientific admission calls the legacy validation used by
 [v1.6.0](https://github.com/shmercer/pairwiseLLM/tree/v1.6.0). The explicit
@@ -84,7 +85,9 @@ physical usage attribution. A grouped fixture verifies that the importer
 rejects the expanded schedule, swapped occurrence IDs and a grouped run
 presented as independent input. A separate installed fixture captures
 provenance during a two-request run and exports at that saved mark after
-the run finishes.
+the run finishes. The installed CLI also records a synthetic HTTP rejection
+with a matching failure reference, exports a prepared attempt before invocation,
+and retains an uncertain timeout without a definitive failure reference.
 
 The [frozen contrast](compatibility.md#frozen-decisions-contrast) uses a supplied
 winner of `001` and explicit confidence `0.83` in both orientations. The

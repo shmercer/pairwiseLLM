@@ -139,6 +139,7 @@ reference:
       - write_pairwise_responses
       - pairwise_template
       - validate_pairwise
+      - import_pairwise_live_results
       - import_pairwise_batch_results
       - import_pairwise_decisions_results
       - replay_pairwise_batch_results

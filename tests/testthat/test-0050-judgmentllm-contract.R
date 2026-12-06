@@ -3,14 +3,15 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   expect_identical(pin$schema_version, 1L)
   expect_identical(pin$backend$name, "judgmentllm")
   expect_identical(pin$backend$version, "0.1.0a3")
-  expect_identical(pin$backend$commit, "180ac88f15f8b865f46103f8ed6e0a05611bbf95")
+  expect_identical(pin$backend$commit, "c1aeba5305e6baf0ee46d2eea49d8038b5fb442f")
   expect_identical(pin$backend$uv_lock_sha256,
                    "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469")
   expect_identical(pin$backend$wheel, "judgmentllm-0.1.0a3-py3-none-any.whl")
   expect_identical(pin$backend$wheel_sha256,
-                   "405a48145a8b3d3860ea155b923d478deb6f1a08f108f34874bfc6dd26b137b9")
+                   "2c6ae049be7e534f92ca87d8e278cd091d446b32c27d4b92740d33c812050333")
   expect_identical(pin$schemas, list(control_envelope = 1L, stderr_event = 1L,
     batch_crosswalk = 1L, batch_audit = as.list(1:4), normalized_result = 1L,
+    live_provenance = 1L, live_occurrences = 1L,
     decisions_executable = 9L, decisions_report = 2L, decisions_manifest = 2L,
     decisions_physical = 2L, decisions_question = 1L, decisions_choice_evidence = 1L))
 })
