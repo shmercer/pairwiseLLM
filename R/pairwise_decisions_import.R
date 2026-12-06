@@ -29,6 +29,7 @@
 #'   evidence remains invalid and is retained in the audit with its omitted or
 #'   null state. Ambiguous or unreconciled attempts block scientific selection.
 #' @seealso [write_pairwise_pairs()], [build_bt_data()]
+#' @family installed backend
 #' @export
 import_pairwise_decisions_results <- function(pairs, run_id, store, source_manifest_sha256,
                                               executable = NULL) {

@@ -55,4 +55,15 @@ null state. Ambiguous or unreconciled attempts block scientific selection.
 }
 \seealso{
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=build_bt_data]{build_bt_data()}}
+
+Other installed backend:
+\code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
+\code{\link[=pairwise_generation]{pairwise_generation()}},
+\code{\link[=pairwise_spec]{pairwise_spec()}},
+\code{\link[=pairwise_template]{pairwise_template()}},
+\code{\link[=pairwisellm_backend]{pairwisellm_backend()}},
+\code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}},
+\code{\link[=validate_pairwise]{validate_pairwise()}},
+\code{\link[=write_pairwise_responses]{write_pairwise_responses()}}
 }
+\concept{installed backend}
