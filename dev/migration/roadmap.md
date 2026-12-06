@@ -53,7 +53,8 @@ against the reviewed wheel on Linux.
 
 The [sealed Batch contract](p2-batch-import.md) covers verified import and
 offline research replay. The [V3 live contract](p2-batch-import.md#v3-comparative-live-import)
-covers ordinary and managed bulk-live import.
+covers ordinary and managed bulk-live import. The [OpenAI Decisions
+contract](p2-decisions-import.md) covers V4 `pairs` and frozen scientific admission.
 
 - **Scope.** Versioned import and original/presented IDs, crosswalk,
   attempt/occurrence selection, audit and completeness, validated scientific

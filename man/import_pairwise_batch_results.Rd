@@ -62,6 +62,7 @@ probability orientations. Provider usage and cost belong to the member receipt.
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=build_bt_data]{build_bt_data()}}
 
 Other installed backend:
+\code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},

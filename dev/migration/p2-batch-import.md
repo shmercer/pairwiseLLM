@@ -228,13 +228,8 @@ cuts with result-less predecessors.
 
 ## Remaining P2 work
 
-- After [JudgmentLLM #143](https://github.com/shmercer/judgmentLLM/issues/143),
-  verify V4 Decisions end to end against the public physical/question
-  provenance and the [frozen Decisions contrast](compatibility.md#frozen-decisions-contrast).
-  Compare the v1.6.0 mismatch rule in both orientations, its probability
-  tolerance boundary and missing confidence before applying legacy-compatible
-  scientific admission. The generative discrepancy in this slice exercises
-  preservation of the supplied winner.
+- See [OpenAI Decisions scientific import](p2-decisions-import.md) for the
+  V4 `pairs` route and its legacy-compatible admission checks.
 - Qualify normalized imports for additional Batch audit routes using their
   own offline evidence.
 - Explicit resolution of multiple successful attempts and compatibility

@@ -11,7 +11,9 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
                    "2c6ae049be7e534f92ca87d8e278cd091d446b32c27d4b92740d33c812050333")
   expect_identical(pin$schemas, list(control_envelope = 1L, stderr_event = 1L,
     batch_crosswalk = 1L, batch_audit = as.list(1:4), normalized_result = 1L,
-    live_provenance = 1L, live_occurrences = 1L))
+    live_provenance = 1L, live_occurrences = 1L,
+    decisions_executable = 9L, decisions_report = 2L, decisions_manifest = 2L,
+    decisions_physical = 2L, decisions_question = 1L, decisions_choice_evidence = 1L))
 })
 
 test_that("missing and invalid backend selections diagnose their source", {

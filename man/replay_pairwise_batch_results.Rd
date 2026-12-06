@@ -45,6 +45,7 @@ hard-link support.
 
 Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
+\code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},

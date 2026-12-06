@@ -320,3 +320,11 @@ Issue #350 reserves 0057 for R-only sealed V3 comparative live import and 0058
 for installed ordinary and managed bulk-live cuts. The offline probe exercises
 zero results, both orders, repetition, reversal, uncertain physical attempts,
 retry lineage and the frozen generative BT rows.
+
+Issue #350 reserves 0059 and 0060 for OpenAI V4 Decisions scientific import.
+0059 checks joins, failed attempts, artifact commitments and cut completeness
+with R alone. 0060 uses synthetic Choices through the pinned installed CLI
+to check the 13 original CJ criteria, both orientations, grouped import
+rejection, an explicit retry and a run finishing between CLI reads. The
+[Decisions import record](../../dev/migration/p2-decisions-import.md)
+describes the frozen v1.6.0 admission cases.

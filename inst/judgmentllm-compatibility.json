@@ -15,6 +15,12 @@
     "batch_audit": [1, 2, 3, 4],
     "normalized_result": 1,
     "live_provenance": 1,
-    "live_occurrences": 1
+    "live_occurrences": 1,
+    "decisions_executable": 9,
+    "decisions_report": 2,
+    "decisions_manifest": 2,
+    "decisions_physical": 2,
+    "decisions_question": 1,
+    "decisions_choice_evidence": 1
   }
 }

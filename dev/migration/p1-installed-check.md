@@ -25,8 +25,8 @@ resolution. Both the P1 and P2 tests run against the current wheel.
 The check installs the committed pairwiseLLM source into a fresh R library.
 It generates the synthetic [V3 comparative live cuts](p2-batch-import.md#v3-comparative-live-import)
 with the verified installed console. It loads the installed R namespace
-before opting into the console tests and runs `^005[0-8]-` under both
-`C` and `C.UTF-8`. Each run must exercise all nine
+before opting into the console tests and runs `^(005[0-9]|0060)-` under both
+`C` and `C.UTF-8`. Each run must exercise all eleven
 files with zero skips, warnings or failures. The R test process starts with a
 cleared environment and a temporary home. Linux socket isolation applies to
 the package install, R tests and their subprocesses. The existing tests
