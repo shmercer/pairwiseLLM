@@ -13,13 +13,8 @@ import_pairwise_decisions_results(
 )
 }
 \arguments{
-\item{pairs}{The original scientific schedule, in the desired output order.
-For V4 \code{pairs} input use the table supplied to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}.
-For V4 \code{pair_presentations} input supply the expanded schedule with the same
-columns and a character \code{source_presentation_id} column. Each row must
-give the source member's \code{source_pair_uid}, zero-based \code{repetition_index}
-and \code{is_reversal}. Its distinct R \code{pair_uid} identifies the occurrence
-in the returned views. Keep the scheduled presentation order for every row.}
+\item{pairs}{The exact original scientific schedule for V4 \code{pairs} input,
+as supplied to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}. Keep its row and presentation order.}
 
 \item{run_id}{Character JudgmentLLM run ID.}
 
@@ -44,9 +39,13 @@ Import an OpenAI Decisions comparative result cut
 Uses the pinned console's local provenance and canonical result
 exports at the same result high-water mark. It verifies file commitments
 and joins the comparison, question and physical attempt by identity.
-Usage and cost remain in the physical audit. For expanded grouped schedules
-the seal binds the run and the observed memberships verify individual
-rows. Occurrences without public question evidence remain missing.
+Usage and cost remain in the physical audit. Grouped \code{pair_presentations}
+runs require a pre-dispatch record binding the complete expanded R schedule
+and its occurrence IDs to the original run. The importer rejects this route.
+\code{provenance$run_status} and \code{provenance$canonical_export$incomplete_source}
+describe the run at export time. \code{provenance$cut_complete} requires verified
+terminal evidence for every scheduled occurrence and reconciliation of all
+retained attempts. Terminal invalid results can count toward completeness.
 The legacy choice rule requires the supplied winner, two probabilities
 and independent confidence. A competing probability greater than the
 winner's by more than \code{1e-8} excludes the outcome. Equal probabilities with

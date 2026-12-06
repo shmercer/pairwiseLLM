@@ -64,11 +64,20 @@ p2_decisions_map <- function(fixture, order = seq_along(fixture$rows)) {
     d$physical, canonical, d$schemas, "01", d$seal)
 }
 
+test_that("expanded grouped crosswalks are rejected before querying a run", {
+  pairs <- p2_decisions_fixture()$pairs
+  pairs$source_presentation_id <- "001"
+  expect_error(import_pairwise_decisions_results(pairs),
+    "pre-dispatch record binding the complete expanded R schedule",
+    class = "pairwisellm_unverified_decisions_import")
+})
+
 test_that("Decisions joins use exact identity independently of row and answer order", {
   d <- p2_decisions_seal_rows(p2_decisions_fixture())
   d$questions <- rev(d$questions)
   result <- p2_decisions_map(d, 2:1)
   expect_identical(result$scientific$status, rep("accepted", 2L))
+  expect_true(result$cut_complete)
   expect_identical(result$model$pair_uid, c("0001", "0002"))
   expect_identical(build_bt_data(result$model)$result, c(0, 0))
   expect_identical(result$scientific$confidence, c(0, 0))
@@ -79,6 +88,7 @@ test_that("Decisions joins use exact identity independently of row and answer or
     bad <- d
     bad$rows[[1L]][[field]] <- if (field == "presented_order") list("001", "002") else "wrong"
     x <- p2_decisions_map(bad)
+    expect_false(x$cut_complete, info = field)
     expect_identical(x$model$pair_uid, "0002", info = field)
     expect_identical(x$scientific$status, c("unresolved", "accepted"), info = field)
   }
@@ -100,20 +110,26 @@ test_that("Decisions joins use exact identity independently of row and answer or
   got <- p2_decisions_map(unknown)
   expect_identical(got$scientific$status, rep("accepted", 2L))
   expect_identical(got$audit$results$disposition[3L], "unknown_question")
+  expect_false(got$cut_complete)
 
   dup <- p2_decisions_map(d, c(1L, 2L, 1L))
   expect_identical(dup$scientific$status, c("duplicate_attempt", "accepted"))
   expect_identical(dup$model$pair_uid, "0002")
+  expect_false(dup$cut_complete)
   partial <- p2_decisions_map(d, 2L)
   expect_identical(partial$scientific$status, c("unresolved", "accepted"))
   expect_true("missing_result" %in% partial$audit$questions$disposition)
+  expect_false(partial$cut_complete)
   pending <- d
   pending$questions[[2L]][c("status", "normalized_result_sha256", "answer")] <- NULL
-  expect_true("pending" %in% p2_decisions_map(pending, 2L)$audit$questions$disposition)
+  pending <- p2_decisions_map(pending, 2L)
+  expect_true("pending" %in% pending$audit$questions$disposition)
+  expect_false(pending$cut_complete)
   empty <- d
   empty$questions <- empty$physical <- empty$rows <- list()
   expect_identical(p2_decisions_map(empty)$scientific$status, c("missing", "missing"))
   expect_equal(nrow(p2_decisions_map(empty)$model), 0)
+  expect_false(p2_decisions_map(empty)$cut_complete)
 })
 
 test_that("a Decision requires a supplied Choice, two probabilities and independent confidence", {
@@ -198,6 +214,7 @@ test_that("multiple successful Decisions attempts stay in audit and block select
   d <- p2_decisions_seal_rows(d)
   selection <- p2_decisions_map(d, c(3L, 1L, 2L))
   expect_identical(selection$scientific$status, c("conflict", "accepted"))
+  expect_true(selection$cut_complete)
   expect_identical(selection$model$pair_uid, "0002")
   expect_identical(selection$audit$results$disposition,
                    c("unresolved_success", "unresolved_success", "selected"))
@@ -207,5 +224,7 @@ test_that("multiple successful Decisions attempts stay in audit and block select
   d <- p2_decisions_seal_rows(d)
   expect_identical(p2_decisions_map(d)$scientific$status, rep("accepted", 2L))
   d$questions[[3L]]$parent_commitment_sha256 <- strrep("d", 64L)
-  expect_identical(p2_decisions_map(d)$scientific$status, c("conflict", "accepted"))
+  broken_retry <- p2_decisions_map(d)
+  expect_identical(broken_retry$scientific$status, c("conflict", "accepted"))
+  expect_false(broken_retry$cut_complete)
 })

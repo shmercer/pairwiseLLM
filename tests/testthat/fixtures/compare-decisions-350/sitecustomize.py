@@ -4,6 +4,8 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,6 +36,14 @@ def fixture_credentials(provider):
     return SimpleNamespace(_api_key=lambda: "inert-sdk-placeholder")
 
 
+def capture_partial_cut(store, output):
+    def cli(*args):
+        return subprocess.check_output([sys.argv[0], *args, f"--store={store}", "--json"])
+
+    run, = json.loads(cli("runs", "list"))["data"]["runs"]
+    Path(output).write_bytes(cli("results", "provenance", f"--run={run['run_id']}"))
+
+
 def respond(request):
     body = json.loads(request.content)
     assert request.url.path == "/v1/decisions"
@@ -46,20 +56,30 @@ def respond(request):
     questions = body["questions"]
     mode = os.environ["PAIRWISE_DECISIONS_MODE"]
     assert len(questions) == (13 if mode == "grouped" else 1)
-    cases = [
-        (.49, .51), (.75, .25), (.5, .5), (.4999999975, .5000000025),
-        (.49999999, .50000001), (.75, .25), (.75, .25),
-    ]
+    if mode == "grouped":
+        assert "Focus primarily on the text's deep structure:" in questions[-1]["instructions"]
+    cases = {
+        "There is an introductory sentence": ((.49, .51), .83),
+        "There is a clear thesis statement": ((.75, .25), .83),
+        "There is a transitional sentence": ((.5, .5), .83),
+        "There is a counterargument": ((.4999999975, .5000000025), .83),
+        "For every counter-argument": ((.49999999, .50000001), .83),
+        "There are at least two pro-arguments": ((.75, .25), "omitted"),
+        "There is support for each pro-argument": ((.75, .25), None),
+    }
     answers = []
     with Path(os.environ["PAIRWISE_DECISIONS_RECEIPTS"]).open("a") as handle:
         handle.write(f"{mode} {len(questions)}\n")
-    for i, question in enumerate(questions):
+    for question in questions:
         assert question["type"] == "choice"
         assert tuple(choice["value"] for choice in question["choices"]) == aliases
         assert "001" not in question["instructions"] and "002" not in question["instructions"]
-        if mode == "grouped" and i == 12:
-            assert "Focus primarily on the text's deep structure:" in question["instructions"]
-        p = cases[i] if mode == "grouped" and i < len(cases) else (.75, .25)
+        p, confidence = (.75, .25), .83
+        if mode in ("grouped", "independent"):
+            for criterion, values in cases.items():
+                if criterion in question["instructions"]:
+                    p, confidence = values
+                    break
         if winner:
             p = p[::-1]
         answer = dict(
@@ -67,9 +87,12 @@ def respond(request):
             probabilities=[dict(value=alias, probability=prob)
                            for alias, prob in reversed(list(zip(aliases, p, strict=True)))],
         )
-        if mode != "grouped" or i != 5:
-            answer["confidence"] = None if mode == "grouped" and i == 6 else .83
+        if confidence != "omitted":
+            answer["confidence"] = confidence
         answers.append(answer)
+    if mode == "cut" and winner == 1:
+        capture_partial_cut(os.environ["PAIRWISE_DECISIONS_CUT_STORE"],
+                            os.environ["PAIRWISE_DECISIONS_CUT_PATH"])
     return httpx2.Response(200, json=dict(
         model=body["model"], answers=answers,
         usage=dict(input_tokens=120, output_tokens=4, total_tokens=124),

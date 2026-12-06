@@ -1,12 +1,7 @@
 #' Import an OpenAI Decisions comparative result cut
 #'
-#' @param pairs The original scientific schedule, in the desired output order.
-#'   For V4 `pairs` input use the table supplied to [write_pairwise_pairs()].
-#'   For V4 `pair_presentations` input supply the expanded schedule with the same
-#'   columns and a character `source_presentation_id` column. Each row must
-#'   give the source member's `source_pair_uid`, zero-based `repetition_index`
-#'   and `is_reversal`. Its distinct R `pair_uid` identifies the occurrence
-#'   in the returned views. Keep the scheduled presentation order for every row.
+#' @param pairs The exact original scientific schedule for V4 `pairs` input,
+#'   as supplied to [write_pairwise_pairs()]. Keep its row and presentation order.
 #' @param run_id Character JudgmentLLM run ID.
 #' @param store Path to the local JudgmentLLM store.
 #' @param source_manifest_sha256 SHA-256 of the executable manifest recorded
@@ -20,9 +15,13 @@
 #' @details Uses the pinned console's local provenance and canonical result
 #'   exports at the same result high-water mark. It verifies file commitments
 #'   and joins the comparison, question and physical attempt by identity.
-#'   Usage and cost remain in the physical audit. For expanded grouped schedules
-#'   the seal binds the run and the observed memberships verify individual
-#'   rows. Occurrences without public question evidence remain missing.
+#'   Usage and cost remain in the physical audit. Grouped `pair_presentations`
+#'   runs require a pre-dispatch record binding the complete expanded R schedule
+#'   and its occurrence IDs to the original run. The importer rejects this route.
+#'   `provenance$run_status` and `provenance$canonical_export$incomplete_source`
+#'   describe the run at export time. `provenance$cut_complete` requires verified
+#'   terminal evidence for every scheduled occurrence and reconciliation of all
+#'   retained attempts. Terminal invalid results can count toward completeness.
 #'   The legacy choice rule requires the supplied winner, two probabilities
 #'   and independent confidence. A competing probability greater than the
 #'   winner's by more than `1e-8` excludes the outcome. Equal probabilities with
@@ -61,7 +60,8 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
   list(mapping_version = 1L,
        provenance = list(backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
                          run_id = run_id, store = store, source_manifest_sha256 = seal,
-                         run_status = export$run_status, source = source,
+                         run_status = export$run_status, cut_complete = mapped$cut_complete,
+                         source = source,
                          manifest_path = report$data$manifest_path, manifest = cut$manifest,
                          canonical_export = export$data),
        audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
@@ -74,38 +74,27 @@ pairwise_decisions_error <- function(part) {
   ))
 }
 
+pairwise_decisions_grouped_error <- function() {
+  stop(errorCondition(
+    paste("Grouped OpenAI Decisions import is unsupported.",
+          "It requires a pre-dispatch record binding the complete expanded R schedule",
+          "and its occurrence IDs to this original run."),
+    class = "pairwisellm_unverified_decisions_import"
+  ))
+}
+
 pairwise_decisions_schedule <- function(pairs) {
-  if (!is.data.frame(pairs)) pairwise_config_error("pairs", "supply a data frame")
-  grouped <- "source_presentation_id" %in% names(pairs)
-  presentations <- pairs[["source_presentation_id"]]
-  pairs[["source_presentation_id"]] <- NULL
+  if (is.data.frame(pairs) && "source_presentation_id" %in% names(pairs)) {
+    pairwise_decisions_grouped_error()
+  }
   check_pairwise_pairs_table(pairs)
   columns <- as.list(pairs)
   wires <- lapply(seq_len(nrow(pairs)), function(i) {
-    row <- pairwise_pair_wire(lapply(columns, `[[`, i))
-    if (grouped) {
-      row$source_presentation_id <- pairwise_value(presentations[[i]], "id", "source_presentation_id")
-      if (is.null(row$source_pair_uid) || is.null(row$repetition_index) || is.null(row$is_reversal)) {
-        pairwise_config_error("pairs", "grouped Decisions require source member and schedule lineage")
-      }
-    }
-    row
+    pairwise_pair_wire(lapply(columns, `[[`, i))
   })
-  keys <- vapply(wires, pairwise_decisions_occurrence, "", grouped = grouped)
+  keys <- vapply(wires, `[[`, "", "pair_uid")
   if (anyDuplicated(keys)) pairwise_config_error("pairs", "supply distinct Decisions occurrences")
-  list(wires = wires, keys = keys, grouped = grouped)
-}
-
-pairwise_decisions_occurrence <- function(pair, grouped, source = pair[["source_presentation_id"]]) {
-  if (!grouped) return(if (pairwise_id(pair[["pair_uid"]])) pair$pair_uid else NA_character_)
-  if (!pairwise_id(source) || !pairwise_id(pair[["source_pair_uid"]]) ||
-      !pairwise_batch_count(pair[["repetition_index"]]) ||
-      pair$repetition_index > .Machine$integer.max ||
-      !is.logical(pair[["is_reversal"]]) || length(pair$is_reversal) != 1L ||
-      is.na(pair$is_reversal)) return(NA_character_)
-  # Encode the tuple so IDs with punctuation cannot alias another occurrence.
-  pairwise_encode_json(list(source, pair[["source_pair_uid"]], as.integer(pair[["repetition_index"]]),
-                            pair[["is_reversal"]]))
+  list(wires = wires, keys = keys)
 }
 
 pairwise_decisions_bundle <- function(data, schemas, store, run_id, seal) {
@@ -162,25 +151,20 @@ pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal) {
       !identical(m[["service_identity"]], "openai.decisions.v1") ||
       !pairwise_batch_array(m[["sources"]])) pairwise_decisions_error("V4 live route")
   fail <- function() pairwise_decisions_error("schedule commitment")
-  role <- if (schedule$grouped) "pair_presentations" else "pair"
-  sources <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], role), m$sources)
+  roles <- pairwise_decisions_field(m$sources, function(x) x[["role"]])
+  if ("pair_presentations" %in% roles) pairwise_decisions_grouped_error()
+  sources <- m$sources[which(roles == "pair")]
   if (length(sources) != 1L || !identical(m[["logical_task_count"]], length(schedule$wires)) ||
       !backend_json_object(cut$manifest[["totals"]]) ||
       !identical(cut$manifest$totals[["logical_tasks"]], m$logical_task_count)) fail()
   source <- sources[[1L]]
+  bytes <- charToRaw(paste(vapply(schedule$wires, pairwise_jsonl_line, ""), collapse = ""))
   if (!identical(source[["schema_version"]], 1L) || !pairwise_sha256(source[["raw_sha256"]]) ||
-      !pairwise_batch_count(source[["record_count"]])) fail()
-  if (schedule$grouped) {
-    ids <- unique(vapply(schedule$wires, `[[`, "", "source_presentation_id"))
-    if (!identical(source[["presentation_source_commitment_version"]], 1L) ||
-        length(ids) != source$record_count) fail()
-  } else {
-    bytes <- charToRaw(paste(vapply(schedule$wires, pairwise_jsonl_line, ""), collapse = ""))
-    if (!identical(source[["format"]], "jsonl") || source$record_count != length(schedule$wires) ||
-        !isTRUE(source[["byte_length"]] == length(bytes)) ||
-        !pairwise_batch_matches_sha(bytes, source$raw_sha256)) fail()
-  }
-  list(requested_model = m$generation$model, role = role, raw_sha256 = source$raw_sha256)
+      !identical(source[["format"]], "jsonl") ||
+      !identical(source[["record_count"]], length(schedule$wires)) ||
+      !isTRUE(source[["byte_length"]] == length(bytes)) ||
+      !pairwise_batch_matches_sha(bytes, source$raw_sha256)) fail()
+  list(requested_model = m$generation$model, role = "pair", raw_sha256 = source$raw_sha256)
 }
 
 pairwise_decisions_companion <- function(cut, name) {
@@ -263,20 +247,15 @@ pairwise_decisions_identity <- function(identity, run_id) {
                function(k) pairwise_id(identity[[k]]), logical(1L)))
 }
 
-pairwise_decisions_question <- function(q, physical, expected, grouped, source, run_id) {
+pairwise_decisions_question <- function(q, physical, expected, source, run_id) {
   question <- q[["question"]]
   if (!backend_json_object(question) || !backend_json_object(question[["pair"]])) return(FALSE)
   pair <- question$pair
   fields <- c("pair_id", "trait_id", "left_item_id", "right_item_id", "original_order", "presented_order",
-              "source_pair_uid", "repetition_index", "is_reversal")
-  if (!grouped || !is.null(expected[["reversal_group"]])) fields <- c(fields, "reversal_group")
-  if (grouped) {
-    if (!identical(q[["source_presentation_id"]], expected$source_presentation_id) ||
-        !identical(q[["source_record_id"]], expected$source_presentation_id) ||
-        !pairwise_id(q[["presentation_id"]])) return(FALSE)
-  } else if (!identical(q[["source_record_id"]], expected$pair_uid) ||
-             !identical(pair[["pair_uid"]], expected$pair_uid) ||
-             !is.null(q[["source_presentation_id"]])) return(FALSE)
+              "source_pair_uid", "repetition_index", "is_reversal", "reversal_group")
+  if (!identical(q[["source_record_id"]], expected$pair_uid) ||
+      !identical(pair[["pair_uid"]], expected$pair_uid) ||
+      !is.null(q[["source_presentation_id"]])) return(FALSE)
   expected$repetition_index <- as.integer(expected[["repetition_index"]] %||% 0L)
   expected$is_reversal <- expected[["is_reversal"]] %||% FALSE
 
@@ -456,12 +435,7 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
   commitment <- vapply(physical, function(p) {
     if (pairwise_sha256(p[["commitment_sha256"]])) p$commitment_sha256 else NA_character_
   }, "")
-  occurrence <- vapply(questions, function(q) {
-    pair <- get_question(q, "pair")
-    if (!backend_json_object(pair)) return(NA_character_)
-    pairwise_decisions_occurrence(pair, schedule$grouped, q[["source_presentation_id"]]) %||% NA_character_
-  }, "")
-  pair_index <- match(occurrence, schedule$keys)
+  pair_index <- match(backend_pair, schedule$keys)
   # A backend comparison or question may be retried, but it cannot belong
   # to multiple scientific occurrences.
   reused <- function(ids) {
@@ -490,8 +464,7 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
       q <- questions[[i]]
       j <- pair_index[i]
       if (is.na(j) || ambiguous[i] ||
-          !pairwise_decisions_question(q, p, schedule$wires[[j]], schedule$grouped,
-                                                  source, run_id)) next
+          !pairwise_decisions_question(q, p, schedule$wires[[j]], source, run_id)) next
       hits <- by_result[[member_key[i]]]
       if (length(hits) > 1L) {
         disposition[i] <- "duplicate_attempt"
@@ -520,13 +493,13 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
   orphan <- !seq_along(raw) %in% result_index[linked]
   orphan_backend_pair <- pairwise_decisions_field(raw[orphan], function(x) x[["pair_uid"]])
   orphan_pair <- c(pair_index[match(result_task[orphan], task)],
-                   pair_index[match(orphan_backend_pair, backend_pair)])
-  if (!schedule$grouped) orphan_pair <- c(orphan_pair, match(orphan_backend_pair, schedule$keys))
+                   match(orphan_backend_pair, schedule$keys))
   groups <- split(seq_along(questions), pair_index)
   scientific <- tibble::as_tibble(pairs)
   scientific$original_order <- lapply(schedule$wires, function(x) unlist(x$original_order))
   n <- nrow(scientific)
   scientific$status <- rep("missing", n)
+  occurrence_complete <- rep(FALSE, n)
   for (name in c("attempt_id", "winner_id", "request_uid", "submission_id", "observation_id",
                  "backend_pair_uid", "task_id", "question_key", "presentation_id")) {
     scientific[[name]] <- rep(NA_character_, n)
@@ -541,14 +514,16 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
     status <- disposition[group]
     eligible <- group[status == "eligible"]
     unique_identity <- function(values) length(unique(values)) == 1L
+    lineage_ok <- unique_identity(task[group]) && unique_identity(question_key[group]) &&
+      unique_identity(backend_pair[group]) &&
+      pairwise_decisions_lineage(questions[group], commitment[physical_index[group]])
+    unresolved <- any(status %in% c("identity_mismatch", "malformed", "pending", "missing_result"))
+    occurrence_complete[i] <- lineage_ok && !unresolved && !any(status == "duplicate_attempt")
     if (any(status == "duplicate_attempt")) {
       scientific$status[i] <- "duplicate_attempt"
-    } else if (length(eligible) > 1L || !unique_identity(task[group]) ||
-               !unique_identity(question_key[group]) || !unique_identity(backend_pair[group]) ||
-               !pairwise_decisions_lineage(questions[group], commitment[physical_index[group]])) {
+    } else if (length(eligible) > 1L || !lineage_ok) {
       scientific$status[i] <- "conflict"
-    } else if (i %in% orphan_pair ||
-               any(status %in% c("identity_mismatch", "malformed", "pending", "missing_result"))) {
+    } else if (i %in% orphan_pair || unresolved) {
       scientific$status[i] <- "unresolved"
     } else if (length(eligible) == 1L) {
       q <- questions[[eligible]]
@@ -575,7 +550,10 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
   model$A_id <- vapply(scientific$presented_order[accepted], `[[`, "", 1L)
   model$B_id <- vapply(scientific$presented_order[accepted], `[[`, "", 2L)
   model$better_id <- scientific$winner_id[accepted]
-  list(scientific = scientific, model = model,
+  # Check coverage and reconciliation within this cut, independently of current run status.
+  cut_complete <- all(occurrence_complete) && !anyNA(pair_index) &&
+    length(by_physical) == length(physical) && !any(orphan) && !anyDuplicated(result_index[linked])
+  list(scientific = scientific, model = model, cut_complete = cut_complete,
        audit = list(physical = physical,
                     questions = tibble::tibble(pair_uid = pairs$pair_uid[pair_index], attempt_id = question_attempt,
                                                task_id = task, question_key = question_key, disposition = disposition,

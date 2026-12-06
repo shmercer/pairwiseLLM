@@ -55,35 +55,65 @@ test_that("the installed OpenAI Decisions cut matches the frozen admission and o
   expect_identical(readLines(receipts), rep("grouped 13", 2L))
 
   mode <- NULL
+  grouped <- pairs
+  grouped$pair_uid[1:2] <- rev(grouped$pair_uid[1:2])
+  without_marker <- grouped
+  without_marker$source_presentation_id <- NULL
+  for (crosswalk in list(pairs, grouped, without_marker)) {
+    expect_error(import_pairwise_decisions_results(crosswalk, run$run_id, store, seal, executable),
+      "pre-dispatch record binding the complete expanded R schedule",
+      class = "pairwisellm_unverified_decisions_import")
+  }
+
+  # The study condition uses one independent forced choice per request.
+  pairs$source_presentation_id <- pairs$source_pair_uid <- NULL
+  pairs <- rbind(pairs, pairs[13L, ])
+  pairs$pair_uid[27L] <- "027"
+  pairs$repetition_index[27L] <- 1L
+  pair_path <- file.path(folder, "pairs.jsonl")
+  write_pairwise_pairs(pairs, pair_path)
+  config <- file.path(folder, "independent.json")
+  write_pairwise_spec(pairwise_spec("openai", "decisions", "gpt-6-luna", responses, criteria,
+    pairs = pair_path, schema_version = 4L, capture = "minimal",
+    execution = pairwise_execution(mode = "live", explanations = FALSE)), config)
+  store <- file.path(folder, "independent-store")
+  mode <- "independent"
+  run <- p2_decisions_run(executable, "run", store, paste0("--config=", config), status = 3L)
+  seal <- paste0(openssl::sha256(readBin(run$artifacts$manifest, "raw", n = file.size(run$artifacts$manifest))))
+  expect_identical(readLines(receipts), c(rep("grouped 13", 2L), rep("independent 1", 27L)))
+  mode <- NULL
   result <- import_pairwise_decisions_results(pairs, run$run_id, store, seal, executable)
   expect_identical(result$mapping_version, 1L)
   expect_identical(result$provenance$canonical_export$result_high_water_mark,
                    result$provenance$manifest$result_high_water_mark)
-  expect_identical(result$provenance$manifest$totals$logical_tasks, 26L)
-  expect_length(result$audit$physical, 2L)
+  expect_identical(result$provenance$run_status, "partial")
+  expect_true(result$provenance$canonical_export$incomplete_source)
+  expect_true(result$provenance$cut_complete)
+  expect_identical(result$provenance$manifest$totals$logical_tasks, 27L)
+  expect_length(result$audit$physical, 27L)
   expect_identical(vapply(result$audit$physical, function(p) p$selected_usage$input_tokens, 0L),
-                   c(120L, 120L))
-  expect_length(unique(result$audit$questions$question_key), 26L)
+                   rep(120L, 27L))
+  expect_length(unique(result$audit$questions$question_key), 27L)
   expect_identical(result$scientific$pair_uid, pairs$pair_uid)
   wanted <- c("choice_probability_mismatch", rep("accepted", 3L), "choice_probability_mismatch",
               rep("invalid_confidence", 2L), rep("accepted", 6L))
-  expect_identical(result$scientific$status, rep(wanted, 2L))
+  expect_identical(result$scientific$status, c(rep(wanted, 2L), "accepted"))
   audit <- result$audit$questions[match(pairs$pair_uid, result$audit$questions$pair_uid), ]
-  p_left <- c(.49, .75, .5, .4999999975, .49999999, .75, .75, rep(.75, 6L))
-  p_right <- c(.51, .25, .5, .5000000025, .50000001, .25, .25, rep(.25, 6L))
+  p_left <- c(.49, .75, .5, .4999999975, .49999999, rep(.75, 8L))
+  p_right <- c(.51, .25, .5, .5000000025, .50000001, rep(.25, 8L))
   evidence <- audit$evidence
-  expect_identical(vapply(evidence, `[[`, "", "winner_id"), rep("001", 26L))
-  expect_identical(vapply(evidence, `[[`, 0, "p_left"), rep(p_left, 2L))
-  expect_identical(vapply(evidence, `[[`, 0, "p_right"), rep(p_right, 2L))
-  expect_identical(vapply(evidence, `[[`, 0, "p_first"), c(p_left, p_right))
-  expect_identical(vapply(evidence, `[[`, 0, "p_second"), c(p_right, p_left))
-  expect_identical(vapply(evidence, `[[`, 0, "confidence"), rep(ifelse(wanted == "invalid_confidence", NA_real_, .83), 2L))
+  expect_identical(vapply(evidence, `[[`, "", "winner_id"), rep("001", 27L))
+  expect_identical(vapply(evidence, `[[`, 0, "p_left"), c(p_left, p_left, .75))
+  expect_identical(vapply(evidence, `[[`, 0, "p_right"), c(p_right, p_right, .25))
+  expect_identical(vapply(evidence, `[[`, 0, "p_first"), c(p_left, p_right, .75))
+  expect_identical(vapply(evidence, `[[`, 0, "p_second"), c(p_right, p_left, .25))
+  expect_identical(vapply(evidence, `[[`, 0, "confidence"), c(rep(ifelse(wanted == "invalid_confidence", NA_real_, .83), 2L), .83))
   expect_identical(vapply(evidence, `[[`, "", "confidence_state"),
-                   rep(c(rep("reported", 5L), "omitted", "null", rep("reported", 6L)), 2L))
+                   c(rep(c(rep("reported", 5L), "omitted", "null", rep("reported", 6L)), 2L), "reported"))
   for (i in seq_len(nrow(audit))) {
     q <- audit$record[[i]]
     expect_identical(q$answer$answer_ordinals, list(q$question$ordinal))
-    if (wanted[(i - 1L) %% 13L + 1L] == "invalid_confidence") {
+    if (result$scientific$status[i] == "invalid_confidence") {
       row <- result$audit$results$record[[audit$result_index[i]]]
       expect_identical(row$status, "invalid")
       expect_identical(row$error_kind, "invalid_output")
@@ -93,51 +123,86 @@ test_that("the installed OpenAI Decisions cut matches the frozen admission and o
       expect_null(row$confidence)
     }
   }
-  expected <- tibble::tibble(object1 = rep(c("001", "002"), each = 9L),
-    object2 = rep(c("002", "001"), each = 9L), result = rep(c(1, 0), each = 9L))
+  expected <- tibble::tibble(object1 = c(rep(c("001", "002"), each = 9L), "001"),
+    object2 = c(rep(c("002", "001"), each = 9L), "002"), result = c(rep(c(1, 0), each = 9L), 1))
   expect_identical(build_bt_data(result$model), expected)
-  expect_identical(result$model$question_key, audit$question_key[rep(wanted == "accepted", 2L)])
+  expect_identical(result$model$question_key, audit$question_key[c(rep(wanted == "accepted", 2L), TRUE)])
+  expect_false(anyDuplicated(audit$task_id) > 0L)
+  expect_error(import_pairwise_decisions_results(pairs[27:1, ], run$run_id, store, seal, executable),
+               class = "pairwisellm_unverified_decisions_import")
 
-  # Reopen an explicit retry after the grouped plan, retaining earlier evidence.
+  # Retry an invalid-confidence occurrence while retaining its earlier evidence.
   retry_task <- audit$task_id[6L]
-  mode <- "independent"
+  mode <- "retry"
   p2_decisions_run(executable, "resume", store, paste0("--run=", run$run_id),
     paste0("--retry-task=", retry_task), "--retry-id=confidence-001", status = 3L)
   mode <- NULL
-  unlink(c(config, source_path))
+  unlink(c(config, pair_path, responses, source_path))
   retried <- import_pairwise_decisions_results(pairs, run$run_id, store, seal, executable)
-  expect_length(retried$audit$physical, 3L)
+  expect_length(retried$audit$physical, 28L)
+  expect_true(retried$provenance$cut_complete)
   expect_identical(retried$scientific$status[6L], "accepted")
   expect_setequal(retried$audit$questions$disposition[retried$audit$questions$task_id == retry_task],
                   c("invalid_confidence", "selected"))
   expect_identical(sum(retried$model$task_id == retry_task), 1L)
   expect_identical(retried$scientific, import_pairwise_decisions_results(
     pairs, run$run_id, store, seal, executable)$scientific)
+})
 
-  # The study condition uses one independent forced choice per request.
-  independent <- pairs
-  independent$source_presentation_id <- independent$source_pair_uid <- NULL
-  independent <- rbind(independent, independent[13L, ])
-  independent$pair_uid[27L] <- "027"
-  independent$repetition_index[27L] <- 1L
+test_that("an installed Decisions run can finish after the importer freezes a partial cut", {
+  executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
+  skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
+  folder <- withr::local_tempdir()
+  fixture <- normalizePath(test_path("fixtures", "compare-decisions-350"))
+  criteria <- normalizePath(test_path("fixtures", "compare-batch-350", "criteria_13_traits.yaml"))
+  responses <- file.path(folder, "responses.jsonl")
+  write_pairwise_responses(data.frame(item_id = c("001", "002"),
+    text = c("First synthetic essay.", "Second synthetic essay.")), responses)
+  pairs <- tibble::tibble(
+    pair_id = "01", pair_uid = c("01", "02"), left_item_id = "001", right_item_id = "002",
+    trait_id = "overall_writing_quality",
+    presented_order = list(c("001", "002"), c("002", "001")), is_reversal = c(FALSE, TRUE)
+  )
   pair_path <- file.path(folder, "pairs.jsonl")
-  write_pairwise_pairs(independent, pair_path)
-  config <- file.path(folder, "independent.json")
+  write_pairwise_pairs(pairs, pair_path)
+  config <- file.path(folder, "config.json")
   write_pairwise_spec(pairwise_spec("openai", "decisions", "gpt-6-luna", responses, criteria,
     pairs = pair_path, schema_version = 4L, capture = "minimal",
-    execution = pairwise_execution(mode = "live", explanations = FALSE)), config)
-  store <- file.path(folder, "independent-store")
-  mode <- "independent"
-  run <- p2_decisions_run(executable, "run", store, paste0("--config=", config))
+    execution = pairwise_execution(mode = "live", explanations = FALSE, concurrency = 1L)), config)
+  store <- file.path(folder, "store")
+  cut_path <- file.path(folder, "partial.json")
+  original_env <- pairwiseLLM:::backend_process_env
+  launch <- function() c(original_env(), PYTHONPATH = fixture, PAIRWISE_DECISIONS_MODE = "cut",
+    PAIRWISE_DECISIONS_RECEIPTS = file.path(folder, "receipts"),
+    PAIRWISE_DECISIONS_CUT_STORE = store, PAIRWISE_DECISIONS_CUT_PATH = cut_path)
+  run <- with_mocked_bindings(
+    p2_decisions_run(executable, "run", store, paste0("--config=", config)),
+    backend_process_env = launch, .package = "pairwiseLLM")
   seal <- paste0(openssl::sha256(readBin(run$artifacts$manifest, "raw", n = file.size(run$artifacts$manifest))))
-  expect_identical(readLines(receipts), c(rep("grouped 13", 2L), rep("independent 1", 28L)))
-  mode <- NULL
-  unlink(c(config, pair_path, responses))
-  result <- import_pairwise_decisions_results(independent, run$run_id, store, seal, executable)
-  expect_length(result$audit$physical, 27L)
-  expect_identical(result$scientific$status, rep("accepted", 27L))
-  expect_identical(build_bt_data(result$model)$result, c(rep(1, 13L), rep(0, 13L), 1))
-  expect_false(anyDuplicated(result$model$task_id) > 0L)
-  expect_error(import_pairwise_decisions_results(independent[27:1, ], run$run_id, store, seal, executable),
-               class = "pairwisellm_unverified_decisions_import")
+
+  # The transport captured genuine provenance before returning the last result.
+  # Replay that first CLI read, then export from the now-completed store.
+  stdout <- paste(readLines(cut_path, warn = FALSE), collapse = "\n")
+  run_process <- pairwiseLLM:::run_backend_process
+  frozen <- with_mocked_bindings(
+    import_pairwise_decisions_results(pairs, run$run_id, store, seal, executable),
+    run_backend_process = function(executable, args, ...) {
+      if (identical(head(args, 2L), c("results", "provenance"))) {
+        return(list(status = 0L, stdout = stdout, stderr = ""))
+      }
+      run_process(executable, args, ...)
+    }, .package = "pairwiseLLM")
+  expect_identical(frozen$provenance$run_status, "completed")
+  expect_false(frozen$provenance$canonical_export$incomplete_source)
+  expect_false(frozen$provenance$cut_complete)
+  expect_identical(frozen$provenance$canonical_export$result_high_water_mark,
+                   frozen$provenance$manifest$result_high_water_mark)
+  expect_identical(frozen$provenance$canonical_export$row_count, 1L)
+  expect_identical(frozen$model$pair_uid, "01")
+  expect_true(any(frozen$audit$questions$disposition == "pending"))
+
+  latest <- import_pairwise_decisions_results(pairs, run$run_id, store, seal, executable)
+  expect_identical(latest$provenance$run_status, "completed")
+  expect_true(latest$provenance$cut_complete)
+  expect_identical(latest$model$pair_uid, pairs$pair_uid)
 })

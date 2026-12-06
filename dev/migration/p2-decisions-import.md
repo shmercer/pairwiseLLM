@@ -24,13 +24,20 @@ Record the executable manifest's SHA-256 when associating the backend run with
 the original scientific schedule. For V4 `pairs`, pass the exact table submitted
 to `write_pairwise_pairs()`. Its byte digest must match the manifest's source
 commitment, even when the result cut is empty or the original inputs have been
-removed. For V4 `pair_presentations`, pass the retained expanded schedule with
-the source presentation ID, source member UID, repetition index and reversal
-flag for every occurrence. The R occurrence UID stays distinct from the
-backend-generated pair UID. The sealed source and planned counts establish
-the run's scope. For grouped runs, public question provenance verifies the
-comparison and order for each observed member. An unobserved grouped member
-stays missing. Keep the grouped schedule with the original run intent.
+removed. The importer rejects V4 `pair_presentations` runs. The executable
+manifest seals the presentation source, and observed questions identify
+backend members. The complete expanded schedule, including its R occurrence
+IDs and unseen rows, has no run-bound commitment. The legacy R Decisions
+journal binds its own workset and execution events and has no association
+with this JudgmentLLM run.
+
+Grouped import requires a separately accepted run-lifecycle slice. That
+slice must persist the complete expanded R schedule or its versioned
+commitment before dispatch, including every occurrence ID, source presentation
+and member, repetition, reversal, criterion and presentation order. It must
+durably associate that record with the store, run ID and original executable
+manifest seal, then verify the entire schedule from that record on import,
+including rows beyond the result cut.
 
 The importer uses local `results provenance` and `results export` from the
 installed console. It reads executable manifest 9, production provenance
@@ -43,6 +50,15 @@ question keys, physical attempt/request/submission and observation. Physical
 audit retains usage and cost once per submission. A retry can add an attempt
 and can resolve a failed occurrence when its lineage reconciles. Duplicate
 or conflicting attempts and incomplete evidence stay visible.
+
+`provenance$run_status` and the original CLI
+`provenance$canonical_export$incomplete_source` describe the run at export
+time. `provenance$cut_complete` describes the frozen evidence. It requires
+verified terminal coverage of every scheduled occurrence and reconciliation
+of the retained physical attempts, questions, canonical results and retry
+lineage. A terminal invalid result can satisfy coverage even when it yields
+no model row. A run can finish between the two CLI reads while the frozen
+cut still lacks results.
 
 Scientific admission calls the legacy validation used by
 [v1.6.0](https://github.com/shmercer/pairwiseLLM/tree/v1.6.0). The explicit
@@ -63,9 +79,12 @@ The installed fixture uses the [original #39 criterion source](https://github.co
 with 12 individual criteria and the holistic deep-structure-first criterion.
 The independent condition sends one forced Choice per request with positional
 essay aliases, without explanations or ties, in both orientations and with an
-intentional repeat. A separate grouped fixture sends the same criteria in
-two 13-question physical requests. It also exercises an explicit
-single-question retry and physical usage attribution.
+intentional repeat. It exercises an explicit single-question retry and
+physical usage attribution. A grouped fixture verifies that the importer
+rejects the expanded schedule, swapped occurrence IDs and a grouped run
+presented as independent input. A separate installed fixture captures
+provenance during a two-request run and exports at that saved mark after
+the run finishes.
 
 The [frozen contrast](compatibility.md#frozen-decisions-contrast) uses a supplied
 winner of `001` and explicit confidence `0.83` in both orientations. The
@@ -80,6 +99,7 @@ rows stay invalid with null winner, probabilities and confidence.
 Run the [installed check](p1-installed-check.md#local-linux-replay) for the
 versioned CLI path and R-only failure tests. The fixture intercepts the
 installed SDK with an in-memory transport. This slice covers OpenAI V4 live
-scientific import from a local store. It reads the bounded cut into memory.
+scientific import for `pairs` input from a local store. It reads the bounded
+cut into memory.
 A portable Decisions research archive, other Decisions routes and vendor
 qualification remain outside this slice.
