@@ -208,6 +208,8 @@ pairwise_live_occurrences <- function(rows, schedule, schema) {
 pairwise_live_attempts <- function(physical, crosswalk, manifest, mode) {
   fail <- function() pairwise_live_import_error("physical attempt membership")
   request_ids <- vapply(crosswalk, `[[`, "", "request_uid")
+  identities <- c("submission_id", "observation_id")
+  usage_identity <- c("run_id", "request_uid", "attempt_id", identities)
   states <- c("prepared", "claimed", "submitting", "acknowledged", "response_saved",
               "normalized", "uncertain", "not_submitted", "errored", "cancelled")
   rows <- lapply(physical, function(attempt) {
@@ -218,7 +220,8 @@ pairwise_live_attempts <- function(physical, crosswalk, manifest, mode) {
         !pairwise_string(attempt[["attempt_state"]]) || !attempt$attempt_state %in% states ||
         !pairwise_sha256(attempt[["payload_sha256"]]) ||
         !pairwise_batch_array(attempt[["members"]]) || length(attempt$members) != 1L ||
-        !all(c("authorization_id", "certainty", "selected_usage", "reservation") %in% names(attempt))) fail()
+        !all(c("authorization_id", "certainty", "selected_usage", "reservation", identities) %in%
+             names(attempt))) fail()
     auth <- attempt$authorization_id
     if (attempt$attempt_number == 1L && !is.null(auth)) fail()
     if (attempt$attempt_number > 1L && !pairwise_id(auth)) fail()
@@ -241,14 +244,20 @@ pairwise_live_attempts <- function(physical, crosswalk, manifest, mode) {
         (has_result && attempt$attempt_state %in% c("prepared", "claimed", "submitting",
                                                    "acknowledged", "response_saved", "uncertain"))) fail()
 
+    submission_id <- attempt[["submission_id"]]
+    observation_id <- attempt[["observation_id"]]
+    if ((!is.null(submission_id) && !pairwise_id(submission_id)) ||
+        (!is.null(observation_id) && (is.null(submission_id) || !pairwise_id(observation_id)))) fail()
+
     usage <- attempt$selected_usage
     kinds <- if (mode == "live") c("live", "unknown") else "managed_bulk_live"
     if (!is.null(usage) && (!backend_json_object(usage) ||
-        !pairwise_batch_same(usage, attempt, c("run_id", "request_uid", "attempt_id")) ||
+        is.null(submission_id) || !all(usage_identity %in% names(usage)) ||
+        !pairwise_batch_same(usage, attempt, usage_identity) ||
         !pairwise_string(usage[["invocation_kind"]]) || !usage$invocation_kind %in% kinds)) fail()
     reservation <- attempt$reservation
     if (!is.null(reservation)) {
-      if (mode != "bulk_live" || !backend_json_object(reservation)) fail()
+      if (mode != "bulk_live" || is.null(submission_id) || !backend_json_object(reservation)) fail()
       receipt <- reservation[["receipt"]]
       if (!identical(reservation[["schema_version"]], 1L) ||
           !pairwise_sha256(reservation[["receipt_sha256"]]) ||
@@ -275,6 +284,14 @@ pairwise_live_attempts <- function(physical, crosswalk, manifest, mode) {
     attempt_id = character(), attempt_number = integer(), attempt_state = character(), certainty = character(),
     authorization_id = character(), result_seq = integer(), result_sha256 = character(), physical = list())
   attempts <- dplyr::bind_rows(c(list(empty), rows))
+  # Both live routes bind each non-null ID to one physical attempt in this run.
+  for (field in identities) {
+    ids <- vapply(physical, function(attempt) {
+      id <- attempt[[field]]
+      if (is.null(id)) NA_character_ else id
+    }, "")
+    if (anyDuplicated(ids, incomparables = NA_character_)) fail()
+  }
   sequences <- attempts$result_seq[!is.na(attempts$result_seq)]
   numbers <- split(attempts$attempt_number, attempts$request_uid)
   if (!setequal(names(numbers), request_ids) ||
@@ -344,12 +361,8 @@ pairwise_live_terminal_result <- function(row, physical) {
   if (is.null(outcome) || !identical(error_kind, outcome$error)) return(FALSE)
 
   usage <- physical[["selected_usage"]]
-  identity <- c("submission_id", "observation_id")
   if (!backend_json_object(usage) || !identical(usage[["schema_version"]], 1L) ||
-      !pairwise_id(physical[["submission_id"]]) ||
-      !all(identity %in% names(physical)) ||
-      !all(c(identity, "definitive_failure_id") %in% names(usage)) ||
-      !pairwise_batch_same(usage, physical, identity) ||
+      !"definitive_failure_id" %in% names(usage) ||
       !identical(usage[["observation_kind"]], outcome$kind)) return(FALSE)
 
   if (nonacceptance) {

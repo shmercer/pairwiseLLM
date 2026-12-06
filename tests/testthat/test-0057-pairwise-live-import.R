@@ -285,11 +285,11 @@ test_that("digest-matched contradictions cannot clear a retry on either live rou
     list("refused", "provider_refusal", function(a) {
       a$selected_usage$observation_id <- "other-observation"
       a
-    }),
+    }, "physical attempt membership"),
     list("refused", "provider_refusal", function(a) {
       a$selected_usage$submission_id <- "other-submission"
       a
-    }),
+    }, "physical attempt membership"),
     list("refused", "provider_refusal", function(a) update(a, list(submission_state = "acknowledged"))),
     list("complete", NULL, function(a) {
       a$selected_usage$observation_kind <- "provider_error"
@@ -314,6 +314,76 @@ test_that("digest-matched contradictions cannot clear a retry on either live rou
       expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal),
                    diagnostic, fixed = TRUE, class = "pairwisellm_unverified_live_import")
     }
+  }
+})
+
+test_that("digest-matched physical identities cannot be reused on either live route", {
+  local_mocked_bindings(pairwise_batch_query = function(...) cut$query(...),
+    pairwisellm_backend = function(...) list(schemas = pairwiseLLM:::read_backend_pin()$schemas),
+    .package = "pairwiseLLM")
+  for (mode in c("live", "bulk_live")) {
+    for (field in c("submission_id", "observation_id")) {
+      # Reuse the retry's ID on its invalid predecessor or an unrelated,
+      # result-less attempt. The fixture hashes the companion after the edit.
+      for (index in c(3L, 2L)) {
+        folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+        cut <- p2_live_cut(folder, mode, change_results = function(rows) {
+          rows[[3L]][c("status", "error_kind")] <- list("invalid", "invalid_output")
+          rows
+        }, change = function(x) {
+          attempt <- x$physical[[index]]
+          attempt[[field]] <- x$physical[[1L]][[field]]
+          if (index == 2L && field == "observation_id") {
+            attempt[c("attempt_state", "submission_state", "certainty")] <-
+              list("response_saved", "acknowledged", "accepted")
+          }
+          kind <- if (is.null(attempt$observation_id)) "invocation" else "response"
+          attempt$selected_usage <- p2_live_usage(attempt, mode, kind)
+          x$physical[[index]] <- attempt
+          x
+        })
+        expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal),
+                     "physical attempt membership", fixed = TRUE,
+                     class = "pairwisellm_unverified_live_import")
+      }
+    }
+  }
+})
+
+test_that("result-less physical evidence binds IDs and allows repeated nulls", {
+  local_mocked_bindings(pairwise_batch_query = function(...) cut$query(...),
+    pairwisellm_backend = function(...) list(schemas = pairwiseLLM:::read_backend_pin()$schemas),
+    .package = "pairwiseLLM")
+  for (mode in c("live", "bulk_live")) {
+    for (field in c("submission_id", "observation_id")) {
+      folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+      cut <- p2_live_cut(folder, mode, change = function(x) {
+        x$physical[[2L]]$selected_usage[[field]] <- x$physical[[1L]][[field]]
+        x
+      })
+      expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal),
+                   "physical attempt membership", fixed = TRUE,
+                   class = "pairwisellm_unverified_live_import")
+    }
+
+    folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+    cut <- p2_live_cut(folder, mode, change_results = function(rows) rows[-3L], change = function(x) {
+      for (i in 2:3) {
+        x$physical[[i]][c("attempt_state", "submission_id", "submission_state", "certainty",
+                          "observation_id", "selected_usage")] <-
+          list("prepared", NULL, NULL, NULL, NULL, NULL)
+      }
+      x
+    })
+    out <- import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal)
+    no_result <- out$audit$attempts[is.na(out$audit$attempts$result_seq), ]
+    expect_identical(sort(no_result$attempt_id), c("attempt-3", "attempt-4"))
+    expect_true(all(vapply(no_result$physical, function(attempt) {
+      is.null(attempt$submission_id) && is.null(attempt$observation_id)
+    }, logical(1L))))
+    expect_identical(out$scientific$status, c("accepted", "accepted", "unresolved", "unresolved"))
+    expect_identical(out$model$pair_uid, c("001", "002"))
+    expect_true(out$provenance$incomplete_source)
   }
 })
 
