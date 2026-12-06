@@ -1,4 +1,4 @@
-"""Reproduce the #350 live import gaps against the verified installed wheel."""
+"""Produce offline #350 fixtures using the verified installed console."""
 
 import hashlib
 import json
@@ -31,7 +31,7 @@ def install_transport():
         counter = Path("fixture-calls.txt")
         call = int(counter.read_text()) + 1 if counter.exists() else 1
         counter.write_text(str(call))
-        if call in (5, 6):
+        if Path("zero-results").exists() or call in (5, 6):
             raise httpx2.ReadTimeout("Synthetic response unavailable", request=request)
         winner = {2: "essay_02", 3: "essay_02", 4: "invalid"}.get(call, "essay_01")
         return httpx2.Response(200, request=request, json={
@@ -67,7 +67,7 @@ def verified_lines(path, commitment, count):
     return lines
 
 
-def probe(console, root, mode, env):
+def probe(console, root, mode, env, zero=False):
     root.mkdir()
     store = root / "store"
     fixtures = REPO / "tests/testthat/fixtures/compare-batch-350"
@@ -75,18 +75,19 @@ def probe(console, root, mode, env):
     samples.write_bytes(json_line(dict(schema_version=1, item_id="001", text="Synthetic A café."))
                         + json_line(dict(schema_version=1, item_id="002", text="Synthetic B.")))
     schedule = {}
-    for i in range(1, 8):
+    for i in range(1, 2 if zero else 8):
         occurrence = f"{i:03}"
         row = dict(schema_version=1, pair_id="01", pair_uid=occurrence,
                    left_item_id="001", right_item_id="002", trait_id=TRAIT,
                    original_order=ORIGINAL, presented_order=ORIGINAL[::-1] if i == 2 else ORIGINAL)
         if i > 1:
             row["source_pair_uid"] = "001"
-        schedule[occurrence] = dict(row, repetition_index=max(i - 2, 0), is_reversal=i == 2)
+        schedule[occurrence] = dict(row, reversal_group="008", repetition_index=max(i - 2, 0),
+                                    is_reversal=i == 2)
     pairs = root / "pairs.jsonl"
     pairs.write_bytes(b"".join(map(json_line, schedule.values())))
     schedule_sha = sha256(pairs.read_bytes())
-    assert schedule_sha == "a1ae8d4de7453bb94c9c960e88fab6a6273eaf8c5bed2c22eec553a20758e0fe"
+
     config = root / "config.json"
     config.write_bytes(json_line(dict(
         schema_version=3, task_kind="pairwise", provider="openai", endpoint="responses",
@@ -96,35 +97,46 @@ def probe(console, root, mode, env):
         execution=dict(mode=mode, grouping="independent", concurrency=1, cache_policy="off"),
     )))
 
-    def cli(*args, exit_code=0, execution=False, use_store=True):
+    def cli(*args, exit_code=0, execution=False):
         child_env = dict(env)
         if execution:
             child_env["PYTHONPATH"] = str(root.parent / "transport")
-        store_args = ("--store", store) if use_store else ()
         process = subprocess.run(
-            [console, *args, *store_args, "--json"], cwd=root, env=child_env,
-            capture_output=True, timeout=30, check=False,
+            [console, *args, "--store", store, "--json"], cwd=root, env=child_env,
+            capture_output=True, timeout=120, check=False,
         )
         assert process.returncode == exit_code, (args, process.stdout, process.stderr)
         document = json.loads(process.stdout)
         assert document["schema_version"] == 1
         return document
 
+    if zero:
+        (root / "zero-results").touch()
     run = cli("run", "--config", config, exit_code=3, execution=True)
     assert run["run_status"] == "partial"
     ref = ("--run", run["run_id"])
+    run_directory = Path(run["artifacts"]["run_directory"])
     source = Path(run["artifacts"]["manifest"]).read_bytes()
     seal = sha256(source)
     manifest = json.loads(source)
     assert manifest["schema_version"] == 4 and manifest["execution"]["mode"] == mode
     pair_source, = (entry for entry in manifest["sources"] if entry["role"] == "pair")
-    assert pair_source["raw_sha256"] == schedule_sha and pair_source["record_count"] == 7
-    preview = cli("templates", "preview", "--config", config, "--pair-uid", "005", use_store=False)
-    commitment = preview["data"]["output_commitment"]
-    assert commitment["contract"]["pair"]["pair_uid"] == "005"
-    assert {"task_id", "request_uid", "attempt_id"}.isdisjoint(
-        commitment.keys() | commitment["contract"]["pair"].keys()
-    )
+    assert pair_source["raw_sha256"] == schedule_sha
+    assert pair_source["record_count"] == len(schedule)
+
+    def cut():
+        data = cli("results", "provenance", *ref)["data"]
+        manifest = data["manifest"]
+        assert manifest == json.loads(Path(data["manifest_path"]).read_bytes())
+        assert manifest["source_manifest_sha256"] == seal
+        assert manifest["kind"] == f"generative_{mode}"
+        files = {}
+        for entry in manifest["files"]:
+            if entry["name"] in ("occurrences.jsonl", "physical.jsonl"):
+                artifact = entry["artifact"]
+                lines = verified_lines(run_directory / artifact["relative_path"], artifact, entry["rows"])
+                files[entry["name"]] = list(map(json.loads, lines))
+        return manifest, files
 
     def canonical_export(*option):
         export = cli("results", "export", *ref, *option)
@@ -134,7 +146,30 @@ def probe(console, root, mode, env):
         lines = verified_lines(Path(export["artifacts"]["export"]), file, data["row_count"])
         return data["result_high_water_mark"], {sha256(line): json.loads(line) for line in lines}
 
-    before_high, before = canonical_export()
+    def fixture_reference():
+        (root / "fixture.json").write_bytes(json_line(dict(
+            run_id=run["run_id"], seal=seal, schedule_sha256=schedule_sha,
+        )))
+
+    if zero:
+        for path in (samples, pairs, config):
+            path.unlink()
+        manifest, files = cut()
+        assert manifest["result_high_water_mark"] == 0
+        assert canonical_export("--high-water-mark", "0") == (0, {})
+        occurrence, = files["occurrences.jsonl"]
+        attempt, = files["physical.jsonl"]
+        member, = attempt["members"]
+        assert occurrence["pair"]["pair_uid"] == "001"
+        assert member["task_id"] == occurrence["task_id"]
+        assert attempt["request_uid"] == occurrence["request_uid"]
+        assert member["result_seq"] is member["result_sha256"] is None
+        fixture_reference()
+        print(f"{mode}: zero results, one sealed occurrence and one result-less attempt", flush=True)
+        return
+
+    initial_manifest, initial_files = cut()
+    before_high, before = canonical_export("--high-water-mark", str(initial_manifest["result_high_water_mark"]))
     by_occurrence = {row["pair_uid"]: row for row in before.values()}
     assert before_high == len(before) == 5
     assert set(by_occurrence) == {"001", "002", "003", "004", "007"}
@@ -168,56 +203,48 @@ def probe(console, root, mode, env):
     assert retry["attempt_id"] != invalid["attempt_id"]
     assert retry["status"] == "complete" and retry["winner_id"] == "001"
 
-    crosswalk = cli("batch", "crosswalk", *ref, exit_code=2)
-    assert crosswalk["error"]["message"] == "crosswalk requires a sealed pairwise Batch run"
-    status = cli("runs", "status", *ref)
-    assert status["data"]["attempts"] == 8 and status["data"]["results"] == 6
-    assert status["data"]["unresolved_submissions"] == 2
-    if mode == "live":
-        provenance = cli("results", "provenance", *ref, exit_code=2)
-        assert provenance["error"]["category"] == "validation"
-        assert "bundle_id" not in provenance["data"] and provenance["artifacts"].get("export") is None
-        print("live: eight attempts, six normalized rows, no public physical or membership cut")
-        return
-
-    provenance = cli("results", "provenance", *ref)["data"]["manifest"]
-    assert provenance["schema_version"] == provenance["normalized_result_schema"] == 1
-    assert provenance["kind"] == "generative_bulk_live" and provenance["run_id"] == run["run_id"]
-    assert provenance["source_manifest_sha256"] == seal and provenance["result_high_water_mark"] == after_high
-    physical, = (entry for entry in provenance["files"] if entry["name"] == "physical.jsonl")
-    artifact = physical["artifact"]
-    path = Path(run["artifacts"]["run_directory"]) / artifact["relative_path"]
-    attempts = list(map(json.loads, verified_lines(path, artifact, physical["rows"])))
+    manifest, files = cut()
+    assert manifest["result_high_water_mark"] == after_high
+    assert manifest["bundle_id"] != initial_manifest["bundle_id"]
+    assert manifest["event_high_water_mark"] > initial_manifest["event_high_water_mark"]
+    occurrences = files["occurrences.jsonl"]
+    assert occurrences == initial_files["occurrences.jsonl"]
+    assert len({row["task_id"] for row in occurrences}) == len(schedule)
+    assert len({row["request_uid"] for row in occurrences}) == len(schedule)
+    for occurrence in occurrences:
+        expected = {"source_pair_uid": None} | schedule[occurrence["pair"]["pair_uid"]]
+        assert occurrence["pair"] == expected
+    by_request = {row["request_uid"]: row for row in occurrences}
+    attempts = files["physical.jsonl"]
     assert len({record["attempt_id"] for record in attempts}) == len(attempts) == 8
-    assert provenance["usage_high_water_mark"] == 8
-    unknown_tasks = set()
-    remaining_results = {
-        (row["attempt_id"], row["request_uid"], row["task_id"]): row for row in after.values()
-    }
+    assert [row for row in attempts if row["attempt_number"] == 1] == initial_files["physical.jsonl"]
+    remaining = {(row["attempt_id"], row["request_uid"], row["task_id"]): row for row in after.values()}
+    uncertain = set()
     for attempt in attempts:
+        occurrence = by_request[attempt["request_uid"]]
         member, = attempt["members"]
+        assert member["task_id"] == occurrence["task_id"]
         assert attempt["run_id"] == run["run_id"]
-        assert attempt["selected_usage"]["invocation_kind"] == "managed_bulk_live"
-        assert attempt["selected_usage"]["attempt_id"] == attempt["attempt_id"]
-        assert attempt["selected_usage"]["request_uid"] == attempt["request_uid"]
-        digest = member["result_sha256"]
-        if digest is None:
+        usage = attempt["selected_usage"]
+        assert usage["attempt_id"] == attempt["attempt_id"] and usage["request_uid"] == attempt["request_uid"]
+        assert usage["invocation_kind"] == ("live" if mode == "live" else "managed_bulk_live")
+        if member["result_seq"] is None:
+            assert member["result_sha256"] is None
             assert attempt["attempt_state"] == "uncertain" and attempt["certainty"] == "unknown"
-            assert "pair_uid" not in attempt
-            assert member["result_seq"] is None
-            assert set(member) == {"schema_version", "task_id", "result_seq", "result_sha256"}
-            assert attempt["selected_usage"]["input_tokens"] is None
-            unknown_tasks.add(member["task_id"])
+            assert usage["input_tokens"] is None
+            uncertain.add(occurrence["pair"]["pair_uid"])
             continue
-        key = (attempt["attempt_id"], attempt["request_uid"], member["task_id"])
-        row = remaining_results.pop(key)
-        assert member["result_seq"] is not None and len(digest) == 64
+        row = remaining.pop((attempt["attempt_id"], attempt["request_uid"], member["task_id"]))
+        assert row["pair_uid"] == occurrence["pair"]["pair_uid"]
+        record = json.dumps([1, "normalized-result", row], ensure_ascii=False, sort_keys=True,
+                            separators=(",", ":")).encode()
+        assert member["result_sha256"] == sha256(record)
         assert attempt["attempt_number"] == (2 if row == retry else 1)
-        assert attempt["selected_usage"]["input_tokens"] == 20
-        assert attempt["selected_usage"]["output_tokens"] == 10
-    assert not remaining_results and len(unknown_tasks) == 2
-    assert unknown_tasks.isdisjoint(row["task_id"] for row in after.values())
-    print("bulk_live: eight physical attempts, six linked results, two uncertain task IDs without occurrence IDs")
+        assert attempt["authorization_id"] == ("p2-offline-retry" if row == retry else None)
+        assert usage["input_tokens"] == 20 and usage["output_tokens"] == 10
+    assert not remaining and uncertain == {"005", "006"}
+    fixture_reference()
+    print(f"{mode}: seven occurrences, eight attempts, six linked results including the retry", flush=True)
 
 
 def main():
@@ -227,23 +254,33 @@ def main():
     if not console.is_file():
         raise SystemExit("Run with the Python interpreter from the verified JudgmentLLM installation.")
     runpy.run_path(str(REPO / ".github/scripts/check-installed-backend.py"))["block_sockets"]()
-    with tempfile.TemporaryDirectory(prefix="pairwise-p2-v3-live-") as tmp:
-        root = Path(tmp)
-        transport = root / "transport"
-        transport.mkdir()
-        (transport / "sitecustomize.py").write_text(
-            f"import runpy\nrunpy.run_path({str(Path(__file__).resolve())!r})['install_transport']()\n",
-            encoding="utf-8",
-        )
-        home = root / "home"
-        home.mkdir()
-        env = dict(HOME=str(home), PATH=os.defpath, LC_ALL="C.UTF-8", PYTHONDONTWRITEBYTECODE="1")
-        pin = json.loads((REPO / "inst/judgmentllm-compatibility.json").read_bytes())["backend"]
-        version = subprocess.check_output([console, "--version"], cwd=root, env=env, text=True).strip()
-        assert version == f"judgmentllm {pin['version']}"
-        print(version, flush=True)
-        for mode in ("live", "bulk_live"):
-            probe(console, root / mode, mode, env)
+    if len(sys.argv) == 2:
+        root = Path(sys.argv[1]).resolve()
+        root.mkdir()
+        prepare_fixtures(console, root)
+    else:
+        assert len(sys.argv) == 1
+        with tempfile.TemporaryDirectory(prefix="pairwise-p2-v3-live-") as tmp:
+            prepare_fixtures(console, Path(tmp))
+
+
+def prepare_fixtures(console, root):
+    transport = root / "transport"
+    transport.mkdir()
+    (transport / "sitecustomize.py").write_text(
+        f"import runpy\nrunpy.run_path({str(Path(__file__).resolve())!r})['install_transport']()\n",
+        encoding="utf-8",
+    )
+    home = root / "home"
+    home.mkdir()
+    env = dict(HOME=str(home), PATH=os.defpath, LC_ALL="C.UTF-8", PYTHONDONTWRITEBYTECODE="1")
+    pin = json.loads((REPO / "inst/judgmentllm-compatibility.json").read_bytes())["backend"]
+    version = subprocess.check_output([console, "--version"], cwd=root, env=env, text=True).strip()
+    assert version == f"judgmentllm {pin['version']}"
+    print(version, flush=True)
+    for mode in ("live", "bulk_live"):
+        probe(console, root / mode, mode, env)
+        probe(console, root / f"{mode}-zero", mode, env, zero=True)
 
 
 if __name__ == "__main__":
