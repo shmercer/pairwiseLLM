@@ -11,8 +11,8 @@ test_that("the installed console is found through every discovery source", {
   withr::local_options(pairwisellm.backend = "./bad-option")
   withr::local_envvar(PAIRWISELLM_BACKEND = "./bad-environment")
   backend <- pairwiseLLM::pairwisellm_backend
-  expected <- list(executable = absolute, version = "0.1.0a3",
-                   schemas = list(control_envelope = 1L, stderr_event = 1L))
+  pin <- pairwiseLLM:::read_backend_pin()
+  expected <- list(executable = absolute, version = pin$backend$version, schemas = pin$schemas)
   expect_identical(backend(console), expected)
   if (Sys.info()[["sysname"]] == "Linux") {
     expect_true(any(charToRaw(directory) > as.raw(127L)))

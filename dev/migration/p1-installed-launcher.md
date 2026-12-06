@@ -7,9 +7,10 @@ that order. The console and the R packages fs and processx are optional
 for scientific workflows. The Unix source build compiles a small launch
 helper with R's C toolchain.
 
-The reviewed pin is the wheel built from JudgmentLLM
+P1 reviewed the wheel built from JudgmentLLM
 [`2e1073becde390151d30232e93cce74d58a67822`](https://github.com/shmercer/judgmentLLM/commit/2e1073becde390151d30232e93cce74d58a67822).
-The installed [compatibility record](../../inst/judgmentllm-compatibility.json)
+The [P2 slice](p2-batch-import.md) updates the pin. The installed
+[compatibility record](../../inst/judgmentllm-compatibility.json)
 contains the distribution, version, wheel SHA-256 and public CLI schema
 versions. Verify the digest at installation. The local version command checks
 the protocol version string.

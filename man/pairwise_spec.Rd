@@ -100,6 +100,7 @@ cat(pairwise_spec_json(spec))
 \code{\link[=write_pairwise_responses]{write_pairwise_responses()}}, \code{\link[=preview_pairwise]{preview_pairwise()}}
 
 Other installed backend:
+\code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_template]{pairwise_template()}},
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},

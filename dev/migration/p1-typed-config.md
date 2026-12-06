@@ -4,7 +4,8 @@ This increment extends the [installed launcher](p1-installed-launcher.md) from
 pairwiseLLM [#349](https://github.com/shmercer/pairwiseLLM/issues/349). It uses
 the reviewed JudgmentLLM 0.1.0a3 wheel from
 [`2e1073becde390151d30232e93cce74d58a67822`](https://github.com/shmercer/judgmentLLM/commit/2e1073becde390151d30232e93cce74d58a67822).
-The wheel digest is in the [compatibility record](../../inst/judgmentllm-compatibility.json).
+The [P1 compatibility record](https://github.com/shmercer/pairwiseLLM/blob/02cae1cd42f9dc5e47a0726f16ac12f608cb1fc5/inst/judgmentllm-compatibility.json)
+records that wheel digest. The [P2 slice](p2-batch-import.md) updates the pin.
 
 ## Configuration and authoring
 
@@ -102,6 +103,10 @@ and authoring. Share upstream preview, capability and preset-registry gaps
 before either package relies on a new or expanded contract.
 
 ### V3 prepared occurrence crosswalk for P2
+
+This section records the gap at the original P1 pin. The
+[P2 Batch import](p2-batch-import.md) consumes the subsequently merged
+public crosswalk and verifies the occurrence-to-member association.
 
 At this pin, `plan --json` reports aggregate counts and the public Batch
 `results provenance` companion `members.jsonl` reports prepared `request_uid`,

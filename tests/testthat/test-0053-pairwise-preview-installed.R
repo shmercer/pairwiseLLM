@@ -265,8 +265,8 @@ test_that("installed V3 Batch previews and prepared requests have the same text 
       expect_true(all(positions > 0L))
       expect_lt(positions[1L], positions[2L])
     }
-    # Public V3 Batch provenance does not map pair_uid to prepared member IDs.
     # Check each member's payload and compare prompt texts including multiplicity.
+    # The separate P2 tests verify the prepared occurrence crosswalk.
     prompts <- vapply(members, function(row) {
       member <- row$preparation
       prompt <- p1b_artifact(prepared$artifacts$run_directory, member$prompt)

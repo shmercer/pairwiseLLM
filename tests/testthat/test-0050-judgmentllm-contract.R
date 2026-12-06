@@ -3,11 +3,14 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   expect_identical(pin$schema_version, 1L)
   expect_identical(pin$backend$name, "judgmentllm")
   expect_identical(pin$backend$version, "0.1.0a3")
-  expect_identical(pin$backend$commit, "2e1073becde390151d30232e93cce74d58a67822")
+  expect_identical(pin$backend$commit, "4274d13e58586c4a2d1962b0a4adf2bffb192cc2")
+  expect_identical(pin$backend$uv_lock_sha256,
+                   "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469")
   expect_identical(pin$backend$wheel, "judgmentllm-0.1.0a3-py3-none-any.whl")
   expect_identical(pin$backend$wheel_sha256,
-                   "78396f54dc1e8791e1eea51b269672e779b762c2ab3c1ba3e2bf572214b4e35b")
-  expect_identical(pin$schemas, list(control_envelope = 1L, stderr_event = 1L))
+                   "d4a96cda6b6219081badddb472889133347dd9c8678f86808e65cfe7a00e8ded")
+  expect_identical(pin$schemas, list(control_envelope = 1L, stderr_event = 1L,
+    batch_crosswalk = 1L, batch_audit = as.list(1:4), normalized_result = 1L))
 })
 
 test_that("missing and invalid backend selections diagnose their source", {

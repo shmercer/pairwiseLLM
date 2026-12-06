@@ -14,7 +14,7 @@ fi
 
 lane=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/pairwise-installed.XXXXXXXX")
 trap 'rm -rf -- "$lane"' EXIT
-mkdir "$lane/source" "$lane/home" "$lane/r-library"
+mkdir "$lane/source" "$lane/backend-source" "$lane/home" "$lane/r-library"
 candidate=$(git rev-parse HEAD)
 printf 'Installing pairwiseLLM from %s\n' "$candidate"
 git archive "$candidate" | tar -xf - -C "$lane/source"
@@ -23,22 +23,25 @@ pin="$lane/source/inst/judgmentllm-compatibility.json"
 commit=$(jq -er '.backend.commit | select(test("^[0-9a-f]{40}$"))' "$pin")
 wheel=$(jq -er '.backend.wheel | select(test("^judgmentllm-[0-9a-z.]+-py3-none-any\\.whl$"))' "$pin")
 digest=$(jq -er '.backend.wheel_sha256 | select(test("^[0-9a-f]{64}$"))' "$pin")
+lock_digest=$(jq -er '.backend.uv_lock_sha256 | select(test("^[0-9a-f]{64}$"))' "$pin")
 if [[ "$(git -C "$backend_source" rev-parse HEAD)" != "$commit" ]]; then
   echo "JudgmentLLM checkout does not match the reviewed commit $commit." >&2
   exit 1
 fi
+if ! git -C "$backend_source" diff --quiet HEAD --; then
+  echo "The reviewed JudgmentLLM checkout has tracked changes." >&2
+  exit 1
+fi
 printf 'Rebuilding JudgmentLLM at %s\n' "$commit"
+git -C "$backend_source" archive "$commit" | tar -xf - -C "$lane/backend-source"
 
 # Follow rubricLLM #8's locked build and install recipe. The path exercises
 # literal invocation through the uv launcher and the R POSIX helper.
 export UV_PYTHON=3.11.18 UV_MANAGED_PYTHON=true
 export UV_PROJECT_ENVIRONMENT="$lane/backend café space ; literal"
 (
-  cd -- "$backend_source"
-  if ! git diff --quiet HEAD --; then
-    echo "The reviewed JudgmentLLM checkout has tracked changes." >&2
-    exit 1
-  fi
+  cd -- "$lane/backend-source"
+  printf '%s  %s\n' "$lock_digest" uv.lock | sha256sum --check --strict
   uv python install --no-bin "$UV_PYTHON"
   uv export --locked --only-group dev --no-emit-project -o "$lane/build-requirements.txt" >/dev/null
   uv build --wheel --force-pep517 --build-constraints "$lane/build-requirements.txt" \
