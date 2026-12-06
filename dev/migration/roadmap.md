@@ -22,7 +22,8 @@ the study-critical routes.
 
 **Pin the installed JudgmentLLM CLI and support typed CJ configuration and previews.**
 
-See the [P1-A launcher and offline check](p1-installed-launcher.md).
+See the [P1-A launcher and offline check](p1-installed-launcher.md) and
+the [P1-B configuration and preview contract](p1-typed-config.md).
 
 - **Scope.** Discovery and diagnosis, safe platform launcher, sanitized
   credential handoff, supported V3/V4 pairwise configuration and path/JSONL
@@ -53,7 +54,9 @@ See the [P1-A launcher and offline check](p1-installed-launcher.md).
   evidence, binary model input and research export. Excludes provider
   execution, new tie rules and estimator changes.
 - **Dependencies.** [P1](#p1) wire contract and compatible public normalized
-  exports. Use the upstream [positional rendering contract #38](https://github.com/shmercer/judgmentLLM/issues/38)
+  exports. V3 needs the [public prepared occurrence crosswalk](p1-typed-config.md#v3-prepared-occurrence-crosswalk-for-p2)
+  to reconcile scheduled occurrences with backend members and attempts.
+  Use the upstream [positional rendering contract #38](https://github.com/shmercer/judgmentLLM/issues/38)
   and [original CJ fixtures #39](https://github.com/shmercer/judgmentLLM/issues/39).
 - **Acceptance.** Verify frozen binary inputs exactly, with both orientations,
   shuffled outputs, retries, repeated judgments, unknown IDs and partial

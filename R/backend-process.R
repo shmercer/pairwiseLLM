@@ -17,15 +17,17 @@ backend_process_error <- function(message, class, ...) {
 # and preserve nonzero exits (including partial results) for the CLI layer.
 # A transport failure exposes only a package diagnostic, never partial output.
 # The child receives a complete allowlisted environment.
-run_backend_process <- function(executable, args, timeout = 30, max_output_bytes = 1048576L) {
+run_backend_process <- function(executable, args, timeout = 30, max_output_bytes = 1048576L,
+                                max_stdout_bytes = max_output_bytes) {
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
-            is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0,
-            is.numeric(max_output_bytes), length(max_output_bytes) == 1L,
-            is.finite(max_output_bytes), max_output_bytes >= 1,
-            max_output_bytes < .Machine$integer.max,
-            max_output_bytes == floor(max_output_bytes))
+            is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0)
+  limits <- list(stdout = max_stdout_bytes, stderr = max_output_bytes)
+  for (limit in limits) {
+    stopifnot(is.numeric(limit), length(limit) == 1L, is.finite(limit),
+              limit >= 1, limit < .Machine$integer.max, limit == floor(limit))
+  }
   deadline <- proc.time()[["elapsed"]] + timeout
   launch_error <- function() {
     backend_process_error(
@@ -81,7 +83,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
   result <- tryCatch(
     suppressWarnings({
       if (unix && !backend_exec_started(process, deadline)) launch_error()
-      collect_backend_output(process, deadline, max_output_bytes)
+      collect_backend_output(process, deadline, limits)
     }),
     error = function(e) {
       if (inherits(e, "pairwisellm_backend_process_error")) stop(e)
@@ -145,7 +147,7 @@ backend_launcher_format <- function(executable) {
     grepl("^#![ \t]*/[^ \t\r]+", rawToChar(line), useBytes = TRUE)
 }
 
-collect_backend_output <- function(process, deadline, limit) {
+collect_backend_output <- function(process, deadline, limits) {
   reads <- list(stdout = process$read_output_bytes, stderr = process$read_error_bytes)
   chunks <- list(stdout = list(), stderr = list())
   sizes <- c(stdout = 0L, stderr = 0L)
@@ -165,6 +167,7 @@ collect_backend_output <- function(process, deadline, limit) {
     }
     process$poll_io(wait_ms)
     for (stream in names(reads)) {
+      limit <- limits[[stream]]
       bytes <- reads[[stream]](min(8192L, limit + 1L - sizes[[stream]]))
       if (!length(bytes)) next
       sizes[[stream]] <- sizes[[stream]] + length(bytes)
