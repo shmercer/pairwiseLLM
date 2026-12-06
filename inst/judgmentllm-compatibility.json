@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "2e1073becde390151d30232e93cce74d58a67822",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "78396f54dc1e8791e1eea51b269672e779b762c2ab3c1ba3e2bf572214b4e35b"
+  },
+  "schemas": {
+    "control_envelope": 1,
+    "stderr_event": 1
+  }
+}

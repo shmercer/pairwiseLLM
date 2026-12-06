@@ -1,0 +1,211 @@
+#' Check the installed JudgmentLLM backend
+#'
+#' Looks for the JudgmentLLM console using `executable` first, followed by
+#' the `pairwisellm.backend` R option, the `PAIRWISELLM_BACKEND` environment
+#' variable, and `judgmentllm` on `PATH` (`judgmentllm.exe` on Windows).
+#' An empty environment variable is ignored. An invalid configured path
+#' reports the source of the setting and stops discovery.
+#'
+#' @param executable `NULL` to discover the console, or a single absolute or
+#'   explicit relative file path such as `./.venv/bin/judgmentllm`. On
+#'   Windows, select the installed console `.exe`.
+#' @return A list containing the resolved absolute `executable`, its checked
+#'   `version`, and the `schemas` supported by the integration pin.
+#' @details Install the reviewed wheel in a trusted local environment and
+#'   install the optional R packages fs and processx. This function runs
+#'   `judgmentllm --version` locally with a five-second timeout, a 4 KiB
+#'   limit per output stream, and a restricted child environment. The
+#'   version establishes compatibility. Use the bundled
+#'   `judgmentllm-compatibility.json` to verify the wheel's provenance
+#'   separately. Scientific workflows can run without JudgmentLLM.
+#' @seealso [llm_compare_pair()] for the existing comparison interface.
+#' @family installed backend
+#' @md
+#' @export
+pairwisellm_backend <- function(executable = NULL) {
+  executable <- find_backend_executable(executable)
+  pin <- read_backend_pin()
+  result <- run_backend_process(
+    executable, "--version", timeout = 5, max_output_bytes = 4096L
+  )
+  if (!identical(result$status, 0L)) {
+    stop(errorCondition(
+      "JudgmentLLM's version check failed. Check the installation of the reviewed wheel.",
+      class = "pairwisellm_backend_version_failed", status = result$status
+    ))
+  }
+  version <- check_backend_version(result$stdout, pin$backend$version)
+  list(executable = executable, version = version, schemas = pin$schemas)
+}
+
+read_backend_pin <- function() {
+  path <- system.file("judgmentllm-compatibility.json", package = "pairwiseLLM",
+                      mustWork = TRUE)
+  jsonlite::read_json(path)
+}
+
+require_backend_package <- function(package, version = NULL) {
+  if (!requireNamespace(package, quietly = TRUE) ||
+      (!is.null(version) && utils::packageVersion(package) < version)) {
+    minimum <- if (is.null(version)) "" else paste0(" >= ", version)
+    stop(errorCondition(
+      sprintf("Install the optional R package %s%s to use JudgmentLLM.", package, minimum),
+      class = "pairwisellm_backend_dependency_missing"
+    ))
+  }
+}
+
+find_backend_executable <- function(executable = NULL) {
+  require_backend_package("fs")
+  source <- "the `executable` argument"
+  if (is.null(executable)) {
+    executable <- getOption("pairwisellm.backend")
+    source <- "the `pairwisellm.backend` option"
+  }
+  if (is.null(executable)) {
+    executable <- Sys.getenv("PAIRWISELLM_BACKEND")
+    source <- "`PAIRWISELLM_BACKEND`"
+    if (!nzchar(executable)) executable <- NULL
+  }
+
+  if (is.null(executable)) {
+    source <- "`PATH`"
+    directories <- strsplit(Sys.getenv("PATH"), .Platform$path.sep, fixed = TRUE)[[1L]]
+    directories <- directories[nzchar(directories)]
+    command <- if (.Platform$OS.type == "windows") "judgmentllm.exe" else "judgmentllm"
+    for (candidate in file.path(directories, command)) {
+      resolved <- resolve_backend_file(candidate)
+      if (!is.null(resolved)) return(resolved)
+    }
+  } else {
+    resolved <- resolve_backend_file(executable)
+    if (!is.null(resolved)) return(resolved)
+  }
+
+  stop(errorCondition(
+    sprintf(paste0("No usable JudgmentLLM executable found via %s. ",
+                   "Set `pairwisellm_backend(executable = ...)` to the console ",
+                   "from the reviewed JudgmentLLM wheel."), source),
+    class = "pairwisellm_backend_not_found", source = source
+  ))
+}
+
+resolve_backend_file <- function(path) {
+  windows <- .Platform$OS.type == "windows"
+  separator <- if (windows) "[/\\\\]" else "/"
+  if (!is.character(path) || length(path) != 1L || is.na(path) ||
+      !grepl(separator, path, useBytes = TRUE)) return(NULL)
+
+  tryCatch({
+    if (!windows) {
+      if (Encoding(path) == "latin1") {
+        native <- iconv(path, from = "latin1", to = "", mark = FALSE)
+        path <- if (is.na(native)) enc2utf8(path) else native
+      }
+      # Keep filesystem bytes intact under ASCII locales, including UTF-8
+      # bytes used when Latin-1 text cannot be represented in the locale.
+      Encoding(path) <- "unknown"
+    }
+    path <- path.expand(path)
+    if (windows && !grepl("\\.exe$", path, ignore.case = TRUE, useBytes = TRUE)) return(NULL)
+    type <- backend_file_type(path)
+    if (!type %in% c("file", "symlink")) return(NULL)
+    resolved <- normalizePath(path, winslash = "/", mustWork = TRUE)
+    if (backend_file_is_executable(resolved)) resolved
+  }, warning = function(w) NULL, error = function(e) NULL)
+}
+
+backend_file_type <- function(path) {
+  # fs converts unmarked paths to UTF-8. On POSIX give its stat call bytes.
+  if (.Platform$OS.type == "unix") Encoding(path) <- "bytes"
+  fs::file_info(path, fail = FALSE, follow = FALSE)$type
+}
+
+backend_file_is_executable <- function(path) {
+  isTRUE(backend_file_type(path) == "file") && file.access(path, mode = 1L) == 0L
+}
+
+# The version string verifies the CLI protocol. The wheel hash verifies the artifact.
+check_backend_version <- function(stdout, expected) {
+  pattern <- "\\Ajudgmentllm ([0-9][0-9A-Za-z.+!-]*)(?:\\r?\\n)?\\z"
+  if (!grepl(pattern, stdout, perl = TRUE, useBytes = TRUE)) {
+    stop(errorCondition(
+      "Expected one version line from `judgmentllm --version`. Check the reviewed wheel.",
+      class = "pairwisellm_invalid_backend_version"
+    ))
+  }
+  version <- sub(pattern, "\\1", stdout, perl = TRUE, useBytes = TRUE)
+  if (!identical(version, expected)) {
+    stop(errorCondition(
+      sprintf("Unsupported JudgmentLLM version. Use the reviewed JudgmentLLM %s wheel.", expected),
+      class = "pairwisellm_unsupported_backend_version", expected_version = expected
+    ))
+  }
+  version
+}
+
+backend_json_object <- function(value) {
+  !is.null(names(value)) && !anyDuplicated(names(value))
+}
+
+backend_json_string <- function(value) {
+  is.character(value) && length(value) == 1L
+}
+
+# Decode the common control envelope. Command-specific payloads belong to
+# their callers. Keep exit status and stderr in the separate process result.
+parse_backend_control <- function(stdout, command) {
+  envelope <- tryCatch(
+    jsonlite::parse_json(stdout),
+    error = function(e) NULL
+  )
+  expected <- read_backend_pin()$schemas$control_envelope
+  if ("schema_version" %in% names(envelope) &&
+      !identical(envelope$schema_version, expected)) {
+    stop(errorCondition(
+      sprintf("Unsupported JudgmentLLM control schema. Expected schema %s.", expected),
+      class = "pairwisellm_unsupported_backend_schema", expected_schema = expected
+    ))
+  }
+  invalid_control <- function() {
+    stop(errorCondition(
+      "JudgmentLLM returned an invalid control response.",
+      class = "pairwisellm_invalid_backend_control"
+    ))
+  }
+  fields <- c("schema_version", "command", "status", "run_id", "run_status",
+              "artifacts", "data", "error")
+  run_states <- c("created", "submitted", "running", "completed", "partial", "failed", "cancelled")
+  if (!backend_json_object(envelope) ||
+      !setequal(names(envelope), fields) ||
+      !backend_json_string(envelope$command) ||
+      !identical(envelope$command, command) ||
+      !backend_json_string(envelope$status) ||
+      !envelope$status %in% c("ok", "partial", "error") ||
+      !(is.null(envelope$run_id) || backend_json_string(envelope$run_id)) ||
+      !(is.null(envelope$run_status) ||
+        (backend_json_string(envelope$run_status) && envelope$run_status %in% run_states)) ||
+      !backend_json_object(envelope$artifacts) || !backend_json_object(envelope$data)) {
+    invalid_control()
+  }
+  # Artifact references are nullable absolute paths on POSIX or Windows.
+  absolute_path <- r"{^(/|[A-Za-z]:[/\\]|\\\\[^/\\]+[/\\][^/\\]+)}"
+  valid_artifacts <- vapply(envelope$artifacts, function(path) {
+    is.null(path) || (backend_json_string(path) && grepl(absolute_path, path, useBytes = TRUE))
+  }, logical(1L))
+  if (!all(valid_artifacts)) invalid_control()
+
+  error <- envelope$error
+  if (!is.null(error)) {
+    categories <- c("usage", "validation", "unsupported_capability", "not_found", "execution",
+                    "partial_completion", "interrupted", "internal")
+    if (!backend_json_object(error) ||
+        !setequal(names(error), c("category", "message", "retryable")) ||
+        !backend_json_string(error$category) || !error$category %in% categories ||
+        !backend_json_string(error$message) ||
+        !is.logical(error$retryable) || length(error$retryable) != 1L) {
+      invalid_control()
+    }
+  }
+  envelope
+}
