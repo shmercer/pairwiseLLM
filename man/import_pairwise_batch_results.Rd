@@ -14,7 +14,7 @@ import_pairwise_batch_results(
 }
 \arguments{
 \item{pairs}{The scientific schedule as supplied to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}.
-Keep the original occurrence IDs and both item orders.}
+Keep the original row order, occurrence IDs, presentation and lineage.}
 
 \item{run_id}{Character JudgmentLLM run ID.}
 
@@ -27,10 +27,10 @@ manifest, recorded when associating this schedule with the run.}
 }
 \value{
 A versioned list with \code{provenance}, the verified \code{crosswalk} for the
-cut, \code{audit} records (results, members and jobs), a \code{scientific} data frame
-in schedule order, and \code{model} rows suitable for \code{\link[=build_bt_data]{build_bt_data()}}. Model
-rows carry their occurrence, criterion and selected attempt IDs. Filter
-by criterion before fitting a single-criterion model.
+cut, \code{audit} records (results, members, jobs and controls), a \code{scientific}
+data frame in schedule order, and \code{model} rows suitable for \code{\link[=build_bt_data]{build_bt_data()}}.
+Model rows carry their occurrence, criterion and selected attempt IDs.
+Filter by criterion before fitting a single-criterion model.
 }
 \description{
 Import a sealed JudgmentLLM comparative Batch result cut
@@ -38,12 +38,17 @@ Import a sealed JudgmentLLM comparative Batch result cut
 \details{
 This local operation publishes an immutable Batch provenance export
 and reads the public prepared crosswalk. Use the reviewed wheel from the
-package compatibility record. A missing or incompatible seal, schedule or
-artifact stops import. Unknown or inconsistent result rows remain in the
-audit. One verified complete observation per occurrence is eligible.
-Duplicate rows for an attempt and multiple successful attempts leave the
-occurrence unresolved. A verified tie stays outside the binary model
-input. Reimporting unchanged results yields the same scientific evidence.
+package compatibility record. The recorded seal authenticates the preparation
+manifest, whose pair-source digest verifies the complete R schedule even when
+the cut has zero results. The verified digest is returned in \code{provenance}.
+A missing or incompatible seal, schedule or artifact stops import.
+Unknown or inconsistent result rows remain in the audit. Each occurrence
+needs all its committed results reconciled before a complete result can be
+selected. Pending attempts may have zero committed results. Recorded member
+conflicts, duplicate rows for an attempt and multiple successful attempts
+leave the affected occurrence unresolved. A verified tie stays outside the
+binary model input. Reimporting unchanged cuts yields the same scientific
+evidence.
 The import preserves the explicit winner, independent confidence and both
 probability orientations. Provider usage and cost belong to the member receipt.
 }

@@ -52,6 +52,7 @@ test_that("the installed V3 CLI proves all thirteen official criterion mappings 
   prepared <- p2_cli(executable, c("batch", "prepare"), store, paste0("--config=", config))
   expect_identical(prepared$data$batch$accepted_jobs, 0L)
   seal <- p2_manifest_sha(prepared$artifacts$manifest)
+  schedule_sha <- p2_manifest_sha(pair_path)
   unlink(c(config, pair_path, source$input))
 
   imported <- import_pairwise_batch_results(pairs, "001", store, seal, executable)
@@ -59,6 +60,7 @@ test_that("the installed V3 CLI proves all thirteen official criterion mappings 
   expect_identical(imported$provenance$manifest$schema_version, 2L)
   expect_identical(imported$provenance$manifest$cut$source_manifest_sha256, seal)
   expect_identical(imported$provenance$manifest$cut$result_high_water_mark, 0L)
+  expect_identical(imported$provenance$schedule_sha256, schedule_sha)
   expect_identical(imported$provenance$presentation_version, 2L)
   expect_length(imported$crosswalk, 39L)
   expect_identical(vapply(imported$crosswalk, `[[`, "", "trait_id"), pairs$trait_id)
@@ -68,12 +70,25 @@ test_that("the installed V3 CLI proves all thirteen official criterion mappings 
   expect_identical(lapply(imported$crosswalk, function(x) unlist(x$presented_order)), pairs$presented_order)
   expect_identical(imported$scientific$status, rep("missing", 39L))
   expect_equal(nrow(imported$audit$results), 0)
+  expect_length(imported$audit$controls, 0L)
   expect_equal(nrow(build_bt_data(imported$model)), 0)
 
   expect_error(import_pairwise_batch_results(pairs, "001", store, strrep("a", 64L), executable),
                class = "pairwisellm_unverified_batch_import")
-  pairs$presented_order[[2L]] <- c("001", "002")
-  expect_error(import_pairwise_batch_results(pairs, "001", store, seal, executable),
+  changed <- pairs
+  changed$reversal_group <- NA_character_
+  changed$reversal_group[2L] <- "another-group"
+  expect_error(import_pairwise_batch_results(changed, "001", store, seal, executable),
+               "preparation schedule commitment", class = "pairwisellm_unverified_batch_import")
+  for (field in c("source_pair_uid", "repetition_index", "is_reversal", "presented_order")) {
+    changed <- pairs
+    changed[[field]][[2L]] <- switch(field, source_pair_uid = pairs$pair_uid[3L],
+      repetition_index = 2L, is_reversal = FALSE, presented_order = c("001", "002"))
+    expect_error(import_pairwise_batch_results(changed, "001", store, seal, executable),
+                 "preparation schedule commitment", class = "pairwisellm_unverified_batch_import")
+  }
+  expect_error(import_pairwise_batch_results(pairs[rev(seq_len(nrow(pairs))), ], "001", store,
+                                            seal, executable), "preparation schedule commitment",
                class = "pairwisellm_unverified_batch_import")
 })
 
@@ -133,6 +148,7 @@ test_that("installed synthetic Batch results reconcile shuffled outcomes and a c
   expect_identical(second$scientific$status, rep("accepted", 4L))
   expect_identical(second$model$attempt_id[4L], retry$attempt_id)
   expect_identical(second$model$better_id[4L], "001")
+  expect_true(length(second$audit$controls) > 0L)
   reimported <- import_pairwise_batch_results(pairs, "001", store, seal, executable)
   expect_identical(reimported$scientific, second$scientific)
   expect_identical(reimported$model, second$model)

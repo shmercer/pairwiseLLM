@@ -31,7 +31,8 @@ p2_synthetic_mapping <- function() {
   unknown$attempt_id <- "unknown"
   members <- lapply(c(as.list(1:3), list(integer(), 4L)), function(x) list(result_ids = as.list(x)))
   list(pairs = pairs, schedule = schedule, links = links, members = members,
-       raw = c(rows[c(4, 2, 3, 1)], list(unknown)), run_id = "001", seal = seal, schema = 1L)
+       raw = c(rows[c(4, 2, 3, 1)], list(unknown)), run_id = "001", seal = seal, schema = 1L,
+       conflicted = rep(FALSE, length(links)))
 }
 
 test_that("attempt acceptance preserves the explicit winner, confidence and orientation", {
@@ -105,6 +106,61 @@ test_that("unverified rows never add evidence and successful attempt conflicts s
   expect_identical(result$model$pair_uid, c("001", "002"))
 })
 
+test_that("every committed result is reconciled before selecting a retry", {
+  input <- p2_synthetic_mapping()
+  map <- pairwiseLLM:::pairwise_batch_map
+  for (prior in list(NULL, "malformed JSONL row", list(attempt_id = "attempt-3"),
+                     utils::modifyList(input$raw[[3L]], list(request_uid = "mismatch")),
+                     utils::modifyList(input$raw[[3L]], list(confidence = TRUE)))) {
+    broken <- input
+    broken$raw[3L] <- if (is.null(prior)) NULL else list(prior)
+    result <- do.call(map, broken)
+    expect_identical(result$scientific$status, c("accepted", "accepted", "unresolved", "missing"))
+    expect_identical(result$result_audit$disposition[1L], "unresolved_success")
+    expect_identical(result$model$pair_uid, c("001", "002"))
+  }
+
+  pending <- input
+  pending$members[[3L]]$result_ids <- list()
+  stray <- do.call(map, pending)
+  expect_identical(stray$scientific$status[3L], "unresolved")
+  pending$raw <- pending$raw[-3L]
+  result <- do.call(map, pending)
+  expect_identical(result$scientific$status, c(rep("accepted", 3L), "missing"))
+  expect_identical(result$model$attempt_id[3L], "attempt-5")
+
+  shared <- input
+  shared$members[[3L]]$result_ids <- shared$members[[5L]]$result_ids
+  result <- do.call(map, shared)
+  expect_identical(result$scientific$status[3L], "unresolved")
+  expect_identical(result$model$pair_uid, c("001", "002"))
+})
+
+test_that("a member conflict in the cut excludes the entire occurrence", {
+  input <- p2_synthetic_mapping()
+  keys <- vapply(input$links, `[[`, "", "member_key")
+  control <- function(id, code, sequence) {
+    list(schema_version = 1L, fact_seq = sequence, kind = "conflict", entity_id = id,
+         receipt_sha256 = strrep("f", 64L), record = list(schema_version = 1L, code = code))
+  }
+  identify <- pairwiseLLM:::pairwise_batch_conflict_members
+  terminal <- control(strrep("b", 64L), "conflicting_terminal", 1L)
+  for (key in keys[c(3L, 5L)]) {
+    member <- control(key, "conflicting_member", 2L)
+    input$conflicted <- identify(list(member, terminal), keys, 2L)
+    expect_identical(input$conflicted, keys == key)
+    result <- do.call(pairwiseLLM:::pairwise_batch_map, input)
+    expect_identical(result$scientific$status, c("accepted", "accepted", "conflict", "missing"))
+    expect_identical(result$result_audit$disposition, c("unresolved_success", "selected", "refused",
+                                                         "selected", "unknown_attempt"))
+    expect_identical(result$model$pair_uid, c("001", "002"))
+  }
+  expect_error(identify(list(member), keys, 1L), class = "pairwisellm_unverified_batch_import")
+  expect_error(identify(list(member, member), keys, 2L), class = "pairwisellm_unverified_batch_import")
+  member$record <- list(schema_version = 1L)
+  expect_error(identify(list(member), keys, 2L), class = "pairwisellm_unverified_batch_import")
+})
+
 test_that("crosswalk and audit membership verification checks the sealed schedule and attempt ancestry", {
   input <- p2_synthetic_mapping()
   verify <- function(links) {
@@ -128,15 +184,18 @@ test_that("crosswalk and audit membership verification checks the sealed schedul
   ))
   job <- list(preparation = list(run_id = input$run_id, shard_id = "shard-1"))
   cut <- pairwiseLLM:::pairwise_batch_cut_links
-  expect_identical(cut(input$links, rev(members), list(job), input$run_id), rev(input$links[1:4]))
-  expect_error(cut(input$links, members[-1L], list(job), input$run_id),
+  expect_identical(cut(input$links, rev(members), list(job), input$run_id, 0L), rev(input$links[1:4]))
+  expect_error(cut(input$links, members[-1L], list(job), input$run_id, 0L),
+               class = "pairwisellm_unverified_batch_import")
+  members[[1L]]$result_ids <- list(1L)
+  expect_error(cut(input$links, members, list(job), input$run_id, 0L),
                class = "pairwisellm_unverified_batch_import")
   members[[1L]]$preparation$member_key <- strrep("f", 64L)
-  expect_error(cut(input$links, members, list(job), input$run_id),
+  expect_error(cut(input$links, members, list(job), input$run_id, 1L),
                class = "pairwisellm_unverified_batch_import")
 })
 
-test_that("an audit artifact must match its committed bytes, type, location and row count", {
+test_that("the controls companion must match its committed bytes, type, location and row count", {
   dir <- withr::local_tempdir()
   bytes <- charToRaw('{"pair_uid":"001"}\n')
   sha <- paste0(openssl::sha256(bytes))
@@ -144,12 +203,13 @@ test_that("an audit artifact must match its committed bytes, type, location and 
   path <- file.path(dir, relative)
   dir.create(dirname(path), recursive = TRUE)
   writeBin(bytes, path)
-  entry <- list(schema_version = 1L, name = "results.jsonl", rows = 1L,
+  entry <- list(schema_version = 1L, name = "controls.jsonl", rows = 1L,
     artifact = list(schema_version = 1L, sha256 = sha, relative_path = relative,
                     media_type = "application/x-ndjson", byte_length = length(bytes)))
   read <- function(file = entry) pairwiseLLM:::pairwise_batch_jsonl(
-    list(run_directory = dir, manifest = list(files = list(file))), "results.jsonl")
+    list(run_directory = dir, manifest = list(files = list(file))), "controls.jsonl")
   expect_identical(read(), list(list(pair_uid = "001")))
+  expect_error(read(NULL), class = "pairwisellm_unverified_batch_import")
   for (field in names(entry$artifact)) {
     bad <- entry
     bad$artifact[[field]] <- "altered"

@@ -1,25 +1,30 @@
 #' Import a sealed JudgmentLLM comparative Batch result cut
 #'
 #' @param pairs The scientific schedule as supplied to [write_pairwise_pairs()].
-#'   Keep the original occurrence IDs and both item orders.
+#'   Keep the original row order, occurrence IDs, presentation and lineage.
 #' @param run_id Character JudgmentLLM run ID.
 #' @param store Path to the local JudgmentLLM store.
 #' @param source_manifest_sha256 SHA-256 of the original sealed preparation
 #'   manifest, recorded when associating this schedule with the run.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @return A versioned list with `provenance`, the verified `crosswalk` for the
-#'   cut, `audit` records (results, members and jobs), a `scientific` data frame
-#'   in schedule order, and `model` rows suitable for [build_bt_data()]. Model
-#'   rows carry their occurrence, criterion and selected attempt IDs. Filter
-#'   by criterion before fitting a single-criterion model.
+#'   cut, `audit` records (results, members, jobs and controls), a `scientific`
+#'   data frame in schedule order, and `model` rows suitable for [build_bt_data()].
+#'   Model rows carry their occurrence, criterion and selected attempt IDs.
+#'   Filter by criterion before fitting a single-criterion model.
 #' @details This local operation publishes an immutable Batch provenance export
 #'   and reads the public prepared crosswalk. Use the reviewed wheel from the
-#'   package compatibility record. A missing or incompatible seal, schedule or
-#'   artifact stops import. Unknown or inconsistent result rows remain in the
-#'   audit. One verified complete observation per occurrence is eligible.
-#'   Duplicate rows for an attempt and multiple successful attempts leave the
-#'   occurrence unresolved. A verified tie stays outside the binary model
-#'   input. Reimporting unchanged results yields the same scientific evidence.
+#'   package compatibility record. The recorded seal authenticates the preparation
+#'   manifest, whose pair-source digest verifies the complete R schedule even when
+#'   the cut has zero results. The verified digest is returned in `provenance`.
+#'   A missing or incompatible seal, schedule or artifact stops import.
+#'   Unknown or inconsistent result rows remain in the audit. Each occurrence
+#'   needs all its committed results reconciled before a complete result can be
+#'   selected. Pending attempts may have zero committed results. Recorded member
+#'   conflicts, duplicate rows for an attempt and multiple successful attempts
+#'   leave the affected occurrence unresolved. A verified tie stays outside the
+#'   binary model input. Reimporting unchanged cuts yields the same scientific
+#'   evidence.
 #'   The import preserves the explicit winner, independent confidence and both
 #'   probability orientations. Provider usage and cost belong to the member receipt.
 #' @seealso [write_pairwise_pairs()], [build_bt_data()]
@@ -44,25 +49,31 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   # after this cut, so membership of the cut comes from the audit companions.
   report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
   bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
+  schedule_sha <- pairwise_batch_schedule_sha(bundle, schedule, run_id, source_manifest_sha256)
   crosswalk <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id)
   links <- pairwise_batch_links(crosswalk$data, schedule, backend$schemas$batch_crosswalk,
                                source_manifest_sha256)
   members <- pairwise_batch_jsonl(bundle, "members.jsonl")
   jobs <- pairwise_batch_jsonl(bundle, "jobs.jsonl")
-  links <- pairwise_batch_cut_links(links, members, jobs, run_id)
+  cut <- bundle$manifest$cut
+  links <- pairwise_batch_cut_links(links, members, jobs, run_id, cut$result_high_water_mark)
+  controls <- pairwise_batch_jsonl(bundle, "controls.jsonl")
+  member_keys <- vapply(links, `[[`, "", "member_key")
+  conflicted <- pairwise_batch_conflict_members(controls, member_keys, cut$fact_high_water_mark)
 
   raw <- pairwise_batch_jsonl(bundle, "results.jsonl")
   out <- pairwise_batch_map(pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
-                            backend$schemas$normalized_result)
+                            backend$schemas$normalized_result, conflicted)
   provenance <- list(
     backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
     store = store, run_id = run_id, run_status = report$run_status,
+    schedule_sha256 = schedule_sha,
     crosswalk_version = crosswalk$data$crosswalk_version,
     presentation_version = crosswalk$data$presentation_version,
     manifest_path = report$data$manifest_path, manifest = bundle$manifest
   )
   list(mapping_version = 1L, provenance = provenance, crosswalk = links,
-       audit = list(results = out$result_audit, members = members, jobs = jobs),
+       audit = list(results = out$result_audit, members = members, jobs = jobs, controls = controls),
        scientific = out$scientific, model = out$model)
 }
 
@@ -164,6 +175,65 @@ pairwise_batch_jsonl <- function(bundle, name) {
   })
 }
 
+pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal) {
+  fail <- function() pairwise_batch_import_error("preparation schedule commitment")
+  path <- pairwise_os_path(paste0(bundle$run_directory, "/manifest.json"))
+  limit <- 8L * 1024L * 1024L
+  bytes <- tryCatch({
+    if (isTRUE(utils::file_test("-f", path))) readBin(path, "raw", n = limit + 1L)
+  }, warning = function(w) NULL, error = function(e) NULL)
+  if (is.null(bytes) || length(bytes) > limit || any(bytes == as.raw(0L)) ||
+      !identical(paste0(openssl::sha256(bytes)), seal)) fail()
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  if (!validUTF8(text)) fail()
+  manifest <- tryCatch(jsonlite::parse_json(text), error = function(e) NULL)
+  if (!backend_json_object(manifest) ||
+      !identical(manifest[["kind"]], "executable_run_manifest") ||
+      !identical(manifest[["run_id"]], run_id) ||
+      !identical(manifest[["task_kind"]], "pairwise") ||
+      !is.integer(manifest[["schema_version"]]) || length(manifest$schema_version) != 1L ||
+      !manifest$schema_version %in% 12:16 || !pairwise_batch_array(manifest[["sources"]])) fail()
+
+  # Compare exact R writer bytes to the public source hash in the sealed file.
+  # This includes every lineage field and works after removing the source JSONL.
+  sources <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], "pair"),
+                    manifest$sources)
+  schedule_bytes <- charToRaw(paste(vapply(schedule, pairwise_jsonl_line, ""), collapse = ""))
+  digest <- paste0(openssl::sha256(schedule_bytes))
+  if (length(sources) != 1L || !identical(sources[[1L]][["schema_version"]], 1L) ||
+      !identical(sources[[1L]][["format"]], "jsonl") ||
+      !identical(sources[[1L]][["record_count"]], length(schedule)) ||
+      !isTRUE(sources[[1L]][["byte_length"]] == length(schedule_bytes)) ||
+      !identical(sources[[1L]][["raw_sha256"]], digest)) fail()
+  digest
+}
+
+pairwise_batch_conflict_members <- function(controls, member_keys, high_water_mark) {
+  fail <- function() pairwise_batch_import_error("audit controls")
+  valid <- function(row) {
+    backend_json_object(row) && identical(row[["schema_version"]], 1L) &&
+      pairwise_batch_count(row[["fact_seq"]]) && row$fact_seq > 0 &&
+      row$fact_seq <= high_water_mark && pairwise_id(row[["entity_id"]]) &&
+      pairwise_sha256(row[["receipt_sha256"]]) && backend_json_object(row[["record"]]) &&
+      pairwise_string(row[["kind"]]) &&
+      row$kind %in% c("operation", "stop", "cancel_all", "status", "cursor", "conflict", "withheld")
+  }
+  if (!all(vapply(controls, valid, logical(1L))) ||
+      anyDuplicated(vapply(controls, `[[`, 0, "fact_seq"))) fail()
+
+  conflicts <- Filter(function(row) identical(row$kind, "conflict"), controls)
+  keys <- vapply(conflicts, function(row) {
+    code <- row$record[["code"]]
+    if (!identical(row$record[["schema_version"]], 1L) ||
+        !pairwise_string(code) || !code %in% c("conflicting_member", "conflicting_terminal")) fail()
+    if (code == "conflicting_terminal") return(NA_character_)
+    if (!row$entity_id %in% member_keys) fail()
+    row$entity_id
+  }, "")
+  member_keys %in% keys
+}
+
 pairwise_batch_links <- function(data, schedule, schema, seal) {
   fail <- function() pairwise_batch_import_error("prepared occurrence crosswalk")
   if (!identical(data[["crosswalk_version"]], schema) ||
@@ -200,7 +270,7 @@ pairwise_batch_links <- function(data, schedule, schema, seal) {
   links
 }
 
-pairwise_batch_cut_links <- function(links, members, jobs, run_id) {
+pairwise_batch_cut_links <- function(links, members, jobs, run_id, result_high_water_mark) {
   fail <- function() pairwise_batch_import_error("audit membership")
   preparation <- function(row) {
     if (!backend_json_object(row) || !backend_json_object(row[["preparation"]]) ||
@@ -224,12 +294,13 @@ pairwise_batch_cut_links <- function(links, members, jobs, run_id) {
     result_ids <- members[[i]][["result_ids"]]
     if (!pairwise_batch_same(links[[i]], prepared[[i]], fields) ||
         !pairwise_batch_array(result_ids) ||
-        !all(vapply(result_ids, pairwise_batch_count, logical(1L)))) fail()
+        !all(vapply(result_ids, function(id) pairwise_batch_count(id) &&
+                    id > 0 && id <= result_high_water_mark, logical(1L)))) fail()
   }
   links
 }
 
-pairwise_batch_result_status <- function(row, link, pair, member, run_id, seal, schema) {
+pairwise_batch_result_status <- function(row, link, pair, run_id, seal, schema) {
   if (!identical(row[["schema_version"]], schema) ||
       !identical(row[["task_kind"]], "pairwise")) return("unsupported_result")
   fields <- c("pair_uid", "pair_id", "trait_id", "task_id", "request_uid",
@@ -239,8 +310,9 @@ pairwise_batch_result_status <- function(row, link, pair, member, run_id, seal, 
   if (is.null(pair$is_reversal)) pair$is_reversal <- FALSE
   if (!identical(row[["run_id"]], run_id) || !identical(row[["manifest_sha256"]], seal) ||
       !identical(row[["mode"]], "batch_native") || !pairwise_batch_same(row, link, fields) ||
-      !pairwise_batch_same(row, pair, c("left_item_id", "right_item_id", lineage)) ||
-      !length(member$result_ids)) return("identity_mismatch")
+      !pairwise_batch_same(row, pair, c("left_item_id", "right_item_id", lineage))) {
+    return("identity_mismatch")
+  }
 
   status <- row[["status"]]
   winner <- row[["winner_id"]]
@@ -269,31 +341,40 @@ pairwise_batch_result_status <- function(row, link, pair, member, run_id, seal, 
   status
 }
 
-pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, seal, schema) {
+pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, seal, schema, conflicted) {
   result_attempt_id <- vapply(raw, function(row) {
     if (backend_json_object(row) && pairwise_id(row[["attempt_id"]])) row$attempt_id else NA_character_
   }, "")
   link_index <- match(result_attempt_id, vapply(links, `[[`, "", "attempt_id"))
   status <- rep("unknown_attempt", length(raw))
   link_pair <- match(vapply(links, `[[`, "", "pair_uid"), enc2utf8(pairs$pair_uid))
+  result_ids <- lapply(members, function(member) unlist(member$result_ids))
+  result_count <- lengths(result_ids)
   for (i in seq_along(raw)) {
     row <- raw[[i]]
     j <- link_index[i]
     if (!backend_json_object(row) || is.na(result_attempt_id[i])) {
       status[i] <- "malformed"
+    } else if (!is.na(j) && result_count[j] == 0L) {
+      status[i] <- "identity_mismatch"
     } else if (!is.na(j)) {
       status[i] <- pairwise_batch_result_status(row, links[[j]], schedule[[link_pair[j]]],
-                                                members[[j]], run_id, seal, schema)
+                                                run_id, seal, schema)
     }
   }
 
-  # A result_seq is an audit reference only. Joined rows use the attempt ID
-  # and the full identity above, independent of file and provider row order.
+  # Normalized rows omit result_seq. Reconcile counts by verified attempt
+  # identity and reject shared declarations, independent of either file's order.
   known <- !status %in% c("unknown_attempt", "identity_mismatch", "unsupported_result") &
-    !is.na(link_index) & vapply(raw, backend_json_object, logical(1L))
-  count <- tabulate(link_index[known], nbins = length(links))
-  result_count <- lengths(lapply(members, `[[`, "result_ids"))
-  duplicated_attempt <- count > 1L | result_count > 1L
+    !is.na(link_index)
+  verified <- status %in% c("complete", "invalid", "refused", "errored", "cancelled")
+  verified_count <- tabulate(link_index[verified], nbins = length(links))
+  observed_count <- tabulate(link_index, nbins = length(links))
+  declared <- unlist(result_ids)
+  shared_ids <- declared[duplicated(declared)]
+  unreconciled <- result_count != verified_count | result_count != observed_count |
+    vapply(result_ids, function(ids) any(ids %in% shared_ids), logical(1L))
+  duplicated_attempt <- tabulate(link_index[known], nbins = length(links)) > 1L | result_count > 1L
   status[known & duplicated_attempt[link_index] %in% TRUE] <- "duplicate_attempt"
 
   by_pair <- split(seq_along(raw), link_pair[link_index])
@@ -313,8 +394,10 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
     group <- by_pair[[as.character(i)]]
     attempts <- member_groups[[as.character(i)]]
     complete <- group[status[group] == "complete"]
-    if (length(complete) > 1L || any(duplicated_attempt[attempts])) {
-      scientific$status[i] <- if (any(duplicated_attempt[attempts])) "duplicate_attempt" else "conflict"
+    duplicate <- any(duplicated_attempt[attempts])
+    conflict <- length(complete) > 1L || any(conflicted[attempts])
+    if (duplicate || conflict || any(unreconciled[attempts])) {
+      scientific$status[i] <- if (duplicate) "duplicate_attempt" else if (conflict) "conflict" else "unresolved"
       status[complete] <- "unresolved_success"
     } else if (length(complete) == 1L) {
       row <- raw[[complete]]

@@ -92,10 +92,12 @@ pairwise_write_jsonl <- function(table, path, row_wire) {
   pairwise_write_file(path, function(con) {
     for (row in seq_len(nrow(table))) {
       record <- row_wire(lapply(columns, `[[`, row))
-      writeBin(charToRaw(paste0(pairwise_encode_json(record), "\n")), con)
+      writeBin(charToRaw(pairwise_jsonl_line(record)), con)
     }
   })
 }
+
+pairwise_jsonl_line <- function(record) paste0(pairwise_encode_json(record), "\n")
 
 pairwise_base_dir <- function(path) {
   path <- pairwise_path(path, "base_dir", getwd())

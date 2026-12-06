@@ -14,16 +14,20 @@ installation provenance depends on the wheel digest.
 ## Import contract
 
 Call `import_pairwise_batch_results(pairs, run_id, store, source_manifest_sha256)`
-with the exact table used to write the scientific schedule. Record the SHA-256
+with the exact table supplied to `write_pairwise_pairs()`. Record the SHA-256
 of the public preparation manifest when assigning the backend run to that
-schedule. Keep it with the original R intent. The source seal commits the
-preparation, including requested settings and source content.
+schedule, and keep it with the original R intent. The importer checks the
+retained manifest against the recorded seal and compares its raw pair-source
+SHA-256 to the same JSONL bytes the R writer would produce. This verifies row
+order, both item orders and every repetition and reversal field, including at
+zero results and after the original JSONL has been removed. The supported
+executable Batch manifests are 12–16.
 
 The importer invokes `results provenance` to publish a local immutable cut
 and then reads `batch crosswalk` version 1. It checks the run and preparation
 seal, every scheduled occurrence and both item orders, and the attempt,
 request, task, shard and member identities. It verifies the byte length,
-SHA-256 and row count of the canonical results, members and jobs JSONL
+SHA-256 and row count of the canonical results, members, jobs and controls JSONL
 companions. A retry committed after the export is outside that cut, even
 when it appears in the later crosswalk. Results require an attempt in the
 cut and must independently agree on run, manifest, request, task, source
@@ -34,7 +38,7 @@ cut in memory and uses a bounded CLI response. Hosted large-cut scaling
 and cross-platform qualification are separate work.
 
 The return value carries `mapping_version = 1L`, the expected installation
-pin and observed version, the store, run, sealed manifest digest, bundle ID,
+pin and observed version, the store, run, sealed manifest and schedule digests, bundle ID,
 run status, high-water marks and file commitments, including for zero
 results. Audit rows retain the original normalized record and the disposition
 of each result. Member and job evidence retains public request and physical
@@ -42,10 +46,14 @@ identities, prompt and payload commitments, and reported or estimated usage
 and cost where available. The member receipt is the unit of usage attribution.
 
 The scientific table has one row per scheduled occurrence, in schedule
-order. A single verified complete outcome is selected even if earlier
-attempts failed. Duplicate attempt rows and multiple complete attempts
-leave the affected occurrence unresolved. Missing and unsuccessful outcomes
-stay visible. A verified tie stays out of the binary model rows. Unknown,
+order. Every attempt's declared result count must match the number of
+verified rows for that attempt. A pending attempt may declare zero results.
+A single verified complete outcome can be selected after earlier failures
+once those failures reconcile. A recorded member conflict joins through the
+cut's member key and leaves that occurrence unresolved, even with a successful
+retry. Duplicate attempt rows and multiple complete attempts also leave
+the affected occurrence unresolved. Missing and unsuccessful outcomes stay
+visible. A verified tie stays out of the binary model rows. Unknown,
 malformed and mismatched rows remain auditable. Explicit winners, independent
 confidence, original left/right probabilities and presented first/second
 probabilities retain their original values. Missing observations remain
@@ -79,9 +87,10 @@ presentation swaps the displayed probabilities. Mock confidence is null.
 Synthetic R tests independently set confidence to `0.83` and original
 probabilities to `0.49` and `0.51` for selected `001` in both orientations.
 They check that the explicit generative winner survives the disagreement.
-Further cases cover unknown attempts, missing results, duplicate and
-conflicting attempts, a verified tie, mismatched identities and altered
-artifact bytes.
+Further cases cover unknown attempts, declared results that are missing or
+unverifiable alongside a successful retry, genuinely pending attempts, recorded
+member conflicts, duplicate and conflicting attempts, a verified tie, mismatched
+identities, changed lineage at zero results and altered artifact bytes.
 
 The scientific oracle is the tagged pairwiseLLM `v1.6.0`
 (`3d31c270fa9757ec12557a50ca24f50b72d8ad93`) binary input. With presented
