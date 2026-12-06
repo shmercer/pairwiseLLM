@@ -324,6 +324,9 @@ pairwise_decisions_outcome <- function(row, question, physical, schemas) {
   malformed$disposition <- "malformed"
   if (!identical(row[["tie"]], FALSE) || !identical(row[["allow_ties"]], FALSE) ||
       !is.null(row[["p_tie"]])) return(malformed)
+  # The question join matches the observation IDs. Invalid results require a
+  # response observation even when there is no Choice evidence to retain.
+  if (identical(row$status, "invalid") && !pairwise_id(physical[["observation_id"]])) return(malformed)
   answer <- question[["answer"]]
   evidence <- if (backend_json_object(answer)) answer[["choice_evidence"]]
   complete <- identical(row$status, "complete")

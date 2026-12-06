@@ -152,8 +152,10 @@ test_that("a Decision requires a supplied Choice, two probabilities and independ
     got <- p2_decisions_map(p2_decisions_seal_rows(d))
     expect_identical(got$model$pair_uid, "0002")
     if (state == "unknown") {
+      expect_false(got$cut_complete)
       expect_identical(got$scientific$status[1L], "unresolved")
     } else {
+      expect_true(got$cut_complete)
       expect_identical(got$scientific$status[1L], "invalid_confidence")
       evidence <- got$audit$questions$evidence[[1L]]
       expect_identical(evidence$winner_id, "001")
@@ -163,6 +165,55 @@ test_that("a Decision requires a supplied Choice, two probabilities and independ
       expect_identical(evidence$confidence_state, state)
     }
   }
+})
+
+test_that("invalid Decisions outcomes need matching observation IDs for terminal coverage", {
+  d <- p2_decisions_fixture()
+  for (i in seq_along(d$rows)) {
+    d$rows[[i]][c("winner_id", "p_left", "p_right", "confidence")] <- rep(list(NULL), 4L)
+    d$rows[[i]]$status <- d$questions[[i]]$status <- "invalid"
+    d$rows[[i]]$error_kind <- "invalid_output"
+    answer <- d$questions[[i]]$answer
+    answer$answer_ordinals <- list()
+    answer$answer_type <- "unavailable"
+    d$questions[[i]]$answer <- answer
+    d$physical[[1L]]$validation$members[[i]] <- c(answer, list(failure = "invalid_output"))
+  }
+  d$physical[[1L]]$validation$recognizable <- FALSE
+  d <- p2_decisions_seal_rows(d)
+  observed <- p2_decisions_map(d)
+  expect_true(observed$cut_complete)
+  expect_identical(observed$scientific$status, rep("invalid", 2L))
+  expect_equal(nrow(observed$model), 0L)
+
+  for (id in list(NULL, "")) {
+    bad <- d
+    bad$physical[[1L]]$observation_id <- id
+    for (i in seq_along(bad$questions)) bad$questions[[i]]$observation_id <- id
+    got <- p2_decisions_map(bad)
+    expect_false(got$cut_complete)
+    expect_identical(got$scientific$status, rep("unresolved", 2L))
+    expect_identical(got$audit$results$disposition, rep("malformed", 2L))
+    expect_equal(nrow(got$model), 0L)
+  }
+  d$questions[[1L]]$observation_id <- "other-observation"
+  expect_false(p2_decisions_map(d)$cut_complete)
+})
+
+test_that("terminal Decisions submission failures can cover occurrences without observations", {
+  d <- p2_decisions_fixture()
+  d$physical[[1L]][c("observation_id", "complete_response_evidence", "validation")] <- NULL
+  d$physical[[1L]]$state <- "confirmed_not_submitted"
+  for (i in seq_along(d$rows)) {
+    d$questions[[i]][c("observation_id", "answer")] <- NULL
+    d$rows[[i]][c("winner_id", "p_left", "p_right", "confidence")] <- rep(list(NULL), 4L)
+    d$rows[[i]]$status <- d$questions[[i]]$status <- "errored"
+    d$rows[[i]]$error_kind <- "transport_not_submitted"
+  }
+  got <- p2_decisions_map(p2_decisions_seal_rows(d))
+  expect_true(got$cut_complete)
+  expect_identical(got$scientific$status, rep("errored", 2L))
+  expect_equal(nrow(got$model), 0L)
 })
 
 test_that("Decisions companion bytes and normalized evidence hashes are verified", {
