@@ -1,0 +1,60 @@
+name: Installed backend (advisory)
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux installed backend (advisory)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: pairwisellm
+          persist-credentials: false
+      - name: Identify the candidate and its backend pin
+        id: candidate
+        working-directory: pairwisellm
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          printf 'Tested pairwiseLLM commit %s\n' "$CANDIDATE_SHA"
+          printf 'Pull request base %s\n' "${BASE_SHA:-none (manual dispatch)}"
+          pin=$(jq -er '.backend.commit | select(test("^[0-9a-f]{40}$"))' inst/judgmentllm-compatibility.json)
+          printf 'backend=%s\n' "$pin" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: shmercer/judgmentllm
+          ref: ${{ steps.candidate.outputs.backend }}
+          path: judgmentllm
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: '0.13.6'
+          enable-cache: false
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05
+        with:
+          r-version: '4.6.2'
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05
+        with:
+          working-directory: pairwisellm
+          dependencies: 'c("Depends", "Imports", "LinkingTo")'
+          extra-packages: any::fs, any::processx, any::testthat, any::withr
+          install-pandoc: false
+          install-quarto: false
+          cache: false
+      - name: Verify the wheel and run the focused installed tests offline
+        working-directory: pairwisellm
+        run: bash .github/scripts/check-installed-backend.sh "$GITHUB_WORKSPACE/judgmentllm"
