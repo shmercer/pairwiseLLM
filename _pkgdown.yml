@@ -131,7 +131,7 @@ reference:
       - get_prompt_template
       - list_prompt_templates
       - remove_prompt_template
-  - title: "Configure and preview with JudgmentLLM"
+  - title: "Configure, preview and import with JudgmentLLM"
     contents:
       - pairwisellm_backend
       - pairwise_spec
@@ -139,6 +139,7 @@ reference:
       - write_pairwise_responses
       - pairwise_template
       - validate_pairwise
+      - import_pairwise_batch_results
   - title: "Collect comparisons"
     desc: "Use the generic helpers first. Cost estimation runs a paid pilot; see [provider controls and recovery](../articles/provider-controls-and-recovery.html)."
     contents:

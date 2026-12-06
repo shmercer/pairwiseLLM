@@ -32,29 +32,36 @@ write_pairwise_responses <- function(responses, path) {
 #' @rdname write_pairwise_responses
 #' @export
 write_pairwise_pairs <- function(pairs, path) {
+  check_pairwise_pairs_table(pairs)
+  pairwise_write_jsonl(pairs, path, pairwise_pair_wire)
+}
+
+check_pairwise_pairs_table <- function(pairs) {
   ids <- c("pair_id", "pair_uid", "left_item_id", "right_item_id", "trait_id")
   optional <- c("original_order", "source_pair_uid", "repetition_index", "is_reversal", "reversal_group")
   pairwise_table(pairs, "pairs", c(ids, "presented_order"), optional, unique_id = "pair_uid")
-  pairwise_write_jsonl(pairs, path, function(row) {
-    values <- pairwise_fields(row[ids], stats::setNames(rep(list("id"), length(ids)), ids), "pairs")
-    original <- c(values$left_item_id, values$right_item_id)
-    presented <- row$presented_order
-    if (anyDuplicated(original) || !is.character(presented) || length(presented) != 2L ||
-        !setequal(presented, original) ||
-        ("original_order" %in% names(row) &&
-          !identical(enc2utf8_checked(row$original_order), original))) {
-      pairwise_config_error("pairs.order", "original and presented orders must agree with both item IDs")
+}
+
+pairwise_pair_wire <- function(row) {
+  ids <- c("pair_id", "pair_uid", "left_item_id", "right_item_id", "trait_id")
+  values <- pairwise_fields(row[ids], stats::setNames(rep(list("id"), length(ids)), ids), "pairs")
+  original <- c(values$left_item_id, values$right_item_id)
+  presented <- row$presented_order
+  if (anyDuplicated(original) || !is.character(presented) || length(presented) != 2L ||
+      !setequal(presented, original) ||
+      ("original_order" %in% names(row) &&
+        !identical(enc2utf8_checked(row$original_order), original))) {
+    pairwise_config_error("pairs.order", "original and presented orders must agree with both item IDs")
+  }
+  out <- c(list(schema_version = 1L), values,
+           list(original_order = as.list(original), presented_order = as.list(enc2utf8(unname(presented)))))
+  for (key in intersect(c("source_pair_uid", "reversal_group"), names(row))) {
+    if (!identical(row[[key]], NA_character_)) {
+      out[[key]] <- pairwise_value(row[[key]], "id", paste("pairs", key, sep = "."))
     }
-    out <- c(list(schema_version = 1L), values,
-             list(original_order = as.list(original), presented_order = as.list(enc2utf8(unname(presented)))))
-    for (key in intersect(c("source_pair_uid", "reversal_group"), names(row))) {
-      if (!identical(row[[key]], NA_character_)) {
-        out[[key]] <- pairwise_value(row[[key]], "id", paste("pairs", key, sep = "."))
-      }
-    }
-    c(out, pairwise_fields(row[intersect(c("repetition_index", "is_reversal"), names(row))],
-                           list(repetition_index = "nonnegative_integer", is_reversal = "logical"), "pairs"))
-  })
+  }
+  c(out, pairwise_fields(row[intersect(c("repetition_index", "is_reversal"), names(row))],
+                         list(repetition_index = "nonnegative_integer", is_reversal = "logical"), "pairs"))
 }
 
 enc2utf8_checked <- function(x) {

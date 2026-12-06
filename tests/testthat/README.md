@@ -306,3 +306,8 @@ Issue #349 P1-B reserves 0052 for pairwise configuration, wire input and
 offline response checks, and 0053 for installed template and
 [preview/preparation parity](../../dev/migration/p1-typed-config.md).
 The fixtures use synthetic text and no provider calls.
+
+Issue #350 reserves 0054 and 0055 for [sealed Batch CJ import](../../dev/migration/p2-batch-import.md).
+0054 runs with R dependencies alone. 0055 verifies the `#39` study criteria,
+the prepared crosswalk and synthetic result import against the installed wheel
+without contacting providers.

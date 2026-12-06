@@ -1,0 +1,164 @@
+p2_synthetic_mapping <- function() {
+  pairs <- p2_schedule()
+  schedule <- lapply(seq_len(nrow(pairs)), function(i) {
+    pairwiseLLM:::pairwise_pair_wire(lapply(as.list(pairs), `[[`, i))
+  })
+  seal <- strrep("a", 64L)
+  links <- lapply(seq_along(schedule), function(i) {
+    c(schedule[[i]][c("pair_uid", "pair_id", "trait_id", "original_order", "presented_order")],
+      list(task_id = paste0("task-", i), request_uid = paste0("request-", i),
+           attempt_id = paste0("attempt-", i), attempt_number = 1L, shard_id = "shard-1",
+           member_key = strrep(as.character(i), 64L)))
+  })
+  retry <- links[[3L]]
+  retry[c("attempt_id", "attempt_number", "shard_id", "member_key")] <-
+    list("attempt-5", 2L, "shard-2", strrep("5", 64L))
+  links[[5L]] <- retry
+  result <- function(i, status, winner = NULL) {
+    link <- links[[i]]
+    pair <- schedule[[match(link$pair_uid, pairs$pair_uid)]]
+    c(pair, link[c("task_id", "request_uid", "attempt_id")],
+      list(task_kind = "pairwise", run_id = "001", manifest_sha256 = seal, mode = "batch_native",
+           status = status, winner_id = winner, tie = FALSE, allow_ties = FALSE))
+  }
+  rows <- list(result(1L, "complete", "001"), result(2L, "complete", "001"),
+               result(3L, "refused"), result(5L, "complete", "002"))
+  for (i in c(1L, 2L)) {
+    rows[[i]][c("p_left", "p_right", "confidence", "probability_sum_tolerance")] <-
+      list(.49, .51, .83, 1e-8)
+  }
+  unknown <- rows[[1L]]
+  unknown$attempt_id <- "unknown"
+  members <- lapply(c(as.list(1:3), list(integer(), 4L)), function(x) list(result_ids = as.list(x)))
+  list(pairs = pairs, schedule = schedule, links = links, members = members,
+       raw = c(rows[c(4, 2, 3, 1)], list(unknown)), run_id = "001", seal = seal, schema = 1L)
+}
+
+test_that("attempt acceptance preserves the explicit winner, confidence and orientation", {
+  input <- p2_synthetic_mapping()
+  map <- pairwiseLLM:::pairwise_batch_map
+  result <- do.call(map, input)
+  science <- result$scientific
+  expect_identical(science$pair_uid, input$pairs$pair_uid)
+  expect_identical(science$status, c(rep("accepted", 3L), "missing"))
+  expect_identical(science$winner_id, c("001", "001", "002", NA_character_))
+  expect_identical(science$winner_pos, c(1L, 2L, 2L, NA_integer_))
+  expect_identical(science$p_left, c(.49, .49, NA_real_, NA_real_))
+  expect_identical(science$p_right, c(.51, .51, NA_real_, NA_real_))
+  expect_identical(science$p_first, c(.49, .51, NA_real_, NA_real_))
+  expect_identical(science$p_second, c(.51, .49, NA_real_, NA_real_))
+  expect_identical(science$confidence, c(.83, .83, NA_real_, NA_real_))
+  expect_identical(result$model$attempt_id, c("attempt-1", "attempt-2", "attempt-5"))
+  expect_identical(result$result_audit$disposition,
+                   c("selected", "selected", "refused", "selected", "unknown_attempt"))
+  expect_identical(build_bt_data(result$model), p2_frozen_binary())
+  input$raw <- rev(input$raw)
+  shuffled <- do.call(map, input)
+  expect_identical(shuffled$scientific, science)
+  expect_identical(shuffled$model, result$model)
+})
+
+test_that("unverified rows never add evidence and successful attempt conflicts stay unresolved", {
+  input <- p2_synthetic_mapping()
+  map <- pairwiseLLM:::pairwise_batch_map
+  for (change in list(list(run_id = "other"), list(manifest_sha256 = strrep("b", 64L)),
+                      list(task_id = "task-1"), list(trait_id = "wrong"),
+                      list(request_uid = "unknown"), list(pair_uid = "003"),
+                      list(source_pair_uid = "002"), list(left_item_id = "002"),
+                      list(presented_order = list("001", "002")))) {
+    broken <- input
+    broken$raw[[2L]][names(change)] <- change
+    result <- do.call(map, broken)
+    expect_identical(result$result_audit$disposition[2L], "identity_mismatch")
+    expect_identical(result$model$pair_uid, c("001", "003"))
+    expect_identical(result$scientific$status[2L], "unresolved")
+  }
+  for (change in list(list(confidence = TRUE), list(p_right = .99), list(winner_id = NULL),
+                      list(winner_id = "essay_02"), list(tie = TRUE))) {
+    broken <- input
+    broken$raw[[2L]][names(change)] <- change
+    result <- do.call(map, broken)
+    expect_identical(result$result_audit$disposition[2L], "malformed")
+    expect_identical(result$model$pair_uid, c("001", "003"))
+  }
+
+  duplicate <- input
+  duplicate$raw[[6L]] <- duplicate$raw[[1L]]
+  result <- do.call(map, duplicate)
+  expect_identical(result$scientific$status[3L], "duplicate_attempt")
+  expect_identical(result$result_audit$disposition[c(1, 6)], rep("duplicate_attempt", 2L))
+  expect_identical(result$model$pair_uid, c("001", "002"))
+
+  conflict <- input
+  conflict$raw[[3L]]$status <- "complete"
+  conflict$raw[[3L]]$winner_id <- "001"
+  result <- do.call(map, conflict)
+  expect_identical(result$scientific$status[3L], "conflict")
+  expect_identical(result$result_audit$disposition[c(1, 3)], rep("unresolved_success", 2L))
+  expect_identical(result$model$pair_uid, c("001", "002"))
+
+  tie <- input
+  tie$raw[[1L]]$winner_id <- NULL
+  tie$raw[[1L]]$tie <- tie$raw[[1L]]$allow_ties <- TRUE
+  result <- do.call(map, tie)
+  expect_identical(result$scientific$status[3L], "tie")
+  expect_identical(result$model$pair_uid, c("001", "002"))
+})
+
+test_that("crosswalk and audit membership verification checks the sealed schedule and attempt ancestry", {
+  input <- p2_synthetic_mapping()
+  verify <- function(links) {
+    pairwiseLLM:::pairwise_batch_links(list(crosswalk_version = 1L, presentation_version = 2L,
+      source_manifest_sha256 = input$seal, rows = links), input$schedule, 1L, input$seal)
+  }
+  expect_identical(verify(rev(input$links)), rev(input$links))
+  for (change in list(list(pair_uid = "999"), list(trait_id = "01"),
+                      list(original_order = list("002", "001")), list(attempt_number = 2L),
+                      list(attempt_id = "attempt-1"), list(request_uid = "request-1"))) {
+    links <- input$links
+    links[[2L]][names(change)] <- change
+    expect_error(verify(links), class = "pairwisellm_unverified_batch_import")
+  }
+  links <- input$links
+  links[[5L]]$request_uid <- "different-retry-request"
+  expect_error(verify(links), class = "pairwisellm_unverified_batch_import")
+
+  members <- lapply(input$links[1:4], function(x) list(
+    preparation = c(list(run_id = input$run_id), x), result_ids = list()
+  ))
+  job <- list(preparation = list(run_id = input$run_id, shard_id = "shard-1"))
+  cut <- pairwiseLLM:::pairwise_batch_cut_links
+  expect_identical(cut(input$links, rev(members), list(job), input$run_id), rev(input$links[1:4]))
+  expect_error(cut(input$links, members[-1L], list(job), input$run_id),
+               class = "pairwisellm_unverified_batch_import")
+  members[[1L]]$preparation$member_key <- strrep("f", 64L)
+  expect_error(cut(input$links, members, list(job), input$run_id),
+               class = "pairwisellm_unverified_batch_import")
+})
+
+test_that("an audit artifact must match its committed bytes, type, location and row count", {
+  dir <- withr::local_tempdir()
+  bytes <- charToRaw('{"pair_uid":"001"}\n')
+  sha <- paste0(openssl::sha256(bytes))
+  relative <- paste0("objects/", substr(sha, 1L, 2L), "/", sha)
+  path <- file.path(dir, relative)
+  dir.create(dirname(path), recursive = TRUE)
+  writeBin(bytes, path)
+  entry <- list(schema_version = 1L, name = "results.jsonl", rows = 1L,
+    artifact = list(schema_version = 1L, sha256 = sha, relative_path = relative,
+                    media_type = "application/x-ndjson", byte_length = length(bytes)))
+  read <- function(file = entry) pairwiseLLM:::pairwise_batch_jsonl(
+    list(run_directory = dir, manifest = list(files = list(file))), "results.jsonl")
+  expect_identical(read(), list(list(pair_uid = "001")))
+  for (field in names(entry$artifact)) {
+    bad <- entry
+    bad$artifact[[field]] <- "altered"
+    expect_error(read(bad), class = "pairwisellm_unverified_batch_import")
+  }
+  bad <- entry
+  bad$rows <- 2L
+  expect_error(read(bad), class = "pairwisellm_unverified_batch_import")
+  bytes[15L] <- as.raw(0x39)
+  writeBin(bytes, path)
+  expect_error(read(), class = "pairwisellm_unverified_batch_import")
+})

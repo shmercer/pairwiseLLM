@@ -18,9 +18,13 @@ extras provide the reviewed offline Batch dependencies (`openai==3.42.1`,
 inputs and R dependencies. The workflow uses read-only repository access,
 non-persisted checkout credentials and no shared dependency cache.
 
+The [P2 update](p2-batch-import.md) builds from a Git archive of the exact
+backend commit and also checks the pinned lockfile digest before dependency
+resolution. Both the P1 and P2 tests run against the current wheel.
+
 The check installs the committed pairwiseLLM source into a fresh R library.
 It loads that namespace before opting into the console tests and runs
-`^005[0-3]-` under both `C` and `C.UTF-8`. Each run must exercise all four
+`^005[0-5]-` under both `C` and `C.UTF-8`. Each run must exercise all six
 files with zero skips, warnings or failures. The R test process starts with a
 cleared environment and a temporary home. Linux socket isolation applies to
 the package install, R tests and their subprocesses. The existing tests
