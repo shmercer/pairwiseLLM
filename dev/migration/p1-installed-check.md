@@ -24,7 +24,7 @@ resolution. Both the P1 and P2 tests run against the current wheel.
 
 The check installs the committed pairwiseLLM source into a fresh R library.
 It loads that namespace before opting into the console tests and runs
-`^005[0-5]-` under both `C` and `C.UTF-8`. Each run must exercise all six
+`^005[0-6]-` under both `C` and `C.UTF-8`. Each run must exercise all seven
 files with zero skips, warnings or failures. The R test process starts with a
 cleared environment and a temporary home. Linux socket isolation applies to
 the package install, R tests and their subprocesses. The existing tests

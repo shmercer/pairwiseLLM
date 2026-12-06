@@ -55,7 +55,8 @@ test_that("the installed V3 CLI proves all thirteen official criterion mappings 
   schedule_sha <- p2_manifest_sha(pair_path)
   unlink(c(config, pair_path, source$input))
 
-  imported <- import_pairwise_batch_results(pairs, "001", store, seal, executable)
+  research <- file.path(folder, "prepared research cut")
+  imported <- import_pairwise_batch_results(pairs, "001", store, seal, executable, research)
   expect_identical(imported$mapping_version, 1L)
   expect_identical(imported$provenance$manifest$schema_version, 2L)
   expect_identical(imported$provenance$manifest$cut$source_manifest_sha256, seal)
@@ -90,6 +91,11 @@ test_that("the installed V3 CLI proves all thirteen official criterion mappings 
   expect_error(import_pairwise_batch_results(pairs[rev(seq_len(nrow(pairs))), ], "001", store,
                                             seal, executable), "preparation schedule commitment",
                class = "pairwisellm_unverified_batch_import")
+  unlink(store, recursive = TRUE)
+  replayed <- replay_pairwise_batch_results(research, imported$research_export$manifest_sha256)
+  expect_identical(replayed$provenance$manifest, imported$provenance$manifest)
+  expect_identical(replayed$scientific, imported$scientific)
+  expect_identical(replayed$bt_data, p2_frozen_binary()[integer(), ])
 })
 
 test_that("installed synthetic Batch results reconcile shuffled outcomes and a committed retry", {
@@ -121,7 +127,8 @@ test_that("installed synthetic Batch results reconcile shuffled outcomes and a c
   seal <- p2_manifest_sha(prepared$artifacts$manifest)
   p2_cli(executable, c("batch", "resume"), store, paste0("--config=", config),
          paste0("--mock-fixture=", fixture), status = c(0L, 3L))
-  first <- import_pairwise_batch_results(pairs, "001", store, seal, executable)
+  first_cut <- file.path(folder, "initial research cut")
+  first <- import_pairwise_batch_results(pairs, "001", store, seal, executable, first_cut)
   expect_identical(first$scientific$status, c(rep("accepted", 3L), "invalid"))
   expect_identical(vapply(first$audit$results$record, `[[`, "", "pair_uid"), rev(pairs$pair_uid))
   expect_identical(first$scientific$p_left, c(.75, .75, NA_real_, NA_real_))
@@ -133,7 +140,8 @@ test_that("installed synthetic Batch results reconcile shuffled outcomes and a c
   p2_cli(executable, c("batch", "resume"), store, paste0("--config=", config),
          paste0("--mock-fixture=", fixture), paste0("--retry-task=", repeated$task_id),
          "--retry-id=p2-synthetic-retry", status = c(0L, 3L))
-  second <- import_pairwise_batch_results(pairs, "001", store, seal, executable)
+  retry_cut <- file.path(folder, "retry research cut")
+  second <- import_pairwise_batch_results(pairs, "001", store, seal, executable, retry_cut)
   expect_length(second$crosswalk, 5L)
   retry <- second$crosswalk[[which(vapply(second$crosswalk, `[[`, 0L, "attempt_number") == 2L)]]
   expect_identical(retry$pair_uid, "004")
@@ -155,4 +163,18 @@ test_that("installed synthetic Batch results reconcile shuffled outcomes and a c
   expect_identical(reimported$audit, second$audit)
   expect_identical(reimported$provenance$manifest$cut$result_high_water_mark,
                    second$provenance$manifest$cut$result_high_water_mark)
+
+  unlink(c(store, config, fixture, pair_path, source$input), recursive = TRUE)
+  for (imported in list(first, second)) {
+    ref <- imported$research_export
+    replayed <- replay_pairwise_batch_results(ref$path, ref$manifest_sha256)
+    expect_identical(replayed$provenance$manifest, imported$provenance$manifest)
+    expect_identical(replayed$crosswalk, imported$crosswalk)
+    expect_identical(replayed$audit, imported$audit)
+    expect_identical(replayed$scientific, imported$scientific)
+    expect_identical(replayed$model, imported$model)
+    expect_identical(replayed$bt_data[1:3, ], p2_frozen_binary())
+  }
+  expect_error(replay_pairwise_batch_results(retry_cut, first$research_export$manifest_sha256),
+               "manifest seal", class = "pairwisellm_unverified_batch_research")
 })

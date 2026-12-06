@@ -90,10 +90,10 @@ if __name__ == "__main__":
                 Sys.setenv(PAIRWISELLM_TEST_JUDGMENTLLM = args[2],
                            PAIRWISELLM_TEST_PAIRWISE_BATCH = "true")
                 results <- as.data.frame(testthat::test_package(
-                  "pairwiseLLM", filter = "^005[0-5]-",
+                  "pairwiseLLM", filter = "^005[0-6]-",
                   stop_on_failure = TRUE, stop_on_warning = TRUE
                 ))
-                stopifnot(length(unique(results$file)) == 6L, !any(results$skipped))
+                stopifnot(length(unique(results$file)) == 7L, !any(results$skipped))
             """, library, console, probe],
             env={**os.environ, "LC_ALL": locale},
             check=True,

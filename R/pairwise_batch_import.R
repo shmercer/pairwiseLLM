@@ -7,11 +7,15 @@
 #' @param source_manifest_sha256 SHA-256 of the original sealed preparation
 #'   manifest, recorded when associating this schedule with the run.
 #' @param executable Installed console path for [pairwisellm_backend()].
+#' @param research_dir Optional new directory for an offline research export.
+#'   Its parent must exist. See [replay_pairwise_batch_results()].
 #' @return A versioned list with `provenance`, the verified `crosswalk` for the
 #'   cut, `audit` records (results, members, jobs and controls), a `scientific`
 #'   data frame in schedule order, and `model` rows suitable for [build_bt_data()].
 #'   Model rows carry their occurrence, criterion and selected attempt IDs.
 #'   Filter by criterion before fitting a single-criterion model.
+#'   When exporting, `research_export` gives the directory and the
+#'   `manifest_sha256` to retain separately for replay.
 #' @details This local operation publishes an immutable Batch provenance export
 #'   and reads the public prepared crosswalk. Use the reviewed wheel from the
 #'   package compatibility record. The recorded seal authenticates the preparation
@@ -31,7 +35,7 @@
 #' @family installed backend
 #' @export
 import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_sha256,
-                                          executable = NULL) {
+                                          executable = NULL, research_dir = NULL) {
   check_pairwise_pairs_table(pairs)
   columns <- as.list(pairs)
   schedule <- lapply(seq_len(nrow(pairs)), function(i) {
@@ -53,15 +57,25 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   crosswalk <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id)
   links <- pairwise_batch_links(crosswalk$data, schedule, backend$schemas$batch_crosswalk,
                                source_manifest_sha256)
-  members <- pairwise_batch_jsonl(bundle, "members.jsonl")
-  jobs <- pairwise_batch_jsonl(bundle, "jobs.jsonl")
+  research_path <- NULL
+  if (!is.null(research_dir)) {
+    research_dir <- pairwise_path(research_dir, "research_dir")
+    research_path <- pairwise_os_path(research_dir)
+    if (!dir.create(research_path, mode = "0700", showWarnings = FALSE)) {
+      pairwise_batch_research_error("destination; use a new directory in an existing parent")
+    }
+    published <- FALSE
+    on.exit(if (!published) unlink(research_path, recursive = TRUE), add = TRUE)
+  }
+  members <- pairwise_batch_jsonl(bundle, "members.jsonl", research_path)
+  jobs <- pairwise_batch_jsonl(bundle, "jobs.jsonl", research_path)
   cut <- bundle$manifest$cut
   links <- pairwise_batch_cut_links(links, members, jobs, run_id, cut$result_high_water_mark)
-  controls <- pairwise_batch_jsonl(bundle, "controls.jsonl")
+  controls <- pairwise_batch_jsonl(bundle, "controls.jsonl", research_path)
   member_keys <- vapply(links, `[[`, "", "member_key")
   conflicted <- pairwise_batch_conflict_members(controls, member_keys, cut$fact_high_water_mark)
 
-  raw <- pairwise_batch_jsonl(bundle, "results.jsonl")
+  raw <- pairwise_batch_jsonl(bundle, "results.jsonl", research_path)
   out <- pairwise_batch_map(pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
                             backend$schemas$normalized_result, conflicted)
   provenance <- list(
@@ -72,9 +86,14 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     presentation_version = crosswalk$data$presentation_version,
     manifest_path = report$data$manifest_path, manifest = bundle$manifest
   )
-  list(mapping_version = 1L, provenance = provenance, crosswalk = links,
-       audit = list(results = out$result_audit, members = members, jobs = jobs, controls = controls),
-       scientific = out$scientific, model = out$model)
+  imported <- list(mapping_version = 1L, provenance = provenance, crosswalk = links,
+                   audit = list(results = out$result_audit, members = members, jobs = jobs,
+                                controls = controls), scientific = out$scientific, model = out$model)
+  if (!is.null(research_path)) {
+    imported$research_export <- pairwise_batch_publish_research(imported, research_dir)
+    published <- TRUE
+  }
+  imported
 }
 
 pairwise_batch_query <- function(backend, command, args, run_id) {
@@ -144,8 +163,11 @@ pairwise_batch_bundle <- function(report, schemas, store, seal) {
   list(manifest = manifest, run_directory = substr(path, 1L, nchar(path) - nchar(suffix)))
 }
 
-pairwise_batch_jsonl <- function(bundle, name) {
-  fail <- function() pairwise_batch_import_error("audit artifact")
+pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL) {
+  fail <- function() {
+    if (!is.null(bundle$research_dir)) pairwise_batch_research_error(name)
+    pairwise_batch_import_error("audit artifact")
+  }
   files <- Filter(function(x) backend_json_object(x) && identical(x[["name"]], name),
                   bundle$manifest$files)
   if (length(files) != 1L || !identical(files[[1L]][["schema_version"]], 1L)) fail()
@@ -158,21 +180,26 @@ pairwise_batch_jsonl <- function(bundle, name) {
   digest <- artifact$sha256
   relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
   if (!identical(artifact[["relative_path"]], relative)) fail()
-  path <- pairwise_os_path(paste0(bundle$run_directory, "/", relative))
-  bytes <- tryCatch({
-    if (isTRUE(utils::file_test("-f", path))) readBin(path, "raw", n = artifact$byte_length + 1)
-  }, warning = function(w) NULL, error = function(e) NULL)
-  if (is.null(bytes) || length(bytes) != artifact$byte_length ||
-      !identical(paste0(openssl::sha256(bytes)), digest) || any(bytes == as.raw(0L))) fail()
+  if ((!is.null(copy_dir) || !is.null(bundle$research_dir)) &&
+      artifact$byte_length > pairwise_batch_research_limit) pairwise_batch_research_error(name)
+  path <- if (is.null(bundle$research_dir)) paste0(bundle$run_directory, "/", relative) else
+    file.path(bundle$research_dir, name)
+  bytes <- pairwise_batch_read_bytes(path, artifact$byte_length)
+  if (length(bytes) != artifact$byte_length ||
+      !pairwise_batch_matches_sha(bytes, digest) || any(bytes == as.raw(0L))) fail()
   text <- rawToChar(bytes)
   Encoding(text) <- "UTF-8"
   if (nzchar(text) && !endsWith(text, "\n")) fail()
   lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
   if (length(lines) != entry$rows) fail()
-  lapply(lines, function(line) {
+  records <- lapply(lines, function(line) {
     value <- if (validUTF8(line)) tryCatch(jsonlite::parse_json(line), error = function(e) NULL)
     if (backend_json_object(value)) value else line
   })
+  if (!is.null(copy_dir)) {
+    pairwise_write_file(file.path(copy_dir, name), function(con) writeBin(bytes, con))
+  }
+  records
 }
 
 pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal) {

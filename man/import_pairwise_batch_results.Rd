@@ -9,7 +9,8 @@ import_pairwise_batch_results(
   run_id,
   store,
   source_manifest_sha256,
-  executable = NULL
+  executable = NULL,
+  research_dir = NULL
 )
 }
 \arguments{
@@ -24,6 +25,9 @@ Keep the original row order, occurrence IDs, presentation and lineage.}
 manifest, recorded when associating this schedule with the run.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+
+\item{research_dir}{Optional new directory for an offline research export.
+Its parent must exist. See \code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}}.}
 }
 \value{
 A versioned list with \code{provenance}, the verified \code{crosswalk} for the
@@ -31,6 +35,8 @@ cut, \code{audit} records (results, members, jobs and controls), a \code{scienti
 data frame in schedule order, and \code{model} rows suitable for \code{\link[=build_bt_data]{build_bt_data()}}.
 Model rows carry their occurrence, criterion and selected attempt IDs.
 Filter by criterion before fitting a single-criterion model.
+When exporting, \code{research_export} gives the directory and the
+\code{manifest_sha256} to retain separately for replay.
 }
 \description{
 Import a sealed JudgmentLLM comparative Batch result cut
@@ -60,6 +66,7 @@ Other installed backend:
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},
+\code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}},
 \code{\link[=validate_pairwise]{validate_pairwise()}},
 \code{\link[=write_pairwise_responses]{write_pairwise_responses()}}
 }

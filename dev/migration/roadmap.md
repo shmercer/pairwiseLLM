@@ -51,8 +51,8 @@ against the reviewed wheel on Linux.
 
 **Map backend results to scientific comparisons and model inputs.**
 
-See the [first offline slice](p2-batch-import.md) for the accepted Batch
-crosswalk, verified import and remaining P2 work.
+See the [sealed Batch contract](p2-batch-import.md) for the accepted crosswalk,
+verified import, offline research replay and remaining P2 work.
 
 - **Scope.** Versioned import and original/presented IDs, crosswalk,
   attempt/occurrence selection, audit and completeness, validated scientific

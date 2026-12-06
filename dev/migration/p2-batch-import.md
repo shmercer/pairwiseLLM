@@ -63,6 +63,41 @@ Reinspection may produce a later audit cut as the backend records
 publication events. Unchanged results and members produce the same
 scientific and binary evidence.
 
+## Research export and offline replay
+
+Set `research_dir` during the sealed import to publish a version-1 research
+export. Keep the returned manifest SHA-256 in the study record, separately
+from the files. It identifies this export even if the directory moves.
+
+```r
+imported <- import_pairwise_batch_results(
+  pairs, run_id, store, source_manifest_sha256, research_dir = "study-cut"
+)
+export_seal <- imported$research_export$manifest_sha256
+replayed <- replay_pairwise_batch_results("study-cut", export_seal)
+```
+
+The export follows the Batch audit convention of publishing verified
+companions before a manifest. It copies the exact `results.jsonl`,
+`members.jsonl`, `jobs.jsonl` and `controls.jsonl` bytes used for the import.
+`manifest.json` records the public run and bundle IDs, schedule and preparation
+digests, cut counters and original artifact commitments, along with the
+research schema, mapping version and R snapshot commitment. `scientific.rds`
+holds the verified crosswalk, result dispositions, scientific table, model
+trace and the exact `build_bt_data()` rows in order. The crosswalk and model
+trace retain character IDs and both orientations. Use the model table to index
+the corresponding `bt_data` rows by criterion and selected attempt.
+
+Replay checks the saved manifest against the digest recorded at import and
+checks each included file against its committed bytes. The R snapshot supplies
+the original selections and binary inputs. Replay reads only the export.
+Source files, store paths and private backend objects stay outside the export.
+The public audit manifest can also identify other backend companions that this
+research format does not carry. Exports use a new directory on a local
+filesystem supporting hard links. Each saved companion and the snapshot are
+bounded to 64 MiB, with an 8 MiB manifest limit. A directory missing its final
+manifest is incomplete. Replay expects the originally recorded digest.
+
 ## Reproducible fixture and verification
 
 The [fixture directory](../../tests/testthat/fixtures/compare-batch-350)
@@ -101,12 +136,16 @@ and R-only tests require exact equality to those three rows. All fixture
 outcomes are deterministic.
 
 Use the [installed check](p1-installed-check.md#local-linux-replay) for
-the six integration files in `^005[0-5]-`. Ordinary package tests exercise
-the import mapping and artifact checks with R dependencies alone.
+the seven focused files in `^005[0-6]-`. It replays the V3 preparation cut and
+the V2 mock results before and after the retry with the backend store removed.
+Ordinary package tests exercise the import mapping, moved and incomplete cuts,
+tampering with every saved file and exact frozen binary rows with R dependencies
+alone.
 
 ## Remaining P2 work
 
-- Verify V4 Decisions end to end against the public physical/question
+- After [JudgmentLLM #143](https://github.com/shmercer/judgmentLLM/issues/143),
+  verify V4 Decisions end to end against the public physical/question
   provenance and the [frozen Decisions contrast](compatibility.md#frozen-decisions-contrast).
   Compare the v1.6.0 mismatch rule in both orientations, its probability
   tolerance boundary and missing confidence before applying legacy-compatible
@@ -116,7 +155,6 @@ the import mapping and artifact checks with R dependencies alone.
   public cuts, including grouped physical usage and per-question or
   per-criterion attribution. Qualify normalized imports for additional Batch
   audit routes using their own offline evidence.
-- Add a research export and offline replay interface for the accepted
-  evidence and saved export identity. Explicit resolution of multiple
-  successful attempts, and compatibility checks for affected downstream
-  analyses as those views expand, remain separate reviewable increments.
+- Explicit resolution of multiple successful attempts and compatibility
+  checks for affected downstream analyses as those views expand remain
+  separate reviewable increments.

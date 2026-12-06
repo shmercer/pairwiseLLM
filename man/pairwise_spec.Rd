@@ -104,6 +104,7 @@ Other installed backend:
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_template]{pairwise_template()}},
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},
+\code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}},
 \code{\link[=validate_pairwise]{validate_pairwise()}},
 \code{\link[=write_pairwise_responses]{write_pairwise_responses()}}
 }

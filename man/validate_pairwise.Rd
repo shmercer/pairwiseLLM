@@ -53,6 +53,7 @@ Other installed backend:
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},
+\code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}},
 \code{\link[=write_pairwise_responses]{write_pairwise_responses()}}
 }
 \concept{installed backend}
