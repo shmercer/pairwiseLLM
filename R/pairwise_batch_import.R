@@ -184,7 +184,7 @@ pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL) {
       artifact$byte_length > pairwise_batch_research_limit) pairwise_batch_research_error(name)
   path <- if (is.null(bundle$research_dir)) paste0(bundle$run_directory, "/", relative) else
     file.path(bundle$research_dir, name)
-  bytes <- pairwise_batch_read_bytes(path, artifact$byte_length)
+  bytes <- pairwise_batch_read_bytes(path, artifact$byte_length, archive = !is.null(bundle$research_dir))
   if (length(bytes) != artifact$byte_length ||
       !pairwise_batch_matches_sha(bytes, digest) || any(bytes == as.raw(0L))) fail()
   text <- rawToChar(bytes)

@@ -17,18 +17,20 @@
 #'   backend artifacts. Treat public result records according to their content.
 #'
 #'   Replay checks the manifest against the separately retained digest and
-#'   verifies all four companions and the R snapshot. It restores frozen
-#'   selections, missing and failed outcomes, and binary inputs. It needs only
-#'   the export and the recorded digest. Use the digest from the trusted import
-#'   even when the file has been moved. Each companion and the R snapshot are
-#'   limited to 64 MiB, and the manifest to 8 MiB. Publication requires a local
-#'   filesystem with hard-link support.
+#'   verifies all four companions and the R snapshot. Replay uses the fs package
+#'   to require regular, non-symlink archive members before opening them. It
+#'   restores frozen selections, missing and failed outcomes, and binary inputs
+#'   from the export. Use the digest from the trusted import even when the file
+#'   has been moved. Each companion and the R snapshot are limited to 64 MiB, and
+#'   the manifest to 8 MiB. Publication requires a local filesystem with
+#'   hard-link support.
 #' @seealso [build_bt_data()]
 #' @family installed backend
 #' @export
 replay_pairwise_batch_results <- function(path, manifest_sha256) {
   path <- pairwise_path(path, "path")
   if (!pairwise_sha256(manifest_sha256)) pairwise_batch_research_error("manifest seal")
+  require_backend_package("fs")
   bytes <- pairwise_batch_read_bytes(file.path(path, "manifest.json"), pairwise_batch_manifest_limit)
   if (length(bytes) > pairwise_batch_manifest_limit ||
       !pairwise_batch_matches_sha(bytes, manifest_sha256) || any(bytes == as.raw(0L))) {
@@ -72,10 +74,11 @@ pairwise_batch_research_error <- function(part) {
   ))
 }
 
-pairwise_batch_read_bytes <- function(path, limit) {
+pairwise_batch_read_bytes <- function(path, limit, archive = TRUE) {
   path <- pairwise_os_path(path)
   tryCatch({
-    if (isTRUE(utils::file_test("-f", path))) readBin(path, "raw", n = limit + 1)
+    regular <- if (archive) backend_file_type(path) == "file" else utils::file_test("-f", path)
+    if (isTRUE(regular)) readBin(path, "raw", n = limit + 1)
   }, warning = function(w) NULL, error = function(e) NULL)
 }
 

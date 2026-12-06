@@ -1,4 +1,5 @@
 p2_research_fixture <- function(dir, empty = FALSE) {
+  skip_if_not_installed("fs")
   input <- p2_synthetic_mapping()
   store <- file.path(dir, "local store")
   run_dir <- file.path(store, "runs", strrep("a", 64L))
@@ -146,4 +147,55 @@ test_that("replay requires the original seal and rejects every changed or missin
   failed <- file.path(folder, "failed cut")
   expect_error(fixture$import(failed), "audit artifact", class = "pairwisellm_unverified_batch_import")
   expect_false(dir.exists(failed))
+})
+
+test_that("replay rejects symlinked members even when the targets match the original seal", {
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder)
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+                        .package = "pairwiseLLM")
+  destination <- file.path(folder, "export")
+  seal <- fixture$import(destination)$research_export$manifest_sha256
+  for (name in c("manifest.json", "results.jsonl", "members.jsonl", "jobs.jsonl",
+                 "controls.jsonl", "scientific.rds")) {
+    path <- file.path(destination, name)
+    target <- file.path(folder, name)
+    expect_true(file.rename(path, target))
+    linked <- suppressWarnings(file.symlink(target, path))
+    if (.Platform$OS.type == "windows" && !isTRUE(linked)) skip("File symlinks are unavailable.")
+    expect_true(linked)
+    expect_error(replay_pairwise_batch_results(destination, seal),
+                 class = "pairwisellm_unverified_batch_research")
+    unlink(path)
+    expect_true(file.rename(target, path))
+  }
+})
+
+test_that("replay rejects a FIFO companion before trying to read it", {
+  skip_on_os("windows")
+  mkfifo <- Sys.which("mkfifo")
+  skip_if(!nzchar(mkfifo), "mkfifo is unavailable.")
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder)
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+                        .package = "pairwiseLLM")
+  destination <- file.path(folder, "export")
+  seal <- fixture$import(destination)$research_export$manifest_sha256
+  path <- file.path(destination, "results.jsonl")
+  unlink(path)
+  expect_identical(system2(mkfifo, shQuote(path)), 0L)
+
+  # Record attempts to open the FIFO without letting a regression block the suite.
+  read_bytes <- base::readBin
+  opened <- FALSE
+  local_mocked_bindings(readBin = function(con, ...) {
+    if (identical(con, path)) {
+      opened <<- TRUE
+      stop("Attempted to read the FIFO")
+    }
+    read_bytes(con, ...)
+  }, .package = "base")
+  expect_error(replay_pairwise_batch_results(destination, seal), "results[.]jsonl",
+               class = "pairwisellm_unverified_batch_research")
+  expect_false(opened)
 })

@@ -32,12 +32,13 @@ import. It omits local store and manifest paths, source files, and private
 backend artifacts. Treat public result records according to their content.
 
 Replay checks the manifest against the separately retained digest and
-verifies all four companions and the R snapshot. It restores frozen
-selections, missing and failed outcomes, and binary inputs. It needs only
-the export and the recorded digest. Use the digest from the trusted import
-even when the file has been moved. Each companion and the R snapshot are
-limited to 64 MiB, and the manifest to 8 MiB. Publication requires a local
-filesystem with hard-link support.
+verifies all four companions and the R snapshot. Replay uses the fs package
+to require regular, non-symlink archive members before opening them. It
+restores frozen selections, missing and failed outcomes, and binary inputs
+from the export. Use the digest from the trusted import even when the file
+has been moved. Each companion and the R snapshot are limited to 64 MiB, and
+the manifest to 8 MiB. Publication requires a local filesystem with
+hard-link support.
 }
 \seealso{
 \code{\link[=build_bt_data]{build_bt_data()}}
