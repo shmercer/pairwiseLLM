@@ -142,6 +142,67 @@ Ordinary package tests exercise the import mapping, moved and incomplete cuts,
 tampering with every saved file and exact frozen binary rows with R dependencies
 alone.
 
+## V3 comparative live import gate
+
+The `4274d13e58586c4a2d1962b0a4adf2bffb192cc2` wheel leaves both ordinary live
+and managed bulk-live import deferred. The installed probe uses V3 independent
+OpenAI Responses text mode, two synthetic inputs, one criterion and seven
+scheduled occurrences. The schedule includes a reversal and five same-order
+repeats. The public preparation manifest returned by `run` commits the exact
+`write_pairwise_pairs()` JSONL SHA-256
+`a1ae8d4de7453bb94c9c960e88fab6a6273eaf8c5bed2c22eec553a20758e0fe`.
+This binds the schedule bytes to the run. The V3 preview identifies an
+occurrence and its orders without exposing its committed task or request ID.
+
+Both routes publish five normalized result rows for the first seven physical
+attempts. The first three scheduled occurrences have explicit winners `001`,
+`001`, `002` with presentations (`001`, `002`), (`002`, `001`), (`001`, `002`).
+These are the IDs and winners in the frozen v1.6.0 binary input `1, 0, 0`
+documented above. In this winner-only fixture `p_left`, `p_right` and
+`confidence` are null. Occurrence `004` has an invalid result, `005` and `006`
+have synthetic timeouts with unknown acceptance, and `007` completes.
+An explicit retry adds a second attempt for `004` with the same task and
+request IDs, a new attempt ID and winner `001`. The original invalid row
+remains in the six-row export. Selecting the earlier result high-water mark
+reproduces the five original rows after the probe removes the sample, schedule
+and configuration files.
+
+| Mode | Public partial-cut evidence and gap |
+| --- | --- |
+| `live` | `runs status` reports eight attempts and six results. `results provenance` exits 2 with `validation` and publishes no provenance cut. The result export supplies identities for its six rows. It exposes neither the two result-less attempts nor their physical usage. |
+| `bulk_live` | `results provenance` publishes eight `physical.jsonl` records at the six-result cut. Six members link to normalized records by run, request, attempt and task IDs. Their physical records carry the reported 20 input and 10 output tokens. Two physical attempts are `uncertain` with `certainty: unknown`. Each has one opaque `task_id`, null `result_seq` and null `result_sha256`. Those task IDs appear in no normalized row. Both absent occurrences have identical original and presented orders, and the public cut cannot assign either uncertain attempt to its exact occurrence. |
+
+`batch crosswalk` exits 2 in both modes with `crosswalk requires a sealed
+pairwise Batch run`. The independent V3 configuration yields one member per
+physical attempt. The physical record carries usage once and links to its
+member.
+
+Extend the [sealed Batch crosswalk introduced in JudgmentLLM #138][live-crosswalk]
+and the [managed bulk-live provenance from #69][bulk-provenance] with a
+versioned, digest-bound occurrence companion for both generative live modes.
+Bind the exact preparation seal and result cut. Include every planned
+`pair_uid`, pair and criterion IDs, original and presented orders, stable task
+and request IDs, and committed attempt membership and dispositions, including
+attempts with zero results and any retries. Expose physical usage once per
+receipt with explicit member links, including ordinary live. Qualify the
+companion at zero and partial results after removing the original inputs.
+
+Run the [installed gap probe](../../scripts/probe-p2-v3-live-cut.py) with the
+Python from the verified Linux wheel environment described in the
+[installed check](p1-installed-check.md#local-linux-replay).
+
+```sh
+/path/to/verified/backend/bin/python -IB scripts/probe-p2-v3-live-cut.py
+```
+
+The probe blocks network sockets before launching the console and uses an
+in-process SDK transport fixture with no credential lookup. Its assertions
+record the behavior at the current pin. Reassess the gate when the backend
+artifact changes.
+
+[live-crosswalk]: https://github.com/shmercer/judgmentLLM/pull/138
+[bulk-provenance]: https://github.com/shmercer/judgmentLLM/pull/69
+
 ## Remaining P2 work
 
 - After [JudgmentLLM #143](https://github.com/shmercer/judgmentLLM/issues/143),
@@ -151,10 +212,10 @@ alone.
   tolerance boundary and missing confidence before applying legacy-compatible
   scientific admission. The generative discrepancy in this slice exercises
   preservation of the supplied winner.
-- Extend identity and result import to applicable V3 live and bulk-live
-  public cuts, including grouped physical usage and per-question or
-  per-criterion attribution. Qualify normalized imports for additional Batch
-  audit routes using their own offline evidence.
+- Reverify the [V3 comparative live import gate](#v3-comparative-live-import-gate)
+  after the public live and bulk-live occurrence companion is available.
+  Qualify normalized imports for additional Batch audit routes using their
+  own offline evidence.
 - Explicit resolution of multiple successful attempts and compatibility
   checks for affected downstream analyses as those views expand remain
   separate reviewable increments.
