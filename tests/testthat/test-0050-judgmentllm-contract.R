@@ -80,6 +80,12 @@ test_that("control response parsing preserves payload and rejects bad schemas", 
     expect_false(grepl("private-output-sentinel", conditionMessage(error), fixed = TRUE))
   }
   expect_error(parse_control(json, "runs list"), class = "pairwisellm_invalid_backend_control")
+
+  extra <- sub('"error":null', '"error":null,"private-extra-field":"private-extra-value"',
+               json, fixed = TRUE)
+  error <- expect_error(parse_control(extra, "runs status"),
+                        class = "pairwisellm_invalid_backend_control")
+  expect_identical(conditionMessage(error), "JudgmentLLM returned an invalid control response.")
 })
 
 test_that("control parsing preserves partial results and explicit nulls", {

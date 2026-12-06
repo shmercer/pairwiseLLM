@@ -20,9 +20,20 @@ test_that("the installed console is found through every discovery source", {
     Encoding(tagged) <- "UTF-8"
     expect_identical(backend(tagged), expected)
 
-    link <- file.path(withr::local_tempdir(), "judgmentllm-link")
+    link <- file.path(withr::local_tempdir(), "judgmentllm-link-caf\u00e9")
+    Encoding(link) <- "unknown"
     expect_true(file.symlink(console, link))
     expect_identical(backend(link), expected)
+
+    latin1 <- iconv(link, from = "UTF-8", to = "latin1")
+    expect_identical(Encoding(latin1), "latin1")
+    expect_identical(backend(latin1), expected)
+
+    raw_link <- latin1
+    Encoding(raw_link) <- "unknown"
+    expect_true(file.symlink(console, raw_link))
+    Encoding(raw_link) <- "bytes"
+    expect_identical(backend(raw_link), expected)
   }
   withr::local_dir(directory)
   expect_identical(backend(file.path(".", basename(console))), expected)
