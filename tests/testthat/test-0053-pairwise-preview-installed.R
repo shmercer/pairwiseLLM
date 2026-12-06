@@ -124,6 +124,118 @@ test_that("installed V4 preview accepts shared input that exceeds the ordinary s
   expect_identical(view$text, paste(expected, view$questions[[1L]]$instructions, sep = "\n\n"))
 })
 
+test_that("installed prepared Decisions previews expose exact comparative bodies and Choice maps", {
+  executable <- p1b_console()
+  folder <- withr::local_tempdir()
+  source <- p1b_sources(folder)
+  presentations <- file.path(folder, "presentations.jsonl")
+  writeLines(paste0(
+    '{"source_presentation_id":"0007","pair_id":"0001","left_item_id":"001","right_item_id":"002",',
+    '"members":[{"pair_uid":"00009","trait_id":"02"},{"pair_uid":"00001","trait_id":"01"}],',
+    '"schedule":{"repetitions":1,"include_reversals":true}}'
+  ), presentations)
+  # Scheduled second-member selectors for this explicit presentation, in each order.
+  selectors <- paste0("pair-", c(
+    "879820e13b945691be41300861dd7703be76837911d545d286482fb05f1d1479",
+    "836c9e26d5527c5d7a3a1c2bedcec7c6cba8913ce2a5e932e6d312bbb1e97f69"
+  ))
+  criteria <- rbind(source$criteria, data.frame(
+    trait_id = "02", name = "Detail", description = "Choose the more detailed sample."))
+  instructions <- "Choose one. Caf\u00e9."
+  aliases <- c("essay_01", "essay_02")
+  routes <- list(c("openai", "decisions", "gpt-6-luna", "input", "live"),
+                 c("typesafe", "systemone", "jev-1.14.0", "state", "live"),
+                 c("gemini", "decisions", "gemini-decision-1", "input", "bulk_live"))
+  for (route in routes) {
+    spec <- pairwise_spec(route[1], route[2], route[3], "sample data.jsonl", criteria,
+      base_dir = folder, pair_presentations = presentations, schema_version = 4L,
+      execution = pairwise_execution(mode = route[5],
+        request_grouping = list(mode = "auto", max_questions_per_request = 2L)),
+      prompt = pairwise_prompt(
+        template = pairwise_template("{{ criterion }}\n{{ output_instructions }}"),
+        output_instructions = instructions), capture = "full")
+    for (i in seq_along(selectors)) {
+      selector <- selectors[i]
+      display <- preview_pairwise(spec, selector, executable)
+      view <- preview_pairwise(spec, selector, executable, prepared = TRUE)
+      expect_identical(view$pair_uid, selector)
+      expect_identical(view$configuration_sha256, display$configuration_sha256)
+      expect_identical(view$template_sha256, display$template_sha256)
+      expect_identical(view$data$availability, "exact")
+      expect_identical(view$data$mode, route[5])
+      expect_identical(view$data$preparation_run_id, "preview")
+      expect_length(view$data$requests, 1L)
+      entry <- view$data$requests[[1L]]
+      bytes <- charToRaw(enc2utf8(entry$payload_text))
+      expect_identical(entry$payload$sha256, p1b_sha(bytes))
+      expect_identical(entry$payload$byte_length, length(bytes))
+      expect_identical(entry$body, jsonlite::parse_json(entry$payload_text))
+      questions <- entry$decisions$questions
+      keys <- vapply(questions, `[[`, "", "key")
+      expect_identical(keys, vapply(display$data$questions, `[[`, "", "key"))
+      expect_identical(vapply(questions, `[[`, "", "trait_id"), c("02", "01"))
+      expect_identical(questions[[2L]]$pair$pair_uid, selector)
+      expect_identical(entry$decisions$source_presentation_id, "0007")
+      order <- source$pairs$presented_order[[i]]
+      expect_identical(entry$body[[route[4]]], paste0(
+        "essay_01:\n", source$text[match(order[1L], c("001", "002"))],
+        "\n\nessay_02:\n", source$text[match(order[2L], c("001", "002"))]))
+      expect_identical(entry$body[[route[4]]], display$data$shared_input)
+      named <- entry$body$questions
+      if (identical(route[1], "openai")) {
+        expect_identical(vapply(named, `[[`, "", "name"), keys)
+      } else {
+        expect_setequal(names(named), keys)
+        named <- unname(named[keys])
+      }
+      expect_identical(lapply(named, `[[`, "instructions"),
+                       lapply(display$data$questions, `[[`, "instructions"))
+      expect_identical(entry$choice_alias_map, stats::setNames(
+        rep(list(stats::setNames(order, aliases)), length(keys)), keys))
+    }
+  }
+
+  spec$capture <- "minimal"
+  minimal <- preview_pairwise(spec, selectors[1L], executable, prepared = TRUE)$data
+  expect_identical(minimal$availability, "minimal_capture")
+  expect_identical(minimal$requests, list())
+  expect_null(minimal$provider)
+  spec$capture <- "full"
+  spec$prompt$output_instructions <- "Choose one. `/synthetic/private/marker.txt`."
+  withheld <- preview_pairwise(spec, selectors[1L], executable, prepared = TRUE)$data
+  expect_identical(withheld$availability, "withheld")
+  expect_identical(withheld$requests, list())
+  expect_null(withheld$preparation_run_id)
+  expect_false(any(grepl("marker.txt", capture.output(str(withheld)), fixed = TRUE)))
+
+  for (unsupported in list(
+    p1b_spec(folder, source, "mock", "synthetic", "offline-decisions", schema_version = 4L),
+    p1b_spec(folder, source, "gemini", "models.generate_content", "gemini-3.5-flash-lite",
+      execution = pairwise_execution(mode = "batch_native"),
+      prompt = pairwise_prompt(structured_output = "text"))
+  )) {
+    error <- expect_error(preview_pairwise(unsupported, "00001", executable, prepared = TRUE),
+                          class = "pairwisellm_backend_command_error")
+    expect_identical(error$category, "unsupported_capability")
+  }
+  expect_identical(sort(list.files(folder)),
+                   c("pair data.jsonl", "presentations.jsonl", "sample data.jsonl"))
+
+  # A same-length change to valid body JSON must fail the original commitment.
+  data <- view$data
+  entry <- data$requests[[1L]]
+  entry[c("body", "choice_alias_map")] <- NULL
+  entry$payload_text <- sub("First sample", "Other sample", entry$payload_text, fixed = TRUE)
+  data$requests[[1L]] <- entry
+  process <- list(status = 0L, stdout = pairwiseLLM:::pairwise_encode_json(list(
+    schema_version = 1L, command = "templates preview", status = "ok", run_id = NULL,
+    run_status = NULL, artifacts = stats::setNames(list(), character()), data = data, error = NULL)))
+  error <- expect_error(pairwiseLLM:::parse_pairwise_preflight(
+    process, "templates preview", pairwiseLLM:::pairwise_spec_wire(spec), selector, prepared = TRUE
+  ), class = "pairwisellm_invalid_backend_control")
+  expect_false(grepl("Other sample", conditionMessage(error), fixed = TRUE))
+})
+
 test_that("preview bounds its larger stdout while retaining the ordinary stderr and validation limits", {
   p1b_console()
   skip_on_os("windows")
@@ -147,14 +259,17 @@ test_that("preview bounds its larger stdout while retaining the ordinary stderr 
 
   stdout <- expect_error(preview_pairwise(spec, "00001", executable),
                          class = "pairwisellm_backend_output_limit")
+  prepared <- expect_error(preview_pairwise(spec, "00001", executable, prepared = TRUE),
+                           class = "pairwisellm_backend_output_limit")
   stderr <- expect_error(preview_pairwise(spec, "00002", executable),
                          class = "pairwisellm_backend_output_limit")
   validation <- expect_error(validate_pairwise(spec, executable),
                              class = "pairwisellm_backend_output_limit")
   expect_identical(stdout$stream, "stdout")
+  expect_identical(prepared$stream, "stdout")
   expect_identical(stderr$stream, "stderr")
   expect_identical(validation$stream, "stdout")
-  for (error in list(stdout, stderr, validation)) {
+  for (error in list(stdout, prepared, stderr, validation)) {
     expect_null(error$call)
     expect_false(grepl("private-output-sentinel", conditionMessage(error), fixed = TRUE))
   }

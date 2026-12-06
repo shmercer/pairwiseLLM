@@ -5,7 +5,11 @@ pairwiseLLM [#349](https://github.com/shmercer/pairwiseLLM/issues/349). It uses
 the reviewed JudgmentLLM 0.1.0a3 wheel from
 [`2e1073becde390151d30232e93cce74d58a67822`](https://github.com/shmercer/judgmentLLM/commit/2e1073becde390151d30232e93cce74d58a67822).
 The [P1 compatibility record](https://github.com/shmercer/pairwiseLLM/blob/02cae1cd42f9dc5e47a0726f16ac12f608cb1fc5/inst/judgmentllm-compatibility.json)
-records that wheel digest. The [P2 slice](p2-batch-import.md) updates the pin.
+records that wheel digest. The [P2 slice](p2-batch-import.md) records its
+subsequent pin. The current [package pin](../../inst/judgmentllm-compatibility.json)
+uses JudgmentLLM [#149](https://github.com/shmercer/judgmentLLM/pull/149) at
+[`6565fcb68140da16508becb24691a26999a83929`](https://github.com/shmercer/judgmentLLM/commit/6565fcb68140da16508becb24691a26999a83929)
+for the exact prepared V4 Decisions preview.
 
 ## Configuration and authoring
 
@@ -80,15 +84,50 @@ The limit counts bytes on the wire, including JSON escaping, metadata, and V4
 shared input repeated in `shared_input` and `text`. Preview stderr and each
 validation stream retain their 1 MiB limits. Exceeding either stream's limit
 raises `pairwisellm_backend_output_limit` with the affected stream and no partial
-output. The envelope limit is independent of backend rendering safeguards.
+output. The envelope limit is independent of backend rendering safeguards and
+also applies to the prepared preview.
+
+## Exact prepared V4 Decisions preview
+
+Use `preview_pairwise(spec, pair_uid, prepared = TRUE)` for an initial
+comparative request on OpenAI Decisions, Gemini Decisions or TypeSafe Jev in
+supported live or bulk-live configurations. Supply the exact presented
+occurrence ID. Selecting one member of a grouped presentation returns the
+whole temporary request containing that member. The public
+[`templates preview --prepared` command](https://github.com/shmercer/judgmentLLM/blob/6565fcb68140da16508becb24691a26999a83929/docs/cli-spec.md#offline-prepared-request-preview)
+prepares locally in a disposable store without credential lookup or provider
+operations.
+
+For `data$availability == "exact"`, each request retains `payload_text`
+as returned by the CLI. R checks the SHA-256 and byte length of the decoded
+UTF-8 string before parsing it as `body`. R verifies the shared input and
+question text against the preview commitments. The ordered
+`decisions$questions` array gives the question names and committed order.
+OpenAI uses a named question array in the body. Jev and Gemini use keyed
+question objects. `choice_alias_map[[question_name]]` is a named character
+vector that maps `essay_01` and `essay_02` to the exact item IDs in presented
+order, including leading zeroes. Keep `payload_text` for exact byte comparison.
+See the [versioned data contract](https://github.com/shmercer/judgmentLLM/blob/6565fcb68140da16508becb24691a26999a83929/docs/data-contracts.md#prepared-request-preview-v1).
+
+The `minimal_capture` and `withheld` statuses return empty request arrays
+and null route and preparation metadata. The backend withholds selections
+when its output screen recognizes a credential form or private path. Treat
+exact previews as private source-bearing content. Unsupported routes return
+the `unsupported_capability` category, including Gemini Developer Batch.
+
+The prepared body describes the initial request in the temporary
+`preview` preparation. Saved run membership, retries and live provider
+qualification require separate evidence. The prepared preview can be
+verified independently of JudgmentLLM [#152](https://github.com/shmercer/judgmentLLM/pull/152)
+and the grouped P2 import.
 
 ## Installed acceptance and remaining public contracts
 
 | Area | Evidence and dependency |
 | --- | --- |
 | V3 text Batch | OpenAI Responses and Anthropic Messages expose rendered text, schema, occurrence IDs, and order commitments through preview. Installed tests verify each preview's IDs and order, then compare exact prompt text and user-message roles across the digest-verified full-capture Batch artifacts, including the count of identical forward and same-order repeat payloads. The prepared comparison establishes payload parity only. Tests stop at offline preparation and assert zero accepted jobs. See the [P2 crosswalk dependency](#v3-prepared-occurrence-crosswalk-for-p2). |
-| V4 Decisions | OpenAI, Gemini and TypeSafe return exact shared input and named questions. The synthetic V4 route exposes prepared question, shared input and display-prompt hashes through public `results provenance`. The test matches them by occurrence and question/task IDs for both orientations. Production Decisions still need public no-submit inspection of exact provider payloads and a preview contract that exposes the question renderer version and Choice wire schema. The synthetic manifest verifies question renderer 2 for the synthetic preparation. |
-| Gemini Developer native Batch | The installed CLI accepts offline validation and text-mode preparation, but rejects `templates preview`. R gives an explicit unavailable error. A public Gemini Batch preview is needed to test same-route parity. |
+| V4 Decisions | One installed synthetic fixture calls `preview_pairwise()` on OpenAI, Gemini and TypeSafe Decisions for both orientations. It verifies the exact decoded payload digest, Unicode shared input, both named questions in committed order, leading-zero IDs, the Choice alias map and the typed privacy and unsupported outcomes. Separate synthetic `results provenance` coverage matches ordinary preview commitments by occurrence and question/task ID and verifies question renderer 2 in that manifest. |
+| Gemini Developer native Batch | R's ordinary preview gives an explicit unavailable error. The pinned CLI separately exposes a rendered prompt view and rejects prepared body inspection before preparation. Exact Gemini Batch body inspection remains unavailable. |
 | Native CJ study output | The installed OpenAI Responses, Anthropic Messages and Gemini Developer Batch routes reject explicit native output in the synthetic pairwise fixtures. The documented exact native study projections cover rubric scoring. Exact CJ native mechanism/admission and verification remain upstream [#114](https://github.com/shmercer/judgmentLLM/issues/114). |
 | Template inspection and scheduled selectors | Preset listing is a human CLI table and source inspection uses an explicit copy. A versioned preset registry with source digest, a scheduled-presentation/criterion crosswalk before execution for V4 sources, and route-scoped preview support would remove the need for those indirect lookups. For some invalid V4 templates the CLI returns a generic `execution` error during validation. The R caller preserves the category and fails closed. |
 | Capabilities and controls | A versioned, exhaustive public route/model/control inventory is still needed. The installed validator admits some exact control combinations, such as Responses GPT-6 Luna with temperature zero and explicit reasoning effort `none`. That combination has offline fixture scope. Scoped explicit cache diagnostics use a preview without a pair selector and production token-rate limits lack a verified bound. Track explicit cache in [#57](https://github.com/shmercer/judgmentLLM/issues/57). |

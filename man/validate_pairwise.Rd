@@ -7,7 +7,7 @@
 \usage{
 validate_pairwise(spec, executable = NULL)
 
-preview_pairwise(spec, pair_uid, executable = NULL)
+preview_pairwise(spec, pair_uid, executable = NULL, prepared = FALSE)
 }
 \arguments{
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} configuration.}
@@ -17,6 +17,9 @@ preview_pairwise(spec, pair_uid, executable = NULL)
 \item{pair_uid}{Exact character occurrence ID as selected by the installed
 CLI. For explicit V4 presentation sources, use the backend's scheduled
 member occurrence UID.}
+
+\item{prepared}{Logical. Set to \code{TRUE} to inspect the initial prepared
+request for supported V4 comparative Decisions routes.}
 }
 \value{
 \code{validate_pairwise()} returns validity, known counts, and
@@ -26,6 +29,13 @@ a local configuration SHA-256, and a custom template SHA-256 when available.
 V3 data includes rendered text, output schema and the output commitment
 with presentation IDs and resolved output policy. V4 data includes
 complete shared input, ordered named questions and combined display text.
+With \code{prepared = TRUE}, \code{data$availability} is \code{"exact"},
+\code{"minimal_capture"}, or \code{"withheld"}. An exact request includes the
+digest-verified \code{payload_text}, its decoded JSON \code{body}, and
+\code{choice_alias_map} keyed by question name. Each map names the presented
+item IDs by their wire aliases. Minimal capture and withheld previews have
+empty request arrays. Unsupported routes raise
+\code{pairwisellm_backend_command_error} with category \code{"unsupported_capability"}.
 }
 \description{
 Validate and preview pairwise comparisons offline
@@ -38,6 +48,11 @@ contains sample and potentially exemplar text. Keep it private as needed.
 The local configuration hash commits the R wire configuration, including
 source paths and custom template content identity. The backend issues
 its own source and run commitments during preparation.
+Prepared preview uses the reviewed JudgmentLLM wheel for OpenAI Decisions,
+Gemini Decisions and TypeSafe Jev in supported live and bulk-live
+configurations. Its temporary preparation demonstrates the initial request
+body only. Saved run membership and live qualification require separate
+evidence.
 Preview allows up to 8 MiB of standard output for its JSON envelope.
 This includes JSON escaping and the V4 shared input in both shared input
 and combined display text. Preview standard error and each validation
