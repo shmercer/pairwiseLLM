@@ -97,7 +97,9 @@ pairwise_decisions_read_run_ref <- function(reference) {
     wheel_sha256 = "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb")
   if (!backend_json_object(ref) || anyDuplicated(names(ref)) || !setequal(names(ref), fields) ||
       !identical(ref$kind, "pairwise_grouped_decisions_run") || !identical(ref$schema_version, 1L) ||
-      !(identical(ref$backend, pin$backend) || identical(ref$backend, pin$previous_backend) ||
+      !(identical(ref$backend, pin$backend) ||
+        identical(ref$backend, pin$previous_backends$openai_preparation) ||
+        identical(ref$backend, pin$previous_backends$anthropic_preparation) ||
         identical(ref$backend, previous)) || !pairwise_id(ref$run_id) ||
       !all(vapply(ref[c("source_manifest_sha256", "configuration_sha256", "schedule_sha256")],
                   pairwise_sha256, logical(1L))) ||

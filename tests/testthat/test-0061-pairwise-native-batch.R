@@ -98,7 +98,9 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     original <- readRDS(receipt)
     ref <- original$reference
     commands <- character()
-    expect_identical(pairwise_batch_status(original$reference, executable), prepared)
+    status <- pairwise_batch_status(original$reference, executable)
+    expect_identical(status$data$source_manifest_sha256, ref$source_manifest_sha256)
+    expect_identical(status, prepared)
     expect_identical(commands, c("--version", "batch status", "batch crosswalk"))
     expect_identical(p4_store_snapshot(store), before)
 
@@ -200,6 +202,52 @@ test_that("the pinned console seals each #39 criterion and prepares each present
   }
 })
 
+test_that("Batch status rejects missing, malformed or different response seals", {
+  pin <- pairwiseLLM:::read_backend_pin()
+  prior_pins <- list(pairwise_openai_responses_batch = pin$previous_backends$openai_preparation,
+                     pairwise_anthropic_messages_batch = pin$previous_backends$anthropic_preparation)
+  commands <- character()
+  response <- NULL
+  local_mocked_bindings(
+    pairwisellm_backend = function(executable) list(executable = "stub"),
+    run_backend_process = function(executable, args, ...) {
+      commands <<- c(commands, paste(head(args, 2L), collapse = " "))
+      list(status = 0L, stdout = pairwiseLLM:::pairwise_encode_json(response))
+    },
+    pairwise_batch_source_manifest = function(...) stop("Status seal must be checked before artifact reads."),
+    .package = "pairwiseLLM"
+  )
+  seal <- strrep("a", 64L)
+  unverified <- list(list(source_manifest_sha256_other = seal),
+                     list(source_manifest_sha256 = NULL),
+                     list(source_manifest_sha256 = "invalid"),
+                     list(source_manifest_sha256 = list(seal)),
+                     list(source_manifest_sha256 = strrep("b", 64L)))
+  for (kind in names(prior_pins)) {
+    store <- pairwiseLLM:::pairwise_base_dir(withr::local_tempdir())
+    ref <- list(kind = kind, schema_version = 1L, backend = prior_pins[[kind]],
+                run_id = "001", store = store, source_manifest_sha256 = seal,
+                schedule_sha256 = strrep("c", 64L), crosswalk_sha256 = strrep("d", 64L))
+    writeLines(pairwiseLLM:::pairwise_encode_json(ref), file.path(store, "pairwise-batch.json"),
+               useBytes = TRUE)
+    directory <- paste0(store, "/runs/", strrep("e", 64L))
+    response <- list(schema_version = 1L, command = "batch status", status = "ok",
+                     run_id = ref$run_id, run_status = "submitted",
+                     artifacts = list(store = store, run_directory = directory,
+                                      manifest = paste0(directory, "/manifest.json")),
+                     data = NULL, error = NULL)
+    batch <- list(schema_version = 1L, jobs = 1L, accepted_jobs = 0L,
+                  missing_members = 1L, unresolved_operations = 0L, conflicts = 0L)
+    for (fields in unverified) {
+      response$data <- c(list(outcome = "ok", batch = batch), fields)
+      commands <- character()
+      expect_error(pairwise_batch_status(ref), "preparation seal in the status response",
+                   class = "pairwisellm_unverified_native_batch")
+      expect_identical(commands, "batch status")
+    }
+  }
+})
+
 test_that("strict Anthropic Batch capabilities are rejected before claiming the store", {
   executable <- p2_console()
   folder <- withr::local_tempdir()
@@ -282,7 +330,7 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
     altered[[field]] <- strrep("a", 64L)
     write_ref(altered)
     expect_error(pairwise_batch_status(ref, executable), "original preparation reference")
-    expect_error(pairwise_batch_status(altered, executable), "preparation schedule commitment|sealed schedule")
+    expect_error(pairwise_batch_status(altered, executable), "preparation seal in the status response|sealed schedule")
   }
   altered <- ref
   altered$run_id <- "unknown"
@@ -319,7 +367,7 @@ test_that("the retained reference rejects same-path replacements with the same s
     prepare <- function() prepare_pairwise_batch(study$spec, study$pairs, run_id, store, executable)
     prepared <- if (study$spec$provider == "openai") {
       pin <- pairwiseLLM:::read_backend_pin()
-      pin$backend <- pin$previous_backend
+      pin$backend <- pin$previous_backends$openai_preparation
       with_mocked_bindings(prepare(), read_backend_pin = function() pin, .package = "pairwiseLLM")
     } else {
       prepare()
@@ -353,14 +401,14 @@ test_that("the retained reference rejects same-path replacements with the same s
       expect_error(import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
                                                  ref$source_manifest_sha256, executable),
                    "audit cut and preparation seal", class = "pairwisellm_unverified_batch_import")
-      # Even a matching receipt in the replacement cannot authenticate its manifest.
+      # Even a matching receipt in the replacement cannot authenticate its status.
       expect_true(file.copy(file.path(original_store, "pairwise-batch.json"),
                             file.path(store, "pairwise-batch.json"), overwrite = TRUE))
-      expect_error(pairwise_batch_status(ref, executable), "preparation schedule commitment",
-                   class = "pairwisellm_unverified_batch_import")
+      expect_error(pairwise_batch_status(ref, executable), "preparation seal in the status response",
+                   class = "pairwisellm_unverified_native_batch")
       if (model == models[2L] && nzchar(system.file("tests", package = "pairwiseLLM")) &&
           !isTRUE(getOption("pkgload.test"))) {
-        expect_s3_class(p4_fresh_status(receipt, executable), "pairwisellm_unverified_batch_import")
+        expect_s3_class(p4_fresh_status(receipt, executable), "pairwisellm_unverified_native_batch")
       }
       expect_true(file.rename(store, file.path(folder, paste0("replacement-", model))))
     }

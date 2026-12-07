@@ -50,8 +50,9 @@ inspect the supplied run ID with the installed CLI's plain local Batch
 status.
 
 In a fresh R session, status uses the run ID and seal from the original R
-reference. It checks the store receipt and sealed preparation against
-that reference and verifies the mapping through local status and
+reference. The store receipt, sealed preparation and
+\code{data$source_manifest_sha256} from the local status response must match
+that reference. Status also verifies the mapping through the local
 crosswalk. The backend can report \code{"submitted"}
 for a local seal. Use \code{data$batch$accepted_jobs} to distinguish remote
 acceptance. At preparation this count is zero.

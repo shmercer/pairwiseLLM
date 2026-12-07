@@ -45,24 +45,32 @@ crosswalk before writing the store receipt. Keep the original R reference
 and schedule together outside the store. The seal and crosswalk commitments
 bind original and presented order, including reversals and intentional
 repeats. Plain status reopens the original store after removal of the
-source and config files. The initial `submitted` status has zero accepted
+source and config files. For both providers, the status response must carry
+the exact saved preparation seal in `data.source_manifest_sha256`. The CLI
+reports the seal and status from the same local read.
+[JudgmentLLM #165 status contract](https://github.com/shmercer/judgmentLLM/blob/b8ba0997b3e404c36ce9e85ba3a9cc72e5c208cd/docs/native-batch.md#public-controls-and-audit-files)
+
+The initial `submitted` status has zero accepted
 jobs, all comparisons are missing in the sealed result cut, and the model
 input is empty. The public route covers offline preparation and inspection.
 
 ## Offline evidence
 
 The [package pin](../../inst/judgmentllm-compatibility.json) identifies merged
-JudgmentLLM commit `daba1e5b0921e6bec377392594f3e963ee67a49e` ([#160](https://github.com/shmercer/judgmentLLM/pull/160)),
-tree `6ae0fe0771d895f1bdaef05ef4c77e9256ed4fac`. Two separate Git archives
-built byte-identical wheels with the locked build constraints. The OpenAI
-and grouped Decisions receipt readers also recognize the previous pin.
+JudgmentLLM commit `b8ba0997b3e404c36ce9e85ba3a9cc72e5c208cd` ([#165](https://github.com/shmercer/judgmentLLM/pull/165)),
+tree `75da9d2ffa79d7b4079d4088d9eb0ff1d4e31a03`. Two separate Git archives
+built byte-identical wheels with the locked build constraints. The pin also
+records the original OpenAI and [#160 Anthropic](https://github.com/shmercer/judgmentLLM/pull/160)
+preparation artifacts for compatible saved receipts.
 
 Installed test 0061 uses synthetic essays to check every retained Messages
 request for both models against the #39 criterion, presentation, default
 controls and winner-only schema. It joins each request by its committed
 member key, compares preview text and format for both orders, and verifies
 fresh-session status, same-path replacement rejection and the empty
-scientific cut. The same test still exercises Luna and Terra with their
+scientific cut. Synthetic CLI responses check that missing, malformed and
+different status seals are rejected before reading the run artifacts or
+crosswalk. The same test file exercises Luna and Terra with their
 original Responses payload and verification assertions. Use the
 [installed verification procedure](p1-installed-check.md).
 

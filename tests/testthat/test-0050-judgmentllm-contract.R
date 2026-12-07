@@ -3,16 +3,19 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   expect_identical(pin$schema_version, 1L)
   expect_identical(pin$backend$name, "judgmentllm")
   expect_identical(pin$backend$version, "0.1.0a3")
-  expect_identical(pin$backend$commit, "daba1e5b0921e6bec377392594f3e963ee67a49e")
+  expect_identical(pin$backend$commit, "b8ba0997b3e404c36ce9e85ba3a9cc72e5c208cd")
   expect_identical(pin$backend$uv_lock_sha256,
                    "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469")
   expect_identical(pin$backend$wheel, "judgmentllm-0.1.0a3-py3-none-any.whl")
   expect_identical(pin$backend$wheel_sha256,
-                   "a6c89b2580e509b88a88a28e52645b229ba88b98ea127bcf15d68c19286d6dc5")
+                   "e787fa404fb4536e5f9c592bf3847c4d5ba749f16a4d6906b9c0fc062d0b2571")
   previous <- pin$backend
+  previous$commit <- "daba1e5b0921e6bec377392594f3e963ee67a49e"
+  previous$wheel_sha256 <- "a6c89b2580e509b88a88a28e52645b229ba88b98ea127bcf15d68c19286d6dc5"
+  expect_identical(pin$previous_backends$anthropic_preparation, previous)
   previous$commit <- "19a396b1fae974e4bdade73ab303688d5d2cbcbf"
   previous$wheel_sha256 <- "0b6b149a2f40da8f660d6720e0e1a8daff8b3c3c5a6a3c62c8a63d6a8cd933a1"
-  expect_identical(pin$previous_backend, previous)
+  expect_identical(pin$previous_backends$openai_preparation, previous)
   expect_identical(pin$schemas, list(control_envelope = 1L, stderr_event = 1L,
     prepared_request_preview = 1L,
     batch_crosswalk = 1L, batch_audit = as.list(1:4), normalized_result = 1L,

@@ -28,8 +28,9 @@
 #'   status.
 #'
 #'   In a fresh R session, status uses the run ID and seal from the original R
-#'   reference. It checks the store receipt and sealed preparation against
-#'   that reference and verifies the mapping through local status and
+#'   reference. The store receipt, sealed preparation and
+#'   `data$source_manifest_sha256` from the local status response must match
+#'   that reference. Status also verifies the mapping through the local
 #'   crosswalk. The backend can report `"submitted"`
 #'   for a local seal. Use `data$batch$accepted_jobs` to distinguish remote
 #'   acceptance. At preparation this count is zero.
@@ -107,6 +108,9 @@ pairwise_batch_status <- function(reference, executable = NULL) {
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", store), "--json")
   status <- pairwise_batch_query(backend, c("batch", "status"), args, ref$run_id,
                                  pairwise_native_batch_error)
+  if (!identical(status$data[["source_manifest_sha256"]], ref$source_manifest_sha256)) {
+    pairwise_native_batch_error("the preparation seal in the status response")
+  }
   directory <- pairwise_native_batch_directory(status, store)
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
   pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
@@ -205,7 +209,9 @@ pairwise_read_native_batch_ref <- function(store) {
       !setequal(names(ref), c("kind", "schema_version", "backend", "run_id", "store", seals)) ||
       !pairwise_string(ref$kind) || !ref$kind %in% kinds || !identical(ref$schema_version, 1L) ||
       !(identical(ref$backend, pin$backend) ||
-        (identical(ref$kind, kinds[["openai"]]) && identical(ref$backend, pin$previous_backend))) ||
+        identical(ref$backend, pin$previous_backends$anthropic_preparation) ||
+        (identical(ref$kind, kinds[["openai"]]) &&
+         identical(ref$backend, pin$previous_backends$openai_preparation))) ||
       !pairwise_id(ref$run_id) ||
       !identical(ref$store, store) || !all(vapply(ref[seals], pairwise_sha256, logical(1L)))) {
     pairwise_native_batch_error("the saved reference")
