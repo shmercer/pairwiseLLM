@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* Prepare and reopen the #39 Gemini Developer native comparative Batch for
+  `gemini-3.5-flash-lite` and `gemini-3.8-flash` with winner-only structured
+  output and sealed occurrence reconciliation (#352).
 * Prepare the #39 OpenAI Responses native Batch comparisons for Luna and
   Terra locally and verify the sealed schedule and crosswalk in a fresh R
   session.

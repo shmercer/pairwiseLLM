@@ -4,12 +4,14 @@
 #'   Use `"gpt-6-luna"` or `"gpt-6.1-terra"` on OpenAI Responses with
 #'   mechanism `"openai.responses.text.format"`, or `"claude-haiku-5-5"` or
 #'   `"claude-sonnet-5-5"` on Anthropic Messages with mechanism
-#'   `"anthropic.messages.output_config.format"`. Use the original #39
-#'   criterion and prompt files, explicit `"native"` output, cache `"off"`,
+#'   `"anthropic.messages.output_config.format"`, or `"gemini-3.5-flash-lite"`
+#'   or `"gemini-3.8-flash"` on Gemini Developer `"models.generate_content"`
+#'   with mechanism `"gemini.generate_content.response_json_schema"`. Use the
+#'   original #39 criterion and prompt files, explicit `"native"` output, cache `"off"`,
 #'   independent forced choices and a 2,048 token cap. Leave reasoning,
-#'   temperature, top-p and service tier unset. For Anthropic, leave account
-#'   scope unset, keep output ordered together, and omit `strict_capabilities`
-#'   or set it to `FALSE`.
+#'   temperature, top-p and service tier unset. For Anthropic and Gemini, leave
+#'   account scope unset, keep output ordered together, and omit
+#'   `strict_capabilities` or set it to `FALSE`. Use default concurrency for Gemini.
 #' @param pairs The original scientific schedule in the same order and form
 #'   passed to [write_pairwise_pairs()] for the spec's pair source.
 #' @param run_id Exact character ID for the original JudgmentLLM run.
@@ -26,6 +28,9 @@
 #'   its seal and all scheduled members. If interrupted, retain the store and
 #'   inspect the supplied run ID with the installed CLI's plain local Batch
 #'   status.
+#'
+#'   Gemini uses the offline V16 format for the local provenance export.
+#'   The native comparative seal disables remote controls.
 #'
 #'   In a fresh R session, status uses the run ID and seal from the original R
 #'   reference. The store receipt, sealed preparation and
@@ -64,8 +69,13 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   store <- pairwise_base_dir(store)
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
-  prepared <- pairwise_batch_query(backend, c("batch", "prepare"),
-    c(args, paste0("--config=", config)), run_id, pairwise_native_batch_error)
+  prepare_args <- c(args, paste0("--config=", config))
+  if (wire$provider == "gemini") {
+    # The public flag selects V16 offline. The comparative seal prevents remote admission.
+    prepare_args <- c(prepare_args, "--enable-remote")
+  }
+  prepared <- pairwise_batch_query(backend, c("batch", "prepare"), prepare_args,
+                                    run_id, pairwise_native_batch_error)
   directory <- pairwise_native_batch_directory(prepared, store)
   source <- pairwise_batch_source_manifest(directory, run_id)
   manifest <- source$manifest
@@ -127,7 +137,10 @@ pairwise_native_batch_routes <- list(
     manifest_version = 13L, kind = "pairwise_openai_responses_batch"),
   anthropic = list(endpoint = "messages", models = c("claude-haiku-5-5", "claude-sonnet-5-5"),
     mechanism = "anthropic.messages.output_config.format", protocol = "anthropic-native-batch-v1",
-    manifest_version = 14L, kind = "pairwise_anthropic_messages_batch")
+    manifest_version = 14L, kind = "pairwise_anthropic_messages_batch"),
+  gemini = list(endpoint = "models.generate_content", models = c("gemini-3.5-flash-lite", "gemini-3.8-flash"),
+    mechanism = "gemini.generate_content.response_json_schema", protocol = "gemini-developer-batch-execution-v1",
+    manifest_version = 16L, kind = "pairwise_gemini_developer_batch")
 )
 
 pairwise_native_batch_route <- function(scope) {
@@ -148,13 +161,17 @@ pairwise_native_batch_check_spec <- function(wire) {
       !identical(wire$execution$mode, "batch_native") ||
       !identical(wire$prompt$structured_output, "native") ||
       !identical(wire$prompt$native_mechanism, route$mechanism)) {
-    pairwise_config_error("spec", "use a V3 native Batch route for #39 Luna, Terra, Haiku or Sonnet")
+    pairwise_config_error("spec", "use a V3 native Batch route for an exact #39 study model")
   }
-  if (identical(wire$provider, "anthropic") && !is.null(wire$account_scope)) {
-    pairwise_config_error("account_scope", "leave account scope unset for Anthropic Messages Batch")
+  if (wire$provider %in% c("anthropic", "gemini") && !is.null(wire$account_scope)) {
+    pairwise_config_error("account_scope", "leave account scope unset for Anthropic Messages and Gemini Developer Batch")
   }
-  if (identical(wire$provider, "anthropic") && isTRUE(wire$strict_capabilities)) {
-    pairwise_config_error("strict_capabilities", "omit it or set it to FALSE for offline Anthropic Messages Batch")
+  if (wire$provider %in% c("anthropic", "gemini") && isTRUE(wire$strict_capabilities)) {
+    pairwise_config_error("strict_capabilities",
+      "omit it or set it to FALSE for offline Anthropic Messages and Gemini Developer Batch")
+  }
+  if (wire$provider == "gemini" && (wire$execution$concurrency %||% 4L) != 4L) {
+    pairwise_config_error("execution.concurrency", "use default concurrency for offline Gemini Developer Batch")
   }
   if (isTRUE(wire$allow_ties) || isTRUE(wire$execution$explanations) ||
       !identical(wire$execution$grouping %||% "independent", "independent") ||
@@ -209,7 +226,8 @@ pairwise_read_native_batch_ref <- function(store) {
       !setequal(names(ref), c("kind", "schema_version", "backend", "run_id", "store", seals)) ||
       !pairwise_string(ref$kind) || !ref$kind %in% kinds || !identical(ref$schema_version, 1L) ||
       !(identical(ref$backend, pin$backend) ||
-        identical(ref$backend, pin$previous_backends$anthropic_preparation) ||
+        (ref$kind %in% kinds[c("openai", "anthropic")] &&
+         identical(ref$backend, pin$previous_backends$anthropic_preparation)) ||
         (identical(ref$kind, kinds[["openai"]]) &&
          identical(ref$backend, pin$previous_backends$openai_preparation))) ||
       !pairwise_id(ref$run_id) ||
