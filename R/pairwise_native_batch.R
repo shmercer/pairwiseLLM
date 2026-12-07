@@ -25,9 +25,9 @@
 #'   the SHA-256 commitments for the original schedule and crosswalk.
 #' @details Preparation invokes the installed CLI's offline Batch prepare
 #'   once and publishes `pairwise-batch.json` in the new store after verifying
-#'   its seal and all scheduled members. If interrupted, retain the store and
-#'   inspect the supplied run ID with the installed CLI's plain local Batch
-#'   status.
+#'   its seal and all scheduled members through the public file-backed crosswalk.
+#'   If interrupted, retain the store and inspect the supplied run ID with the
+#'   installed CLI's plain local Batch status.
 #'
 #'   Gemini uses the offline V16 format for the local provenance export.
 #'   The native comparative seal disables remote controls.
@@ -35,8 +35,8 @@
 #'   In a fresh R session, status uses the run ID and seal from the original R
 #'   reference. The store receipt, sealed preparation and
 #'   `data$source_manifest_sha256` from the local status response must match
-#'   that reference. Status also verifies the mapping through the local
-#'   crosswalk. The backend can report `"submitted"`
+#'   that reference. Status verifies the initial mapping against the reference
+#'   and can also return linked committed retry attempts. The backend can report `"submitted"`
 #'   for a local seal. Use `data$batch$accepted_jobs` to distinguish remote
 #'   acceptance. At preparation this count is zero.
 #'
@@ -81,26 +81,28 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   manifest <- source$manifest
   pairwise_verify_native_batch_manifest(manifest, route$kind)
   pairwise_verify_native_batch_status(prepared, manifest)
-  if (!identical(manifest$generation$model, wire$model) ||
+  if (!identical(prepared$data[["source_manifest_sha256"]], source$sha256) ||
+      !identical(manifest$generation$model, wire$model) ||
+      !identical(prepared$data$batch$jobs, manifest$batch_shard_count) ||
       !identical(prepared$data$batch$accepted_jobs, 0L) ||
       !identical(prepared$data$batch$missing_members, length(schedule)) ||
       !identical(prepared$data$batch$unresolved_operations, 0L)) {
     pairwise_native_batch_error("the initial local preparation")
   }
   schedule_sha <- pairwise_batch_verify_schedule(manifest, schedule)
-  crosswalk <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id,
-                                    pairwise_native_batch_error)$data
-  pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
+  crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, directory, source$sha256,
+                                             error = pairwise_native_batch_error)
+  links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
+  if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
   ref <- list(kind = route$kind, schema_version = 1L,
               backend = read_backend_pin()$backend, run_id = run_id, store = store,
               source_manifest_sha256 = source$sha256, schedule_sha256 = schedule_sha,
-              crosswalk_sha256 = pairwise_native_batch_crosswalk_sha(crosswalk))
-  pairwise_verify_native_batch_crosswalk(crosswalk, manifest, ref, backend$schemas)
+              crosswalk_sha256 = pairwise_native_batch_initial_sha(crosswalk, manifest, schedule_sha))
   pairwise_write_file(file.path(store, "pairwise-batch.json"), function(con) {
     writeBin(charToRaw(pairwise_jsonl_line(ref)), con)
   })
   list(reference = ref, run_status = prepared$run_status, data = prepared$data,
-       crosswalk = crosswalk$rows)
+       crosswalk = links)
 }
 
 #' @rdname prepare_pairwise_batch
@@ -125,10 +127,16 @@ pairwise_batch_status <- function(reference, executable = NULL) {
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
   pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
   pairwise_verify_native_batch_status(status, source$manifest)
-  crosswalk <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, ref$run_id,
-                                    pairwise_native_batch_error)$data
-  pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref, backend$schemas)
-  list(reference = ref, run_status = status$run_status, data = status$data, crosswalk = crosswalk$rows)
+  crosswalk <- pairwise_batch_file_crosswalk(backend, args, ref$run_id, directory,
+                                             ref$source_manifest_sha256,
+                                             error = pairwise_native_batch_error)
+  links <- pairwise_batch_links(crosswalk, NULL, backend$schemas$batch_crosswalk,
+    ref$source_manifest_sha256, function() pairwise_native_batch_error("the sealed schedule and crosswalk"))
+  if (status$data$batch$jobs > length(unique(vapply(links, `[[`, "", "shard_id")))) {
+    pairwise_native_batch_error("the local Batch status")
+  }
+  pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
+  list(reference = ref, run_status = status$run_status, data = status$data, crosswalk = links)
 }
 
 pairwise_native_batch_routes <- list(
@@ -226,6 +234,7 @@ pairwise_read_native_batch_ref <- function(store) {
       !setequal(names(ref), c("kind", "schema_version", "backend", "run_id", "store", seals)) ||
       !pairwise_string(ref$kind) || !ref$kind %in% kinds || !identical(ref$schema_version, 1L) ||
       !(identical(ref$backend, pin$backend) ||
+        identical(ref$backend, pin$previous_backends$gemini_preparation) ||
         (ref$kind %in% kinds[c("openai", "anthropic")] &&
          identical(ref$backend, pin$previous_backends$anthropic_preparation)) ||
         (identical(ref$kind, kinds[["openai"]]) &&
@@ -273,37 +282,44 @@ pairwise_verify_native_batch_status <- function(report, manifest) {
   if (is.null(report$run_status) || !backend_json_object(status) ||
       !identical(status[["schema_version"]], 1L) ||
       !all(vapply(status[counts], pairwise_batch_count, logical(1L))) ||
-      !identical(status$jobs, manifest[["batch_shard_count"]]) ||
+      status$jobs < manifest[["batch_shard_count"]] ||
       status$accepted_jobs > status$jobs || status$missing_members > manifest[["batch_member_count"]]) {
     pairwise_native_batch_error("the local Batch status")
   }
 }
 
-pairwise_native_batch_crosswalk_sha <- function(crosswalk) {
-  rows <- crosswalk$rows
-  fields <- c("pair_uid", "pair_id", "trait_id", "original_order", "presented_order",
-              "task_id", "request_uid", "attempt_id", "attempt_number", "shard_id", "member_key")
-  if (!pairwise_batch_array(rows) || !length(rows) ||
-      !all(vapply(rows, function(row) {
-        backend_json_object(row) && setequal(names(row), fields) &&
-          pairwise_id(row[["pair_uid"]]) && identical(row[["attempt_number"]], 1L)
-      }, logical(1L)))) pairwise_native_batch_error("the initial crosswalk")
-  uid <- vapply(rows, `[[`, "", "pair_uid")
-  if (anyDuplicated(uid)) pairwise_native_batch_error("the initial crosswalk")
-  canonical <- lapply(rows[order(uid, method = "radix")], `[`, fields)
-  paste0(openssl::sha256(charToRaw(pairwise_encode_json(canonical))))
-}
-
-pairwise_verify_native_batch_crosswalk <- function(data, manifest, ref, schemas) {
+pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
+  initial <- Filter(function(row) identical(row$attempt_number, 1L), data$rows)
   sources <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], "pair"),
                     manifest$sources)
-  if (length(sources) != 1L || !identical(sources[[1L]][["raw_sha256"]], ref$schedule_sha256) ||
-      !identical(sources[[1L]][["record_count"]], length(data[["rows"]])) ||
-      !identical(manifest[["batch_member_count"]], length(data[["rows"]])) ||
-      !identical(data[["crosswalk_version"]], schemas$batch_crosswalk) ||
-      !identical(data[["presentation_version"]], 2L) ||
-      !identical(data[["source_manifest_sha256"]], ref$source_manifest_sha256) ||
-      !identical(pairwise_native_batch_crosswalk_sha(data), ref$crosswalk_sha256)) {
+  n <- length(initial)
+  if (!n || length(sources) != 1L || !identical(sources[[1L]][["raw_sha256"]], schedule_sha) ||
+      !identical(sources[[1L]][["record_count"]], n) ||
+      !identical(manifest[["batch_member_count"]], n) ||
+      !identical(manifest[["batch_shard_count"]], length(unique(vapply(initial, `[[`, "", "shard_id")))) ||
+      !identical(data[["presentation_version"]], 2L)) {
+    pairwise_native_batch_error("the sealed schedule and crosswalk")
+  }
+
+  # Retain the V1 reference digest of the sorted R JSON array. Encode in
+  # pages so a large crosswalk never needs a single JSON string in R.
+  sorted <- order(vapply(initial, `[[`, "", "pair_uid"), method = "radix")
+  con <- file(open = "w+b")
+  on.exit(close(con))
+  writeBin(charToRaw("["), con)
+  for (start in seq.int(1L, n, by = 256L)) {
+    page <- initial[sorted[seq.int(start, min(start + 255L, n))]]
+    encoded <- vapply(page, pairwise_encode_json, "", USE.NAMES = FALSE)
+    writeBin(charToRaw(paste0(if (start > 1L) ",", paste(encoded, collapse = ","))), con)
+  }
+  writeBin(charToRaw("]"), con)
+  seek(con, 0, rw = "read")
+  paste0(openssl::sha256(con))
+}
+
+pairwise_verify_native_batch_crosswalk <- function(data, manifest, ref) {
+  if (!identical(pairwise_native_batch_initial_sha(data, manifest, ref$schedule_sha256),
+                 ref$crosswalk_sha256)) {
     pairwise_native_batch_error("the sealed schedule and crosswalk")
   }
 }

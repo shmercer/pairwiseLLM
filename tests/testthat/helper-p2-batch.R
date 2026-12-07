@@ -79,3 +79,43 @@ p2_study_sources <- function(folder) {
        traits = sub("^- trait_id: ", "", grep("^- trait_id: ",
          readLines(criteria, encoding = "UTF-8"), value = TRUE)))
 }
+
+p4_study_spec <- function(folder, model = "gpt-6-luna") {
+  src <- p2_study_sources(folder)
+  # Keep disposable copies so status can be tested after removing every source.
+  local_sources <- file.path(folder, basename(c(src$criteria, src$template)))
+  stopifnot(all(file.copy(c(src$criteria, src$template), local_sources)))
+  pairs <- do.call(rbind, lapply(seq_along(src$traits), function(i) {
+    part <- p2_schedule(src$traits[i], 3L)
+    part$pair_uid <- paste0(sprintf("%02d", i), "-", part$pair_uid)
+    part$source_pair_uid[2:3] <- part$pair_uid[1L]
+    part$reversal_group <- paste0("reversal-", i)
+    part
+  }))
+  schedule <- file.path(folder, "pair data.jsonl")
+  write_pairwise_pairs(pairs, schedule)
+  route <- if (startsWith(model, "claude-")) {
+    c("anthropic", "messages", "anthropic.messages.output_config.format")
+  } else if (startsWith(model, "gemini-")) {
+    c("gemini", "models.generate_content", "gemini.generate_content.response_json_schema")
+  } else {
+    c("openai", "responses", "openai.responses.text.format")
+  }
+  spec <- pairwise_spec(route[1L], route[2L], model, src$input, local_sources[1L], schedule,
+    prompt = pairwise_prompt(file = local_sources[2L], structured_output = "native",
+      native_mechanism = route[3L], output_order = "together"),
+    generation = pairwise_generation(max_output_tokens = 2048L),
+    execution = pairwise_execution(mode = "batch_native", cache_policy = "off",
+      explanations = FALSE, grouping = "independent"),
+    capture = "full", allow_ties = FALSE)
+  list(spec = spec, pairs = pairs, paths = c(src$input, schedule, local_sources))
+}
+
+p2_cli <- function(executable, command, store, ..., status = 0L) {
+  result <- pairwiseLLM:::run_backend_process(executable,
+    c(command, paste0("--store=", store), "--run=001", ..., "--json"))
+  expect_true(result$status %in% status, info = paste(command, collapse = " "))
+  response <- pairwiseLLM:::parse_backend_control(result$stdout, paste(command, collapse = " "))
+  expect_identical(response$run_id, "001")
+  response
+}

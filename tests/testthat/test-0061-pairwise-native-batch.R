@@ -1,34 +1,3 @@
-p4_study_spec <- function(folder, model = "gpt-6-luna") {
-  src <- p2_study_sources(folder)
-  # Keep disposable copies so status can be tested after removing every source.
-  local_sources <- file.path(folder, basename(c(src$criteria, src$template)))
-  stopifnot(all(file.copy(c(src$criteria, src$template), local_sources)))
-  pairs <- do.call(rbind, lapply(seq_along(src$traits), function(i) {
-    part <- p2_schedule(src$traits[i], 3L)
-    part$pair_uid <- paste0(sprintf("%02d", i), "-", part$pair_uid)
-    part$source_pair_uid[2:3] <- part$pair_uid[1L]
-    part$reversal_group <- paste0("reversal-", i)
-    part
-  }))
-  schedule <- file.path(folder, "pair data.jsonl")
-  write_pairwise_pairs(pairs, schedule)
-  route <- if (startsWith(model, "claude-")) {
-    c("anthropic", "messages", "anthropic.messages.output_config.format")
-  } else if (startsWith(model, "gemini-")) {
-    c("gemini", "models.generate_content", "gemini.generate_content.response_json_schema")
-  } else {
-    c("openai", "responses", "openai.responses.text.format")
-  }
-  spec <- pairwise_spec(route[1L], route[2L], model, src$input, local_sources[1L], schedule,
-    prompt = pairwise_prompt(file = local_sources[2L], structured_output = "native",
-      native_mechanism = route[3L], output_order = "together"),
-    generation = pairwise_generation(max_output_tokens = 2048L),
-    execution = pairwise_execution(mode = "batch_native", cache_policy = "off",
-      explanations = FALSE, grouping = "independent"),
-    capture = "full", allow_ties = FALSE)
-  list(spec = spec, pairs = pairs, paths = c(src$input, schedule, local_sources))
-}
-
 p4_store_snapshot <- function(store) {
   paths <- list.files(pairwiseLLM:::pairwise_os_path(store), all.files = TRUE,
                       recursive = TRUE, full.names = TRUE)
@@ -499,7 +468,8 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
     response <- run_process(executable, args, ...)
     if (identical(head(args, 2L), c("batch", "crosswalk"))) {
       payload <- jsonlite::parse_json(response$stdout)
-      payload$data$rows[[1L]]$member_key <- strrep("a", 64L)
+      expect_true("--file" %in% args)
+      payload$data$file$byte_length <- payload$data$file$byte_length + 1L
       response$stdout <- pairwiseLLM:::pairwise_encode_json(payload)
     }
     response
@@ -507,7 +477,7 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
   expect_error(pairwise_batch_status(ref, executable), "sealed schedule and crosswalk",
                class = "pairwisellm_unverified_native_batch")
   expect_error(import_pairwise_batch_results(pairs, "001", store, ref$source_manifest_sha256, executable),
-               "sealed schedule and crosswalk", class = "pairwisellm_unverified_native_batch")
+               "sealed schedule and crosswalk", class = "pairwisellm_unverified_batch_import")
 })
 
 test_that("the retained reference rejects same-path replacements with the same schedule and run ID", {
@@ -521,13 +491,21 @@ test_that("the retained reference rejects same-path replacements with the same s
     original_store <- file.path(folder, "original-store")
     run_id <- "001"
     prepare <- function() prepare_pairwise_batch(study$spec, study$pairs, run_id, store, executable)
-    prepared <- if (study$spec$provider == "openai") {
+    prepared <- if (study$spec$provider %in% c("openai", "gemini")) {
       pin <- pairwiseLLM:::read_backend_pin()
-      pin$backend <- pin$previous_backends$openai_preparation
+      pin$backend <- if (study$spec$provider == "openai") pin$previous_backends$openai_preparation else
+        pin$previous_backends$gemini_preparation
       with_mocked_bindings(prepare(), read_backend_pin = function() pin, .package = "pairwiseLLM")
     } else {
       prepare()
     }
+    # The receipt digest must still match the pre-file, V1 inline algorithm.
+    inline <- p2_cli(executable, c("batch", "crosswalk"), store)$data$rows
+    uid <- vapply(inline, `[[`, "", "pair_uid")
+    canonical <- lapply(inline[order(uid, method = "radix")], `[`,
+                        pairwiseLLM:::pairwise_batch_crosswalk_fields)
+    expect_identical(prepared$reference$crosswalk_sha256,
+      paste0(openssl::sha256(charToRaw(pairwiseLLM:::pairwise_encode_json(canonical)))))
     receipt <- file.path(folder, "original.rds")
     saveRDS(list(pairs = study$pairs, reference = prepared$reference), receipt)
     if (study$spec$provider == "anthropic") {

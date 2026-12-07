@@ -17,8 +17,8 @@
 #'   When exporting, `research_export` gives the directory and the
 #'   `manifest_sha256` to retain separately for replay.
 #' @details This local operation publishes an immutable Batch provenance export
-#'   and reads the public prepared crosswalk. Use the reviewed wheel from the
-#'   package compatibility record. The recorded seal authenticates the preparation
+#'   and verifies the public file-backed crosswalk for that audit cut. Use the
+#'   reviewed wheel from the package compatibility record. The recorded seal authenticates the preparation
 #'   manifest, whose pair-source digest verifies the complete R schedule even when
 #'   the cut has zero results. The verified digest is returned in `provenance`.
 #'   A missing or incompatible seal, schedule or artifact stops import.
@@ -49,21 +49,21 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   backend <- pairwisellm_backend(executable)
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
 
-  # Publish the audit cut first. A concurrent retry can add a crosswalk row
-  # after this cut, so membership of the cut comes from the audit companions.
+  # Publish the audit cut first, then request the membership of that cut.
   report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
   bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
   source <- pairwise_batch_source_manifest(bundle$run_directory, run_id, source_manifest_sha256)
   schedule_sha <- pairwise_batch_verify_schedule(source$manifest, schedule)
-  crosswalk <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id)
-  links <- pairwise_batch_links(crosswalk$data, schedule, backend$schemas$batch_crosswalk,
+  crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, bundle$run_directory,
+                                             source_manifest_sha256, bundle$manifest)
+  links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk,
                                source_manifest_sha256)
   if (identical(source$manifest[["native_comparative"]], TRUE)) {
     ref <- pairwise_read_native_batch_ref(store)
     if (!identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256) ||
         !identical(ref$schedule_sha256, schedule_sha)) pairwise_native_batch_error("the import reference")
     pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
-    pairwise_verify_native_batch_crosswalk(crosswalk$data, source$manifest, ref, backend$schemas)
+    pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
   }
   research_path <- NULL
   if (!is.null(research_dir)) {
@@ -90,8 +90,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
     store = store, run_id = run_id, run_status = report$run_status,
     schedule_sha256 = schedule_sha,
-    crosswalk_version = crosswalk$data$crosswalk_version,
-    presentation_version = crosswalk$data$presentation_version,
+    crosswalk_version = crosswalk$crosswalk_version,
+    presentation_version = crosswalk$presentation_version,
     manifest_path = report$data$manifest_path, manifest = bundle$manifest
   )
   imported <- list(mapping_version = 1L, provenance = provenance, crosswalk = links,
@@ -301,8 +301,8 @@ pairwise_batch_conflict_members <- function(controls, member_keys, high_water_ma
   member_keys %in% keys
 }
 
-pairwise_batch_links <- function(data, schedule, schema, seal) {
-  fail <- function() pairwise_batch_import_error("prepared occurrence crosswalk")
+pairwise_batch_links <- function(data, schedule, schema, seal,
+                                 fail = function() pairwise_batch_import_error("prepared occurrence crosswalk")) {
   if (!identical(data[["crosswalk_version"]], schema) ||
       !identical(data[["source_manifest_sha256"]], seal) ||
       !is.integer(data[["presentation_version"]]) || !data$presentation_version %in% 1:2 ||
@@ -319,17 +319,19 @@ pairwise_batch_links <- function(data, schedule, schema, seal) {
   uid <- vapply(links, `[[`, "", "pair_uid")
   attempt <- vapply(links, `[[`, 0L, "attempt_number")
   initial <- links[attempt == 1L]
+  initial_uid <- uid[attempt == 1L]
+  if (is.null(schedule)) schedule <- initial
   schedule_uid <- vapply(schedule, `[[`, "", "pair_uid")
   if (anyDuplicated(vapply(links, `[[`, "", "attempt_id")) ||
       anyDuplicated(vapply(links, `[[`, "", "member_key")) ||
       anyDuplicated(data.frame(uid, attempt)) ||
       anyDuplicated(vapply(initial, `[[`, "", "task_id")) ||
       anyDuplicated(vapply(initial, `[[`, "", "request_uid")) ||
-      length(initial) != length(schedule) || !setequal(uid[attempt == 1L], schedule_uid)) fail()
+      length(initial) != length(schedule) || !setequal(initial_uid, schedule_uid)) fail()
 
   scheduled <- match(uid, schedule_uid)
-  parent <- match(uid, uid[attempt == 1L])
-  if (anyNA(scheduled)) fail()
+  parent <- match(uid, initial_uid)
+  if (anyNA(scheduled) || anyNA(parent)) fail()
   for (i in seq_along(links)) {
     if (!pairwise_batch_same(links[[i]], schedule[[scheduled[i]]], identity) ||
         !pairwise_batch_same(links[[i]], initial[[parent[i]]], c("task_id", "request_uid"))) fail()
