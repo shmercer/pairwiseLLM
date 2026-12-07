@@ -1,10 +1,12 @@
 """Run the focused Linux check with the socket filter used by rubricLLM #8."""
 
+import compileall
 import errno
 import os
 import socket
 import subprocess
 import sys
+import sysconfig
 from ctypes import CDLL, c_char_p, c_int, c_uint, c_uint32, c_void_p
 from pathlib import Path
 
@@ -54,6 +56,12 @@ if __name__ == "__main__":
 
     os.chdir(os.environ["HOME"])
     block_sockets()
+    # The R launcher disables bytecode writes for each fresh console process.
+    # Compile the verified environment once under the same socket filter.
+    if not compileall.compile_dir(sysconfig.get_path("purelib"), quiet=1):
+        raise SystemExit("Could not compile the installed backend environment.")
+    print("Installed backend bytecode compiled.", flush=True)
+
     subprocess.run(
         ["R", "CMD", "INSTALL", "--clean", "--install-tests", f"--library={library}", lane / "source"],
         check=True,
