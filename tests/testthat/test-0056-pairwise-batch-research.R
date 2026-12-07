@@ -50,23 +50,101 @@ p2_research_fixture <- function(dir, empty = FALSE) {
     cut = list(schema_version = 1L, source_manifest_sha256 = seal, event_high_water_mark = 9L,
                result_high_water_mark = if (empty) 0L else 4L, fact_high_water_mark = 0L,
                operation_count = 0L, member_receipt_count = 0L))
+  pairwiseLLM:::write_pairwise_wire(manifest, manifest_path)
+  bytes <- charToRaw(paste(vapply(links, pairwiseLLM:::pairwise_jsonl_line, ""), collapse = ""))
+  digest <- paste0(openssl::sha256(bytes))
+  relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
+  crosswalk_path <- file.path(run_dir, relative)
+  dir.create(dirname(crosswalk_path), recursive = TRUE, showWarnings = FALSE)
+  writeBin(bytes, crosswalk_path)
   list(
     import = function(path) import_pairwise_batch_results(input$pairs, input$run_id, store, seal,
                                                            research_dir = path),
-    backend = function(...) list(version = "0.1.0a3", schemas = list(
-      batch_audit = 1L, normalized_result = 1L, batch_crosswalk = 1L)),
-    query = function(backend, command, args, run_id) {
+    backend = function(...) list(version = "0.1.0a3", schemas = pairwiseLLM:::read_backend_pin()$schemas),
+    query = function(backend, command, args, run_id, ...) {
       if (identical(command, c("results", "provenance"))) {
         return(list(run_id = run_id, run_status = "running", artifacts = list(store = reported_store,
           export = manifest_path), data = list(manifest_path = manifest_path, manifest = manifest)))
       }
-      stopifnot(identical(command, c("batch", "crosswalk")))
-      list(data = list(crosswalk_version = 1L, presentation_version = 2L,
-                       source_manifest_sha256 = seal, rows = links))
+      stopifnot(identical(command, c("batch", "crosswalk")), "--file" %in% args,
+                paste0("--bundle-id=", bundle_id) %in% args)
+      list(artifacts = list(crosswalk = crosswalk_path), data = list(crosswalk_file_version = 1L,
+        row_schema = "batch-occurrence-link-v1", presentation_version = 2L,
+        source_manifest_sha256 = seal, row_count = length(links),
+        file = list(schema_version = 1L, sha256 = digest, relative_path = relative,
+                    media_type = "application/x-ndjson", byte_length = length(bytes)),
+        audit = list(schema_version = 1L, bundle_id = bundle_id, cut = manifest$cut,
+                     manifest_sha256 = p2_manifest_sha(manifest_path))))
     },
-    store = store, first_object = file.path(run_dir, files[[1L]]$artifact$relative_path)
+    store = store, crosswalk = crosswalk_path,
+    first_object = file.path(run_dir, files[[1L]]$artifact$relative_path)
   )
 }
+
+test_that("Batch import rejects inconsistent crosswalk evidence before scientific admission", {
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder)
+  change <- identity
+  local_mocked_bindings(pairwisellm_backend = fixture$backend,
+    pairwise_batch_query = function(backend, command, args, run_id, ...) {
+      report <- fixture$query(backend, command, args, run_id)
+      if (identical(command, c("batch", "crosswalk"))) change(report) else report
+    },
+    pairwise_batch_map = function(...) stop("Scientific mapping ran with unverified evidence"),
+    .package = "pairwiseLLM")
+  destination <- file.path(folder, "research cut")
+  wrong_sha <- strrep("c", 64L)
+  for (alter in list(
+    function(x) { x$data$row_schema <- "unknown"; x },
+    function(x) { x$data$source_manifest_sha256 <- wrong_sha; x },
+    function(x) { x$data$row_count <- 4L; x },
+    function(x) { x$data$audit$bundle_id <- wrong_sha; x },
+    function(x) { x$data$audit$cut$result_high_water_mark <- 1L; x },
+    function(x) { x$data$audit$manifest_sha256 <- wrong_sha; x },
+    function(x) { x$data$file$relative_path <- "../elsewhere"; x },
+    function(x) { x$artifacts$crosswalk <- fixture$first_object; x }
+  )) {
+    change <- alter
+    expect_error(fixture$import(destination), class = "pairwisellm_unverified_batch_import")
+    expect_false(dir.exists(destination))
+  }
+  change <- identity
+  bytes <- readBin(fixture$crosswalk, "raw", n = file.size(fixture$crosswalk))
+  bytes[length(bytes) - 3L] <- charToRaw("x")
+  writeBin(bytes, fixture$crosswalk)
+  expect_error(fixture$import(destination), class = "pairwisellm_unverified_batch_import")
+  expect_false(dir.exists(destination))
+})
+
+test_that("crosswalk identity is checked across decoded pages", {
+  skip_if_not_installed("fs")
+  fixture <- p2_synthetic_mapping()
+  n <- 257L
+  fields <- pairwiseLLM:::pairwise_batch_crosswalk_fields
+  ids <- sprintf("%03d", seq_len(n))
+  identity <- c("pair_uid", "pair_id", "trait_id", "original_order", "presented_order")
+  links <- lapply(seq_len(n), function(i) {
+    row <- fixture$links[[1L]][fields]
+    row[c("pair_uid", "task_id", "request_uid", "attempt_id", "member_key")] <-
+      list(ids[i], paste0("task-", ids[i]), paste0("request-", ids[i]), paste0("attempt-", ids[i]),
+           sprintf("%064d", i))
+    row
+  })
+  schedule <- lapply(links, `[`, identity)
+  links[[n]]$member_key <- links[[1L]]$member_key
+  path <- file.path(pairwiseLLM:::pairwise_base_dir(withr::local_tempdir()), "rows")
+  writeLines(vapply(links, pairwiseLLM:::pairwise_encode_json, ""), path, useBytes = TRUE)
+  artifact <- list(sha256 = p2_manifest_sha(path), byte_length = file.size(path))
+  fail <- function() stop("Could not read the crosswalk file")
+  rows <- pairwiseLLM:::pairwise_read_batch_crosswalk(path, artifact, n, fail)
+  expect_identical(rows, links)
+  expect_error(pairwiseLLM:::pairwise_read_batch_crosswalk(path, artifact, n - 1L, fail),
+               "Could not read the crosswalk file")
+  data <- list(crosswalk_version = 1L, presentation_version = 2L,
+               source_manifest_sha256 = fixture$seal, rows = rows)
+  expect_error(pairwiseLLM:::pairwise_batch_links(data, schedule, 1L, fixture$seal),
+               class = "pairwisellm_unverified_batch_import")
+})
 
 test_that("research replay retains the accepted import and exact v1.6.0 binary rows", {
   folder <- withr::local_tempdir()

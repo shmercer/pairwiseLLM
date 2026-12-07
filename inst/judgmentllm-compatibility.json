@@ -3,12 +3,20 @@
   "backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
-    "commit": "b8ba0997b3e404c36ce9e85ba3a9cc72e5c208cd",
+    "commit": "f86a497fa98721938450bde557329652596f1c08",
     "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
-    "wheel_sha256": "e787fa404fb4536e5f9c592bf3847c4d5ba749f16a4d6906b9c0fc062d0b2571"
+    "wheel_sha256": "40d068ea1010e771247c8b7bb0f4ac8624db8d7314698b18c6618489631dba59"
   },
   "previous_backends": {
+    "gemini_preparation": {
+      "name": "judgmentllm",
+      "version": "0.1.0a3",
+      "commit": "b8ba0997b3e404c36ce9e85ba3a9cc72e5c208cd",
+      "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+      "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+      "wheel_sha256": "e787fa404fb4536e5f9c592bf3847c4d5ba749f16a4d6906b9c0fc062d0b2571"
+    },
     "anthropic_preparation": {
       "name": "judgmentllm",
       "version": "0.1.0a3",
@@ -31,6 +39,8 @@
     "stderr_event": 1,
     "prepared_request_preview": 1,
     "batch_crosswalk": 1,
+    "batch_crosswalk_file": 1,
+    "batch_crosswalk_row": "batch-occurrence-link-v1",
     "batch_audit": [1, 2, 3, 4],
     "normalized_result": 1,
     "live_provenance": 1,

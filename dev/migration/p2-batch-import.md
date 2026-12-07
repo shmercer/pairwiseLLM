@@ -24,18 +24,45 @@ zero results and after the original JSONL has been removed. The supported
 executable Batch manifests are 12–16.
 
 The importer invokes `results provenance` to publish a local immutable cut
-and then reads `batch crosswalk` version 1. It checks the run and preparation
-seal, every scheduled occurrence and both item orders, and the attempt,
+and then selects it with `batch crosswalk --file --bundle-id`. It checks the
+run, preparation seal, audit identity and cut against the saved audit manifest.
+It verifies the crosswalk path, byte length, SHA-256 and row count before
+checking every scheduled occurrence and both item orders, and the attempt,
 request, task, shard and member identities. It verifies the byte length,
 SHA-256 and row count of the canonical results, members, jobs and controls JSONL
-companions. A retry committed after the export is outside that cut, even
-when it appears in the later crosswalk. Results require an attempt in the
+companions. The named crosswalk excludes retries committed after the cut.
+Results require an attempt in the
 cut and must independently agree on run, manifest, request, task, source
 pair, criterion, lineage and original and presented item orders. Joins use
 IDs throughout. The supported public manifest formats are Batch audit 1–4
 with normalized result schema 1. This implementation keeps the inspected
-cut in memory and uses a bounded CLI response. Hosted large-cut scaling
-and cross-platform qualification are separate work.
+cut in memory and uses a bounded CLI response.
+
+### File-backed verification (#368)
+
+Preparation and status use `batch crosswalk --file` with the [reviewed wheel
+from JudgmentLLM #166](https://github.com/shmercer/judgmentLLM/blob/f86a497fa98721938450bde557329652596f1c08/docs/cli-spec.md#prepared-batch-occurrence-crosswalk).
+The CLI sends a descriptor through the existing 8 MiB control channel.
+R verifies a private temporary copy in fixed-size byte reads and decodes
+the authenticated JSONL in pages. The public return values still materialize
+the decoded rows for inspection. Native preparation references retain the V1
+digest of the initial membership. The reviewed wheel can reopen references
+from the earlier OpenAI, Anthropic and Gemini preparation pins.
+
+The scale fixture in `0062` is opt-in. Install the pinned wheel with its locked
+`openai`, `anthropic` and `google` extras, and install pairwiseLLM with tests.
+In the isolated offline environment, point `PAIRWISELLM_TEST_JUDGMENTLLM`
+at the installed console and `PAIRWISELLM_TEST_GEMINI_FIXTURE` at
+`scripts/gemini_batch_fixture.py` from the exact JudgmentLLM source archive.
+Run `testthat::test_package("pairwiseLLM", filter = "^0062-")` under the
+same socket filter used in the [installed lane](p1-installed-check.md).
+The upstream test fixture supplies in-process synthetic responses for a single
+shard. Preparation, reopening and the named audit import use the installed
+CLI normally, with the original inputs removed before reopening.
+
+This slice covers a crosswalk above 8 MiB and synthetic partial results.
+The 64 MiB research format and replay above that threshold, representative
+study-scale qualification and native macOS and Windows checks remain separate.
 
 The return value carries `mapping_version = 1L`, the expected installation
 pin and observed version, the store, run, sealed manifest and schedule digests, bundle ID,

@@ -43,8 +43,8 @@ Import a sealed JudgmentLLM comparative Batch result cut
 }
 \details{
 This local operation publishes an immutable Batch provenance export
-and reads the public prepared crosswalk. Use the reviewed wheel from the
-package compatibility record. The recorded seal authenticates the preparation
+and verifies the public file-backed crosswalk for that audit cut. Use the
+reviewed wheel from the package compatibility record. The recorded seal authenticates the preparation
 manifest, whose pair-source digest verifies the complete R schedule even when
 the cut has zero results. The verified digest is returned in \code{provenance}.
 A missing or incompatible seal, schedule or artifact stops import.

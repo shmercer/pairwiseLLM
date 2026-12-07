@@ -47,9 +47,9 @@ Prepare and inspect a native comparative Batch locally
 \details{
 Preparation invokes the installed CLI's offline Batch prepare
 once and publishes \code{pairwise-batch.json} in the new store after verifying
-its seal and all scheduled members. If interrupted, retain the store and
-inspect the supplied run ID with the installed CLI's plain local Batch
-status.
+its seal and all scheduled members through the public file-backed crosswalk.
+If interrupted, retain the store and inspect the supplied run ID with the
+installed CLI's plain local Batch status.
 
 Gemini uses the offline V16 format for the local provenance export.
 The native comparative seal disables remote controls.
@@ -57,8 +57,8 @@ The native comparative seal disables remote controls.
 In a fresh R session, status uses the run ID and seal from the original R
 reference. The store receipt, sealed preparation and
 \code{data$source_manifest_sha256} from the local status response must match
-that reference. Status also verifies the mapping through the local
-crosswalk. The backend can report \code{"submitted"}
+that reference. Status verifies the initial mapping against the reference
+and can also return linked committed retry attempts. The backend can report \code{"submitted"}
 for a local seal. Use \code{data$batch$accepted_jobs} to distinguish remote
 acceptance. At preparation this count is zero.
 

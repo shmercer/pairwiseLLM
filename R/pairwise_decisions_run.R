@@ -98,6 +98,7 @@ pairwise_decisions_read_run_ref <- function(reference) {
   if (!backend_json_object(ref) || anyDuplicated(names(ref)) || !setequal(names(ref), fields) ||
       !identical(ref$kind, "pairwise_grouped_decisions_run") || !identical(ref$schema_version, 1L) ||
       !(identical(ref$backend, pin$backend) ||
+        identical(ref$backend, pin$previous_backends$gemini_preparation) ||
         identical(ref$backend, pin$previous_backends$openai_preparation) ||
         identical(ref$backend, pin$previous_backends$anthropic_preparation) ||
         identical(ref$backend, previous)) || !pairwise_id(ref$run_id) ||

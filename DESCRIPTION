@@ -187,6 +187,7 @@ Collate:
     'openai_params.R'
     'pairing.R'
     'pairwiseLLM-package.R'
+    'pairwise_batch_crosswalk.R'
     'pairwise_batch_import.R'
     'pairwise_batch_research.R'
     'pairwise_decisions_import.R'

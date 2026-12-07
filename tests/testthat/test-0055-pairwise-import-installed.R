@@ -1,12 +1,3 @@
-p2_cli <- function(executable, command, store, ..., status = 0L) {
-  result <- pairwiseLLM:::run_backend_process(executable,
-    c(command, paste0("--store=", store), "--run=001", ..., "--json"))
-  expect_true(result$status %in% status, info = paste(command, collapse = " "))
-  response <- pairwiseLLM:::parse_backend_control(result$stdout, paste(command, collapse = " "))
-  expect_identical(response$run_id, "001")
-  response
-}
-
 test_that("the installed V3 CLI proves all thirteen official criterion mappings at zero results", {
   executable <- p2_console()
   folder <- withr::local_tempdir()
@@ -115,9 +106,22 @@ test_that("installed synthetic Batch results reconcile shuffled outcomes and a c
   expect_identical(build_bt_data(first$model), p2_frozen_binary())
   repeated <- first$crosswalk[[match("004", vapply(first$crosswalk, `[[`, "", "pair_uid"))]]
   expect_false(identical(repeated$request_uid, first$crosswalk[[1L]]$request_uid))
-  p2_cli(executable, c("batch", "resume"), store, paste0("--config=", config),
-         paste0("--mock-fixture=", fixture), paste0("--retry-task=", repeated$task_id),
-         "--retry-id=p2-synthetic-retry", status = c(0L, 3L))
+  run_process <- pairwiseLLM:::run_backend_process
+  frozen <- with_mocked_bindings(
+    import_pairwise_batch_results(pairs, "001", store, seal, executable),
+    run_backend_process = function(executable, args, ...) {
+      response <- run_process(executable, args, ...)
+      if (identical(head(args, 2L), c("results", "provenance"))) {
+        p2_cli(executable, c("batch", "resume"), store, paste0("--config=", config),
+               paste0("--mock-fixture=", fixture), paste0("--retry-task=", repeated$task_id),
+               "--retry-id=p2-synthetic-retry", status = c(0L, 3L))
+      }
+      response
+    }, .package = "pairwiseLLM"
+  )
+  expect_identical(frozen$crosswalk, first$crosswalk)
+  expect_identical(frozen$model, first$model)
+  expect_identical(frozen$audit$results, first$audit$results)
   retry_cut <- file.path(folder, "retry research cut")
   second <- import_pairwise_batch_results(pairs, "001", store, seal, executable, retry_cut)
   expect_length(second$crosswalk, 5L)
