@@ -120,9 +120,8 @@ p2_cli <- function(executable, command, store, ..., status = 0L) {
   response
 }
 
-p2_research_fixture <- function(dir, empty = FALSE, edit = identity) {
+p2_research_fixture <- function(dir, empty = FALSE, edit = identity, input = p2_synthetic_mapping()) {
   skip_if_not_installed("fs")
-  input <- p2_synthetic_mapping()
   store <- file.path(dir, "local store")
   dir.create(store)
   # The CLI reports paths under the resolved store.
@@ -153,8 +152,7 @@ p2_research_fixture <- function(dir, empty = FALSE, edit = identity) {
     row
   })
   companions <- edit(list(results = raw, members = members, jobs = jobs, controls = list()))
-  files <- lapply(names(companions), function(name) {
-    rows <- companions[[name]]
+  write_artifact <- function(rows) {
     staged <- file.path(dir, "companion")
     write_rows <- function(con) {
       on.exit(close(con))
@@ -167,9 +165,13 @@ p2_research_fixture <- function(dir, empty = FALSE, edit = identity) {
     artifact <- file.path(run_dir, relative)
     dir.create(dirname(artifact), recursive = TRUE, showWarnings = FALSE)
     if (file.exists(artifact)) unlink(staged) else stopifnot(file.rename(staged, artifact))
+    list(schema_version = 1L, sha256 = digest, relative_path = relative,
+         media_type = "application/x-ndjson", byte_length = size)
+  }
+  files <- lapply(names(companions), function(name) {
+    rows <- companions[[name]]
     list(schema_version = 1L, name = paste0(name, ".jsonl"), rows = length(rows),
-         artifact = list(schema_version = 1L, sha256 = digest, relative_path = relative,
-                         media_type = "application/x-ndjson", byte_length = size))
+         artifact = write_artifact(rows))
   })
   bundle_id <- strrep("b", 64L)
   manifest_path <- file.path(run_dir, "batch", "audits", paste0(bundle_id, ".json"))
@@ -180,12 +182,8 @@ p2_research_fixture <- function(dir, empty = FALSE, edit = identity) {
                fact_high_water_mark = length(companions$controls),
                operation_count = 0L, member_receipt_count = 0L))
   pairwiseLLM:::write_pairwise_wire(manifest, manifest_path)
-  bytes <- charToRaw(paste(vapply(links, pairwiseLLM:::pairwise_jsonl_line, ""), collapse = ""))
-  digest <- paste0(openssl::sha256(bytes))
-  relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
-  crosswalk_path <- file.path(run_dir, relative)
-  dir.create(dirname(crosswalk_path), recursive = TRUE, showWarnings = FALSE)
-  writeBin(bytes, crosswalk_path)
+  crosswalk <- write_artifact(links)
+  crosswalk_path <- file.path(run_dir, crosswalk$relative_path)
   list(
     import = function(path, ...) import_pairwise_batch_results(input$pairs, input$run_id, store, seal,
                                                                 research_dir = path, ...),
@@ -200,8 +198,7 @@ p2_research_fixture <- function(dir, empty = FALSE, edit = identity) {
       list(artifacts = list(crosswalk = crosswalk_path), data = list(crosswalk_file_version = 1L,
         row_schema = "batch-occurrence-link-v1", presentation_version = 2L,
         source_manifest_sha256 = seal, row_count = length(links),
-        file = list(schema_version = 1L, sha256 = digest, relative_path = relative,
-                    media_type = "application/x-ndjson", byte_length = length(bytes)),
+        file = crosswalk,
         audit = list(schema_version = 1L, bundle_id = bundle_id, cut = manifest$cut,
                      manifest_sha256 = p2_manifest_sha(manifest_path))))
     },

@@ -166,7 +166,7 @@ pairwise_write_file <- function(path, write) {
     # even if a different writer claimed the destination while we staged it.
     if (!isTRUE(suppressWarnings(file.link(temp, target)))) fail()
   }, warning = function(w) fail(), error = function(e) {
-    if (inherits(e, "pairwisellm_invalid_spec")) stop(e)
+    if (inherits(e, c("pairwisellm_invalid_spec", "pairwisellm_unverified_batch_research"))) stop(e)
     fail()
   })
   invisible(path)

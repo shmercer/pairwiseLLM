@@ -137,7 +137,7 @@ test_that("replay requires the original seal and rejects every changed or missin
   unlink(manifest_path)
   pairwiseLLM:::write_pairwise_wire(manifest, manifest_path)
   expect_error(replay(), "manifest seal", class = "pairwisellm_unverified_batch_research")
-  manifest$schema_version <- 3L
+  manifest$schema_version <- 4L
   unlink(manifest_path)
   pairwiseLLM:::write_pairwise_wire(manifest, manifest_path)
   expect_error(replay(p2_manifest_sha(manifest_path)), "manifest format",
@@ -203,12 +203,12 @@ test_that("replay rejects a FIFO companion before trying to read it", {
 test_that("V2 replay preserves the frozen views, with or without full audit records", {
   folder <- withr::local_tempdir()
   fixture <- p2_research_fixture(folder, edit = function(audit) {
-    audit$controls <- p2_research_controls(3L, strrep("x", 300L))
+    audit$controls <- p2_research_controls(3L, strrep("x", 3000L))
     audit$results[[1L]]$explanation <- strrep("y", 600L)
     audit
   })
   local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
-    pairwise_batch_research_limit = 1024L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
+    pairwise_batch_research_limit = 8192L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
   destination <- file.path(folder, "export")
   imported <- fixture$import(destination)
   reference <- imported$research_export
@@ -247,14 +247,14 @@ test_that("V2 replay preserves the frozen views, with or without full audit reco
 
 test_that("ordinary import retains valid records above the V2 research line limit", {
   folder <- withr::local_tempdir()
-  note <- strrep("Synthetic explanation. ", 256L)
+  note <- strrep("Synthetic explanation. ", 512L)
   fixture <- p2_research_fixture(folder, edit = function(audit) {
     audit$results[[1L]]$explanation <- note
     audit
   })
   # Exercise the same boundaries with a small, valid result companion.
   local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
-    pairwise_batch_research_limit = 4096L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
+    pairwise_batch_research_limit = 8192L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
   path <- file.path(folder, "export")
   exported <- fixture$import(path)
   seal <- exported$research_export$manifest_sha256
@@ -276,9 +276,12 @@ test_that("ordinary import retains valid records above the V2 research line limi
 
 test_that("V2 replay rejects late corruption and inconsistent sealed evidence", {
   folder <- withr::local_tempdir()
-  fixture <- p2_research_fixture(folder)
+  fixture <- p2_research_fixture(folder, edit = function(audit) {
+    audit$results[[1L]]$explanation <- strrep("x", 8192L)
+    audit
+  })
   local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
-    pairwise_batch_research_limit = 256L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
+    pairwise_batch_research_limit = 8192L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
   path <- file.path(folder, "export")
   seal <- fixture$import(path)$research_export$manifest_sha256
   manifest_path <- file.path(path, "manifest.json")
@@ -321,6 +324,9 @@ test_that("V2 replay rejects late corruption and inconsistent sealed evidence", 
   expect_error(replay(reseal(update_results())), "scientific evidence",
                class = "pairwisellm_unverified_batch_research")
   writeBin(original, results)
+  # Read a legacy V2 snapshot above the current switch to paged snapshots.
+  local_mocked_bindings(pairwise_batch_research_limit = 256L, .package = "pairwiseLLM")
+  expect_identical(replay(reseal(manifest))$bt_data, p2_frozen_binary())
 
   snapshot_path <- file.path(path, "scientific.rds")
   snapshot <- readRDS(snapshot_path)
@@ -336,6 +342,158 @@ test_that("V2 replay rejects late corruption and inconsistent sealed evidence", 
                         .package = "pairwiseLLM")
   expect_error(replay(reseal(manifest)), "scientific evidence",
                class = "pairwisellm_unverified_batch_research")
+})
+
+test_that("paged snapshots preserve the frozen research views, including empty sections", {
+  folder <- withr::local_tempdir()
+  for (empty in c(FALSE, TRUE)) {
+    source <- file.path(folder, as.character(empty))
+    dir.create(source)
+    fixture <- p2_research_fixture(source, empty = empty)
+    local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+      pairwise_batch_research_limit = 256L, pairwise_batch_io_block = 128L,
+      pairwise_batch_snapshot_page_bytes = 2048L, .package = "pairwiseLLM")
+    path <- file.path(source, "export")
+    imported <- fixture$import(path)
+    seal <- imported$research_export$manifest_sha256
+    manifest <- jsonlite::read_json(file.path(path, "manifest.json"))
+    expect_identical(manifest$schema_version, 3L)
+    expect_equal(manifest$snapshot$byte_length, file.size(file.path(path, "scientific.rds")))
+    expect_identical(manifest$snapshot$sha256, p2_manifest_sha(file.path(path, "scientific.rds")))
+    expect_identical(fixture$import(NULL), imported[setdiff(names(imported), "research_export")])
+
+    imported$research_export <- NULL
+    imported$provenance[c("store", "manifest_path")] <- NULL
+    unlink(fixture$store, recursive = TRUE)
+    moved <- file.path(source, "moved")
+    expect_true(file.rename(path, moved))
+    replayed <- replay_pairwise_batch_results(moved, seal)
+    expect_identical(replayed[names(imported)], imported)
+    expect_identical(replayed$bt_data, if (empty) p2_frozen_binary()[integer(), ] else p2_frozen_binary())
+    replayed$audit <- NULL
+    expect_identical(replay_pairwise_batch_results(moved, seal, include_audit = FALSE), replayed)
+  }
+})
+
+test_that("paged replay keeps duplicates and retry conflicts out of model input", {
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder, edit = function(audit) {
+    # Duplicate the original result after an unrelated attempt in a later page.
+    audit$results[[6L]] <- audit$results[[4L]]
+    # Record a conflict on the failed predecessor of the selected retry.
+    audit$controls <- list(list(schema_version = 1L, fact_seq = 1L, kind = "conflict",
+      entity_id = audit$members[[3L]]$preparation$member_key,
+      receipt_sha256 = strrep("f", 64L), record = list(schema_version = 1L, code = "conflicting_member")))
+    audit
+  })
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+    pairwise_batch_research_limit = 256L, pairwise_batch_snapshot_page_rows = 2L,
+    .package = "pairwiseLLM")
+  path <- file.path(folder, "export")
+  imported <- fixture$import(path)
+  replayed <- replay_pairwise_batch_results(path, imported$research_export$manifest_sha256)
+  expect_identical(replayed$audit, imported$audit)
+  expect_identical(replayed$audit$results$disposition,
+    c("unresolved_success", "selected", "refused", "duplicate_attempt", "unknown_attempt", "duplicate_attempt"))
+  expect_identical(replayed$scientific$status, c("duplicate_attempt", "accepted", "conflict", "missing"))
+  expect_identical(replayed$model$attempt_id, "attempt-2")
+  expect_identical(replayed$bt_data, p2_frozen_binary()[2L, ])
+})
+
+test_that("paged replay checks the complete snapshot and named cut before returning model rows", {
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder)
+  map <- pairwiseLLM:::pairwise_batch_map
+  mapped <- FALSE
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+    pairwise_batch_research_limit = 256L, pairwise_batch_io_block = 128L,
+    pairwise_batch_snapshot_page_rows = 2L, pairwise_batch_map = function(...) {
+      mapped <<- TRUE
+      map(...)
+    }, .package = "pairwiseLLM")
+  path <- file.path(folder, "export")
+  seal <- fixture$import(path)$research_export$manifest_sha256
+  manifest_path <- file.path(path, "manifest.json")
+  manifest <- jsonlite::read_json(manifest_path)
+  snapshot <- file.path(path, "scientific.rds")
+  read_frames <- function() {
+    con <- file(snapshot, "rb")
+    on.exit(close(con))
+    frames <- list()
+    while (length(header <- readBin(con, "integer", 4L, size = 4L, endian = "big"))) {
+      frames[[length(frames) + 1L]] <- list(header = header,
+        payload = readBin(con, "raw", header[4L]))
+    }
+    frames
+  }
+  frames <- read_frames()
+  write_frames <- function(frames) {
+    con <- file(snapshot, "wb")
+    on.exit(close(con))
+    for (frame in frames) {
+      writeBin(frame$header, con, size = 4L, endian = "big")
+      writeBin(frame$payload, con)
+    }
+  }
+  reseal <- function(updated = manifest) {
+    updated$snapshot$byte_length <- file.size(snapshot)
+    updated$snapshot$sha256 <- p2_manifest_sha(snapshot)
+    unlink(manifest_path)
+    pairwiseLLM:::write_pairwise_wire(updated, manifest_path)
+    p2_manifest_sha(manifest_path)
+  }
+  replay <- function(digest = seal) replay_pairwise_batch_results(path, digest, include_audit = FALSE)
+  reject <- function(expr, match, should_map = FALSE) {
+    mapped <<- FALSE
+    expect_error(expr, match, class = "pairwisellm_unverified_batch_research")
+    expect_identical(mapped, should_map)
+  }
+  last <- length(frames)
+  changed <- frames
+  changed[[last]]$payload[1L] <- as.raw(0L)
+  write_frames(changed)
+  reject(replay(), "snapshot")
+  reject(replay(reseal()), "snapshot pages")
+
+  changed <- frames
+  changed[[last]]$header[4L] <- 8L * 1024L * 1024L + 1L
+  write_frames(changed)
+  reject(replay(reseal()), "snapshot pages")
+  write_frames(frames[c(2L, 1L, seq.int(3L, last))])
+  reject(replay(reseal()), "snapshot pages")
+  write_frames(frames)
+  wrong_count <- manifest
+  wrong_count$snapshot$rows$scientific <- 3L
+  reject(replay(reseal(wrong_count)), "snapshot pages")
+
+  replace_page <- function(i, edit) {
+    changed <- frames
+    changed[[i]]$payload <- serialize(edit(unserialize(frames[[i]]$payload)), NULL, version = 3L)
+    changed[[i]]$header[4L] <- length(changed[[i]]$payload)
+    write_frames(changed)
+  }
+  # The retry is in a different page from the initial member.
+  replace_page(3L, function(page) {
+    page[[1L]]$member_key <- unserialize(frames[[1L]]$payload)[[1L]]$member_key
+    page
+  })
+  reject(replay(reseal()), "scientific evidence")
+  replace_page(3L, function(page) {
+    page[[1L]]$shard_id <- "another-cut-shard"
+    page
+  })
+  reject(replay(reseal()), "scientific evidence")
+  replace_page(last, function(page) {
+    page$result <- 1 - page$result
+    page
+  })
+  reject(replay(reseal()), "scientific evidence", should_map = TRUE)
+
+  # A well-framed smaller model/BT view still contradicts the committed cut.
+  shortened <- manifest
+  shortened$snapshot$rows$model <- shortened$snapshot$rows$bt_data <- 2L
+  write_frames(frames[-c(last - 2L, last)])
+  reject(replay(reseal(shortened)), "snapshot pages", should_map = TRUE)
 })
 
 test_that("late source errors leave no research export and keep mapping behind validation", {
@@ -379,5 +537,12 @@ test_that("the final manifest commits only a complete research export", {
       write_file(path, write)
     }, .package = "pairwiseLLM")
   expect_error(fixture$import(destination), "Synthetic final publication failure")
+  expect_false(dir.exists(destination))
+  local_mocked_bindings(pairwise_batch_research_limit = 256L, .package = "pairwiseLLM")
+  expect_error(fixture$import(destination), "Synthetic final publication failure")
+  expect_false(dir.exists(destination))
+  local_mocked_bindings(pairwise_batch_snapshot_page_bytes = 64L, .package = "pairwiseLLM")
+  expect_error(fixture$import(destination), "snapshot page size",
+               class = "pairwisellm_unverified_batch_research")
   expect_false(dir.exists(destination))
 })

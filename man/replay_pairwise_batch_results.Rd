@@ -14,7 +14,7 @@ replay_pairwise_batch_results(path, manifest_sha256, include_audit = TRUE)
 reference. Retain this digest separately from the export.}
 
 \item{include_audit}{Include the full public audit records (the default).
-Set to \code{FALSE} to omit the audit view. For version 2, this retains only
+Set to \code{FALSE} to omit the audit view. For versions 2 and 3, this retains only
 audit fields needed to verify the frozen scientific inputs during replay.}
 }
 \value{
@@ -41,12 +41,14 @@ to require regular, non-symlink archive members before opening them. It
 restores frozen selections, missing and failed outcomes, and binary inputs
 from the export. Use the digest from the trusted import even when the file
 has been moved. Exports with companions and snapshot up to 64 MiB use
-version 1. Larger exports use version 2, which also commits the snapshot
-row counts and checks the frozen views against the verified audit and
-schedule. Research export and replay allow up to 8 MiB per JSONL line in
-a companion above 64 MiB.
-Verification uses fixed-size byte reads and local scratch space. The
-decoded scientific snapshot and returned views still occupy memory.
+version 1. A larger companion uses version 2. A larger snapshot uses
+version 3 with independently serialized pages of up to 8 MiB. Versions
+2 and 3 also commit the snapshot row counts and check the frozen views
+against the verified audit and schedule. Research export and replay
+allow up to 8 MiB per JSONL line in a companion above 64 MiB.
+Verification uses fixed-size byte reads and local scratch space.
+Version 3 checks the frozen views a page at a time. The schedule,
+crosswalk, audit indices and returned views still occupy memory.
 The manifest is limited to 8 MiB. Publication requires a local filesystem
 with hard-link support.
 }

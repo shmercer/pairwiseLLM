@@ -128,33 +128,61 @@ Replay expects the originally recorded digest.
 
 ### Large companions and snapshots (#368)
 
-Exports whose four companions and snapshot are each at most 64 MiB retain V1.
-When any one exceeds 64 MiB, the writer emits research schema V2 with the same
-files and mapping version. The snapshot descriptor also commits the row counts
-of `crosswalk`, `result_audit`, `scientific`, `model` and `bt_data`. The
-manifest limit remains 8 MiB. During research export and replay, a companion
-above 64 MiB has an 8 MiB limit on each JSONL line, excluding the LF delimiter.
+Exports whose four companions and legacy R snapshot are each at most 64 MiB
+retain V1. A companion above 64 MiB triggers V2 when the legacy snapshot fits
+within 64 MiB. A legacy snapshot above 64 MiB triggers V3. Existing V1 and
+V2 exports replay with their original manifest digests, including V2 exports
+with a legacy snapshot above 64 MiB. All three formats use the same paths
+and mapping version. During research export and replay, a companion above
+64 MiB has an 8 MiB limit on each JSONL line, excluding the LF delimiter.
 Import without a research export retains its original companion file ceiling
 of fewer than 2,147,483,647 bytes and follows that ceiling for record size.
 
 The reader verifies byte length, SHA-256, LF framing and committed JSONL row
 counts using 256 KiB byte reads and a private verified copy. The digests
-commit the exact file sequence. Normalized Batch result rows omit
-`result_seq`. The scientific mapper reconciles the member result declarations
-by attempt identity independently of file order. V2 replay checks the saved
-schedule commitment, global crosswalk identities, cut membership and controls.
-It checks the frozen result disposition order, scientific views and BT rows
-against the same mapping used at import before returning any of them.
+commit the exact file sequence. The pinned public normalized Batch result
+schema omits `result_seq`. The scientific mapper reconciles member result
+declarations by attempt identity and count across the entire cut. It verifies
+declarations against the cut high-water mark and retains conflicts and
+unresolved outcomes. V2 and V3 replay check the saved schedule commitment,
+global crosswalk identities, cut membership and controls. They check the
+frozen result disposition order, scientific views and BT rows against the
+same mapping used at import before returning any of them.
+
+The V2 and V3 snapshot descriptors commit the file length, SHA-256 and row
+counts of `crosswalk`, `result_audit`, `scientific`, `model` and `bt_data`.
+V3 stores those sections in that order in `scientific.rds`. Each page starts
+with four signed 32-bit big-endian integers for the one-based section,
+zero-based row offset, row count and payload byte length. The payload is one
+XDR R serialization (version 3) of up to 1,024 rows and 8 MiB. Empty sections
+have a single typed zero-row page. Use `replay_pairwise_batch_results()` to
+read the framed file. The writer measures the legacy serialization on disk
+and reduces a page's row count when its payload exceeds the cap. A single
+row above the page limit fails publication. The final manifest is the
+commit marker for both the frozen snapshot and the verified companions.
+
+V3 replay authenticates the whole file in a private scratch copy before
+decoding it. The first pass verifies every frame and recovers the crosswalk
+and schedule. After checking global identities and reconciling the Batch cut,
+the second pass compares each frozen page with the corresponding recomputed
+rows. This keeps decoding allocations for the saved derived views bounded
+by page size and catches semantic discrepancies even in the last page.
 
 `include_audit = FALSE` on import and replay omits the audit view. On import
-and V2 replay, each row is decoded and projected to the fields needed for
+and V2 or V3 replay, each audit row is decoded and projected to the fields needed for
 verification and scientific admission. The export always contains the exact
 unprojected companion bytes. The ingestion buffer and maximum line size are
 bounded. Scratch disk grows with the input file size. Materialized schedule,
 crosswalk, audit identity data and scientific views grow with the row count,
 and the default full audit view also retains decoded public record content.
-The R snapshot is streamed for verification and serialization, and is
-materialized when decoded.
+V1 and V2 decode their complete saved R object. V3 uses scratch disk for the
+authenticated copy and export staging, and its returned views and
+reconciliation still require R row indices and objects that fit in memory.
+The snapshot and research companion byte counts must fit exactly in an R
+double below 2^53. Page offsets and supported row counts are bounded by
+R's integer limit. The public control envelope and manifest reads remain
+limited to 8 MiB. The installed backend's own export resource use and the
+maximum practical run size remain separate from the R snapshot format.
 
 Install pairwiseLLM with tests and run the separate synthetic byte-boundary
 check with `PAIRWISELLM_TEST_LARGE_RESEARCH=true` and
@@ -162,9 +190,27 @@ check with `PAIRWISELLM_TEST_LARGE_RESEARCH=true` and
 control records to cross 64 MiB, retains the frozen repeat, reversal and
 retry cases, and replays in a fresh R process after moving the export and
 deleting the store. A change near the end of the large companion must fail.
-The fixture measures a file-size boundary and compact replay. Study row
-cardinality, R snapshot sizes at study scale and expected production resource
-use remain unqualified.
+Set `PAIRWISELLM_TEST_LARGE_SNAPSHOT=true` for the V3 case in the same file.
+It extends the frozen repeat, reversal and retry cut with 3,500 synthetic
+pending occurrences and long schedule IDs to put just the snapshot over
+64 MiB. It checks the descriptor and exact scientific and binary views,
+relocates the export, deletes the store, then verifies replay and late
+snapshot corruption in a fresh R process. The fixture reports import and
+replay elapsed time and Linux process peak RSS where available. The large
+byte fixtures use synthetic public files and exercise the R import and
+replay boundary. Expected production row cardinality and resource use
+remain unqualified.
+
+In the socket-blocked Linux check with R 4.6.2, the V3 snapshot was
+72,328,261 bytes. Compact import and export took 9.50 s with a process peak
+RSS of 301,584 kB. Fresh relocated replay took 8.27 s with a process peak
+RSS of 225,316 kB. The companion-only V2 fixture replayed 69,219,207 control
+bytes. All six files, including the manifests and their seals, matched
+the exact base `9444c084dccc3e7f7718b15b1e2c55d0105b9397` byte for byte in
+separate V1 and companion-only V2 compatibility checks.
+The installed-wheel retry case in `0055` also exercises V3 with small
+forced pages and verifies the named audit cut and exact replayed rows
+after removing the store.
 
 ## Reproducible fixture and verification
 
