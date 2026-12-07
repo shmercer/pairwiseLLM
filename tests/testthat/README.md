@@ -333,11 +333,12 @@ schedules and evidence. The
 describes the frozen v1.6.0 admission cases.
 
 Issue #352 reserves 0061 for local preparation and status of native OpenAI
-Responses and Anthropic Messages Batch through the pinned installed CLI. It
-checks both #39 study models per provider, all 13 independent criteria, both
-presentations and intentional
-repeats, and the strict winner-only payload from the public audit artifacts.
+Responses, Anthropic Messages and Gemini Developer Batch through the pinned
+installed CLI. It checks both #39 study models per provider, all 13 independent
+criteria, both presentations and intentional repeats, and the strict
+winner-only payload from the public audit artifacts.
 The synthetic cases exercise fresh R sessions, immutable mapping before
 import, and the remote-control rejections. See the
-[OpenAI](../../dev/migration/p4-openai-native-preparation.md) and
-[Anthropic](../../dev/migration/p4-anthropic-native-preparation.md) preparation records.
+[OpenAI](../../dev/migration/p4-openai-native-preparation.md),
+[Anthropic](../../dev/migration/p4-anthropic-native-preparation.md) and
+[Gemini](../../dev/migration/p4-gemini-native-preparation.md) preparation records.

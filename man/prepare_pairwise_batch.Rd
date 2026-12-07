@@ -14,12 +14,14 @@ pairwise_batch_status(reference, executable = NULL)
 Use \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"} on OpenAI Responses with
 mechanism \code{"openai.responses.text.format"}, or \code{"claude-haiku-5-5"} or
 \code{"claude-sonnet-5-5"} on Anthropic Messages with mechanism
-\code{"anthropic.messages.output_config.format"}. Use the original #39
-criterion and prompt files, explicit \code{"native"} output, cache \code{"off"},
+\code{"anthropic.messages.output_config.format"}, or \code{"gemini-3.5-flash-lite"}
+or \code{"gemini-3.8-flash"} on Gemini Developer \code{"models.generate_content"}
+with mechanism \code{"gemini.generate_content.response_json_schema"}. Use the
+original #39 criterion and prompt files, explicit \code{"native"} output, cache \code{"off"},
 independent forced choices and a 2,048 token cap. Leave reasoning,
-temperature, top-p and service tier unset. For Anthropic, leave account
-scope unset, keep output ordered together, and omit \code{strict_capabilities}
-or set it to \code{FALSE}.}
+temperature, top-p and service tier unset. For Anthropic and Gemini, leave
+account scope unset, keep output ordered together, and omit
+\code{strict_capabilities} or set it to \code{FALSE}. Use default concurrency for Gemini.}
 
 \item{pairs}{The original scientific schedule in the same order and form
 passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the spec's pair source.}
@@ -48,6 +50,9 @@ once and publishes \code{pairwise-batch.json} in the new store after verifying
 its seal and all scheduled members. If interrupted, retain the store and
 inspect the supplied run ID with the installed CLI's plain local Batch
 status.
+
+Gemini uses the offline V16 format for the local provenance export.
+The native comparative seal disables remote controls.
 
 In a fresh R session, status uses the run ID and seal from the original R
 reference. The store receipt, sealed preparation and
