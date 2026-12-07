@@ -200,6 +200,26 @@ test_that("the pinned console seals each #39 criterion and prepares each present
   }
 })
 
+test_that("strict Anthropic Batch capabilities are rejected before claiming the store", {
+  executable <- p2_console()
+  folder <- withr::local_tempdir()
+  study <- p4_study_spec(folder, "claude-haiku-5-5")
+  store <- file.path(folder, "private store")
+  spec <- study$spec
+  spec$strict_capabilities <- TRUE
+
+  expect_error(prepare_pairwise_batch(spec, study$pairs, "001", store, executable),
+               "strict_capabilities", class = "pairwisellm_invalid_spec")
+  expect_false(file.exists(store))
+
+  spec$strict_capabilities <- FALSE
+  prepared <- prepare_pairwise_batch(spec, study$pairs, "001", store, executable)
+  expect_true(file.exists(file.path(store, "pairwise-batch.json")))
+  expect_identical(prepared$reference$store, pairwiseLLM:::pairwise_base_dir(store))
+  expect_identical(prepared$data$batch$accepted_jobs, 0L)
+  expect_identical(vapply(prepared$crosswalk, `[[`, "", "pair_uid"), study$pairs$pair_uid)
+})
+
 test_that("native Batch rejects unsupported routes and preserves the sealed local run", {
   executable <- p2_console()
   folder <- withr::local_tempdir()

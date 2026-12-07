@@ -18,7 +18,8 @@ mechanism \code{"openai.responses.text.format"}, or \code{"claude-haiku-5-5"} or
 criterion and prompt files, explicit \code{"native"} output, cache \code{"off"},
 independent forced choices and a 2,048 token cap. Leave reasoning,
 temperature, top-p and service tier unset. For Anthropic, leave account
-scope unset and keep output ordered together.}
+scope unset, keep output ordered together, and omit \code{strict_capabilities}
+or set it to \code{FALSE}.}
 
 \item{pairs}{The original scientific schedule in the same order and form
 passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the spec's pair source.}

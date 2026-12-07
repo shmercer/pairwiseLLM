@@ -8,7 +8,8 @@
 #'   criterion and prompt files, explicit `"native"` output, cache `"off"`,
 #'   independent forced choices and a 2,048 token cap. Leave reasoning,
 #'   temperature, top-p and service tier unset. For Anthropic, leave account
-#'   scope unset and keep output ordered together.
+#'   scope unset, keep output ordered together, and omit `strict_capabilities`
+#'   or set it to `FALSE`.
 #' @param pairs The original scientific schedule in the same order and form
 #'   passed to [write_pairwise_pairs()] for the spec's pair source.
 #' @param run_id Exact character ID for the original JudgmentLLM run.
@@ -147,6 +148,9 @@ pairwise_native_batch_check_spec <- function(wire) {
   }
   if (identical(wire$provider, "anthropic") && !is.null(wire$account_scope)) {
     pairwise_config_error("account_scope", "leave account scope unset for Anthropic Messages Batch")
+  }
+  if (identical(wire$provider, "anthropic") && isTRUE(wire$strict_capabilities)) {
+    pairwise_config_error("strict_capabilities", "omit it or set it to FALSE for offline Anthropic Messages Batch")
   }
   if (isTRUE(wire$allow_ties) || isTRUE(wire$execution$explanations) ||
       !identical(wire$execution$grouping %||% "independent", "independent") ||

@@ -32,7 +32,8 @@ cut <- import_pairwise_batch_results(
 ```
 
 For Sonnet, use `claude-sonnet-5-5` and a separate new store and run ID.
-Leave account scope, tier, sampling and explicit reasoning unset. The sealed
+Leave account scope, tier, sampling and explicit reasoning unset. Omit
+`strict_capabilities` or set it to `FALSE`. The sealed
 Messages body uses `service_tier = "standard_only"` and `stream = FALSE`.
 The `output_config.format` schema is a closed JSON object with the single
 required string `winner_id` and aliases `essay_01` and `essay_02`.
