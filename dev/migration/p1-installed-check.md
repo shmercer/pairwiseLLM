@@ -23,12 +23,13 @@ backend commit and also checks the pinned lockfile digest before dependency
 resolution. Both the P1 and P2 tests run against the current wheel.
 
 The check installs the committed pairwiseLLM source into a fresh R library.
-It generates the synthetic [V3 comparative live cuts](p2-batch-import.md#v3-comparative-live-import)
-with the verified installed console. It loads the installed R namespace
-before opting into the console tests and runs `^(005[0-9]|006[01])-` under both
-`C` and `C.UTF-8`. Each run must exercise all twelve
-files with zero skips, warnings or failures. The R test process starts with a
-cleared environment and a temporary home. Linux socket isolation applies to
+It runs `^(005[0-9]|006[01])-` concurrently under `C` and `C.UTF-8`. Each
+locale generates its own synthetic
+[V3 comparative live cuts](p2-batch-import.md#v3-comparative-live-import)
+with the verified installed console so audit writes use independent stores.
+Each R test process loads the installed namespace and exercises all twelve
+files with zero skips, warnings or failures. Each starts with a cleared
+environment and its own temporary home. Linux socket isolation applies to
 the package install, R tests and their subprocesses. The existing tests
 exercise the installed launcher, synthetic credential sentinels, both
 presentation orders, and offline preview and preparation, including
