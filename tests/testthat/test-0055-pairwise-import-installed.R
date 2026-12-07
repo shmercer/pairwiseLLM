@@ -123,7 +123,12 @@ test_that("installed synthetic Batch results reconcile shuffled outcomes and a c
   expect_identical(frozen$model, first$model)
   expect_identical(frozen$audit$results, first$audit$results)
   retry_cut <- file.path(folder, "retry research cut")
-  second <- import_pairwise_batch_results(pairs, "001", store, seal, executable, retry_cut)
+  second <- with_mocked_bindings(
+    import_pairwise_batch_results(pairs, "001", store, seal, executable, retry_cut),
+    pairwise_batch_research_limit = 256L, pairwise_batch_snapshot_page_rows = 2L,
+    .package = "pairwiseLLM"
+  )
+  expect_identical(jsonlite::read_json(file.path(retry_cut, "manifest.json"))$schema_version, 3L)
   expect_length(second$crosswalk, 5L)
   retry <- second$crosswalk[[which(vapply(second$crosswalk, `[[`, 0L, "attempt_number") == 2L)]]
   expect_identical(retry$pair_uid, "004")

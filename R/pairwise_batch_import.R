@@ -107,7 +107,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                    audit = list(results = out$result_audit, members = members, jobs = jobs,
                                 controls = controls), scientific = out$scientific, model = out$model)
   if (!is.null(research_path)) {
-    imported$research_export <- pairwise_batch_publish_research(imported, research_dir)
+    imported$research_export <- pairwise_batch_publish_research(imported, research_dir, crosswalk)
     published <- TRUE
   }
   if (!include_audit) imported$audit <- NULL
