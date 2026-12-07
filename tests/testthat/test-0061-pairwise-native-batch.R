@@ -28,6 +28,20 @@ p4_store_snapshot <- function(store) {
   vapply(paths[!endsWith(paths, "-shm")], p2_manifest_sha, "")
 }
 
+p4_fresh_status <- function(receipt, executable) {
+  output <- tempfile("fresh-status-", tmpdir = dirname(receipt))
+  process <- processx::run(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e",
+    paste0("args <- commandArgs(TRUE); library(pairwiseLLM); ",
+           "original <- readRDS(args[1L]); ",
+           "status <- tryCatch(pairwise_batch_status(original$reference, args[2L]), error = identity); ",
+           "saveRDS(status, args[3L])"),
+    receipt, executable, output),
+    env = c("current", R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)),
+    error_on_status = FALSE, timeout = 30000L)
+  expect_identical(process$status, 0L, info = process$stderr)
+  readRDS(output)
+}
+
 test_that("the pinned console seals each #39 criterion and prepares each presentation once", {
   executable <- p2_console()
   run_process <- pairwiseLLM:::run_backend_process
@@ -68,27 +82,24 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     expect_error(prepare_pairwise_batch(study$spec, pairs, run_id, store, executable),
                  "new directory", class = "pairwisellm_invalid_spec")
     expect_identical(p4_store_snapshot(store), before)
+    receipt <- file.path(folder, "original.rds")
+    saveRDS(list(pairs = pairs, reference = ref), receipt)
     expect_true(all(unlink(study$paths) == 0L))
     expect_false(any(file.exists(study$paths)))
     before <- p4_store_snapshot(store)
     if (nzchar(system.file("tests", package = "pairwiseLLM")) &&
         !isTRUE(getOption("pkgload.test"))) {
-      output <- file.path(folder, "fresh-status.rds")
-      process <- processx::run(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e",
-        paste0("args <- commandArgs(TRUE); ",
-               "library(pairwiseLLM); saveRDS(pairwise_batch_status(args[1L], args[2L]), args[3L])"),
-        store, executable, output),
-        env = c("current", R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)),
-        error_on_status = FALSE, timeout = 30000L)
-      expect_identical(process$status, 0L, info = process$stderr)
-      expect_identical(readRDS(output), prepared)
+      expect_identical(p4_fresh_status(receipt, executable), prepared)
     }
+    original <- readRDS(receipt)
+    ref <- original$reference
     commands <- character()
-    expect_identical(pairwise_batch_status(store, executable), prepared)
+    expect_identical(pairwise_batch_status(original$reference, executable), prepared)
     expect_identical(commands, c("--version", "batch status", "batch crosswalk"))
     expect_identical(p4_store_snapshot(store), before)
 
-    imported <- import_pairwise_batch_results(pairs, run_id, store, ref$source_manifest_sha256, executable)
+    imported <- import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
+                                               ref$source_manifest_sha256, executable)
     expect_identical(imported$crosswalk, links)
     expect_identical(imported$scientific$status, rep("missing", 39L))
     expect_equal(nrow(build_bt_data(imported$model)), 0)
@@ -144,7 +155,8 @@ test_that("the pinned console seals each #39 criterion and prepares each present
 
     changed <- pairs
     changed$repetition_index[3L] <- 2L
-    expect_error(import_pairwise_batch_results(changed, run_id, store, ref$source_manifest_sha256, executable),
+    expect_error(import_pairwise_batch_results(changed, ref$run_id, ref$store,
+                                               ref$source_manifest_sha256, executable),
                  "preparation schedule commitment", class = "pairwisellm_unverified_batch_import")
   }
 })
@@ -202,12 +214,14 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
     altered <- ref
     altered[[field]] <- strrep("a", 64L)
     write_ref(altered)
-    expect_error(pairwise_batch_status(store, executable), "preparation schedule commitment|sealed schedule")
+    expect_error(pairwise_batch_status(ref, executable), "original preparation reference")
+    expect_error(pairwise_batch_status(altered, executable), "preparation schedule commitment|sealed schedule")
   }
   altered <- ref
   altered$run_id <- "unknown"
   write_ref(altered)
-  missing <- expect_error(pairwise_batch_status(store, executable), class = "pairwisellm_backend_command_error")
+  expect_error(pairwise_batch_status(ref, executable), "original preparation reference")
+  missing <- expect_error(pairwise_batch_status(altered, executable), class = "pairwisellm_backend_command_error")
   expect_identical(missing$category, "not_found")
   write_ref(ref)
 
@@ -221,8 +235,56 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
     }
     response
   }, .package = "pairwiseLLM")
-  expect_error(pairwise_batch_status(store, executable), "sealed schedule and crosswalk",
+  expect_error(pairwise_batch_status(ref, executable), "sealed schedule and crosswalk",
                class = "pairwisellm_unverified_native_batch")
   expect_error(import_pairwise_batch_results(pairs, "001", store, ref$source_manifest_sha256, executable),
                "sealed schedule and crosswalk", class = "pairwisellm_unverified_native_batch")
+})
+
+test_that("the retained reference rejects same-path replacements with the same schedule and run ID", {
+  executable <- p2_console()
+  folder <- withr::local_tempdir()
+  study <- p4_study_spec(folder)
+  store <- file.path(folder, "store")
+  original_store <- file.path(folder, "original-store")
+  run_id <- "001"
+  prepared <- prepare_pairwise_batch(study$spec, study$pairs, run_id, store, executable)
+  receipt <- file.path(folder, "original.rds")
+  saveRDS(list(pairs = study$pairs, reference = prepared$reference), receipt)
+  expect_true(file.rename(store, original_store))
+  original <- readRDS(receipt)
+  ref <- original$reference
+  expect_error(pairwise_batch_status(ref$store, executable), "original preparation reference",
+               class = "pairwisellm_unverified_native_batch")
+
+  for (model in c("gpt-6-luna", "gpt-6.1-terra")) {
+    study$spec$model <- model
+    replacement <- prepare_pairwise_batch(study$spec, study$pairs, run_id, store, executable)
+    expect_identical(replacement$reference[c("store", "run_id", "schedule_sha256")],
+                     ref[c("store", "run_id", "schedule_sha256")])
+    expect_false(identical(replacement$reference$source_manifest_sha256, ref$source_manifest_sha256))
+    expect_identical(pairwise_batch_status(replacement$reference, executable), replacement)
+    expect_error(pairwise_batch_status(ref, executable), "original preparation reference",
+                 class = "pairwisellm_unverified_native_batch")
+    expect_error(import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
+                                               ref$source_manifest_sha256, executable),
+                 "audit cut and preparation seal", class = "pairwisellm_unverified_batch_import")
+    # Even a matching receipt in the replacement cannot authenticate its manifest.
+    expect_true(file.copy(file.path(original_store, "pairwise-batch.json"),
+                          file.path(store, "pairwise-batch.json"), overwrite = TRUE))
+    expect_error(pairwise_batch_status(ref, executable), "preparation schedule commitment",
+                 class = "pairwisellm_unverified_batch_import")
+    if (model == "gpt-6.1-terra" && nzchar(system.file("tests", package = "pairwiseLLM")) &&
+        !isTRUE(getOption("pkgload.test"))) {
+      expect_s3_class(p4_fresh_status(receipt, executable), "pairwisellm_unverified_batch_import")
+    }
+    expect_true(file.rename(store, file.path(folder, paste0("replacement-", model))))
+  }
+
+  expect_identical(unlink(study$paths), 0L)
+  expect_true(file.rename(original_store, store))
+  expect_identical(pairwise_batch_status(ref, executable), prepared)
+  imported <- import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
+                                             ref$source_manifest_sha256, executable)
+  expect_identical(imported$crosswalk, prepared$crosswalk)
 })

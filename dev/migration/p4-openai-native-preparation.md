@@ -32,12 +32,14 @@ spec <- pairwise_spec(
   allow_ties = FALSE
 )
 prepared <- prepare_pairwise_batch(spec, pairs, "study-001", "private-store")
+saveRDS(list(pairs = pairs, reference = prepared$reference), "study-001.rds")
 
 # In a fresh R session
-status <- pairwise_batch_status("private-store")
+original <- readRDS("study-001.rds")
+ref <- original$reference
+status <- pairwise_batch_status(ref)
 cut <- import_pairwise_batch_results(
-  pairs, status$reference$run_id, status$reference$store,
-  status$reference$source_manifest_sha256
+  original$pairs, ref$run_id, ref$store, ref$source_manifest_sha256
 )
 ```
 
@@ -51,9 +53,13 @@ occurrence ID and keeps the original run and store. It is written exclusively
 after verification. If interrupted before reference publication, keep that
 store and use plain `batch status` with the supplied run ID to inspect it.
 
-Fresh-session inspection reads `batch status` and `batch crosswalk` in the
-same store. The source files and temporary RunSpec may be removed. The
-backend's `submitted` state at this cut represents a local seal with zero
+Keep the R schedule and returned reference together outside the store.
+Fresh-session inspection uses that reference to verify the store receipt and
+sealed manifest for the original run. A replacement store with the same
+schedule fails verification if its preparation seal differs. Status reads
+`batch status` and `batch crosswalk` in the original store. The source files
+and temporary RunSpec may be removed. The backend's `submitted` state at
+this cut represents a local seal with zero
 accepted jobs. Import uses the [P2 sealed result cut](p2-batch-import.md)
 and requires the original P4 reference and verified crosswalk for this native
 route before mapping scientific results. The initial cut gives a missing
@@ -91,6 +97,6 @@ generation settings using the input artifact published in the public audit
 jobs companion. The rendered previews for both orders match the sealed
 prompt and format on each model. The CLI labels these previews as
 `qualification_probe` with unknown serving support. Test 0061 also checks
-fresh-session status, absence of accepted
-jobs, rejection of altered seals, crosswalk and lineage, and the empty
+fresh-session status, absence of accepted jobs, rejection of same-path
+replacement stores and altered seals, crosswalk and lineage, and the empty
 scientific cut. Use the [installed verification procedure](p1-installed-check.md).

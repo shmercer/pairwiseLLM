@@ -22,8 +22,10 @@
 #'   manifest, whose pair-source digest verifies the complete R schedule even when
 #'   the cut has zero results. The verified digest is returned in `provenance`.
 #'   A missing or incompatible seal, schedule or artifact stops import.
-#'   Native OpenAI Responses forced-choice cuts also require the original
-#'   reference saved by [prepare_pairwise_batch()] and its crosswalk commitment.
+#'   For native OpenAI Responses forced-choice cuts, pass the run ID, store
+#'   and seal from the reference returned by [prepare_pairwise_batch()] and
+#'   retained with the R schedule. Import also verifies the store's crosswalk
+#'   commitment.
 #'   Unknown or inconsistent result rows remain in the audit. Each occurrence
 #'   needs all its committed results reconciled before a complete result can be
 #'   selected. Pending attempts may have zero committed results. Recorded member

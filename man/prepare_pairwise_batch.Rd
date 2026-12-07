@@ -7,7 +7,7 @@
 \usage{
 prepare_pairwise_batch(spec, pairs, run_id, store, executable = NULL)
 
-pairwise_batch_status(store, executable = NULL)
+pairwise_batch_status(reference, executable = NULL)
 }
 \arguments{
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for RunSpec V3 on OpenAI Responses with
@@ -22,10 +22,12 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 
 \item{run_id}{Exact character ID for the original JudgmentLLM run.}
 
-\item{store}{Dedicated local store. For preparation supply a new directory
-path in an existing parent. For status supply the original directory.}
+\item{store}{New local store directory in an existing parent.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+
+\item{reference}{The \code{reference} returned by the original
+\code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
 }
 \value{
 A list with the versioned \code{reference}, the backend's \code{run_status}
@@ -39,19 +41,20 @@ Prepare and inspect an OpenAI Responses comparative Batch locally
 \details{
 Preparation invokes the installed CLI's offline Batch prepare
 once and publishes \code{pairwise-batch.json} in the new store after verifying
-its seal and all scheduled members. Preserve the store and the original
-R schedule. If interrupted, retain the store and inspect the supplied run
-ID with the installed CLI's plain local Batch status.
+its seal and all scheduled members. If interrupted, retain the store and
+inspect the supplied run ID with the installed CLI's plain local Batch
+status.
 
-Status works in a fresh R session using the original store and saved
-reference. It verifies the preparation and immutable mapping and calls
-only local status and crosswalk. The backend can report \code{"submitted"}
+In a fresh R session, status uses the run ID and seal from the original R
+reference. It checks the store receipt and sealed preparation against
+that reference and verifies the mapping through local status and
+crosswalk. The backend can report \code{"submitted"}
 for a local seal. Use \code{data$batch$accepted_jobs} to distinguish remote
 acceptance. At preparation this count is zero.
 
-\code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}} verifies the original R schedule and
-the saved mapping before scientific admission. Preparation and status
-use the offline public CLI commands and provide evidence of local
+Pass the retained reference's run ID, store and manifest seal with the
+original R schedule to \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}. Preparation and
+status use offline public CLI commands and provide evidence of local
 preparation only.
 }
 \seealso{

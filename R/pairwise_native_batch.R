@@ -9,8 +9,9 @@
 #' @param pairs The original scientific schedule in the same order and form
 #'   passed to [write_pairwise_pairs()] for the spec's pair source.
 #' @param run_id Exact character ID for the original JudgmentLLM run.
-#' @param store Dedicated local store. For preparation supply a new directory
-#'   path in an existing parent. For status supply the original directory.
+#' @param store New local store directory in an existing parent.
+#' @param reference The `reference` returned by the original
+#'   `prepare_pairwise_batch()`. Save it with the R schedule outside the store.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
@@ -18,19 +19,20 @@
 #'   the SHA-256 commitments for the original schedule and crosswalk.
 #' @details Preparation invokes the installed CLI's offline Batch prepare
 #'   once and publishes `pairwise-batch.json` in the new store after verifying
-#'   its seal and all scheduled members. Preserve the store and the original
-#'   R schedule. If interrupted, retain the store and inspect the supplied run
-#'   ID with the installed CLI's plain local Batch status.
+#'   its seal and all scheduled members. If interrupted, retain the store and
+#'   inspect the supplied run ID with the installed CLI's plain local Batch
+#'   status.
 #'
-#'   Status works in a fresh R session using the original store and saved
-#'   reference. It verifies the preparation and immutable mapping and calls
-#'   only local status and crosswalk. The backend can report `"submitted"`
+#'   In a fresh R session, status uses the run ID and seal from the original R
+#'   reference. It checks the store receipt and sealed preparation against
+#'   that reference and verifies the mapping through local status and
+#'   crosswalk. The backend can report `"submitted"`
 #'   for a local seal. Use `data$batch$accepted_jobs` to distinguish remote
 #'   acceptance. At preparation this count is zero.
 #'
-#'   [import_pairwise_batch_results()] verifies the original R schedule and
-#'   the saved mapping before scientific admission. Preparation and status
-#'   use the offline public CLI commands and provide evidence of local
+#'   Pass the retained reference's run ID, store and manifest seal with the
+#'   original R schedule to [import_pairwise_batch_results()]. Preparation and
+#'   status use offline public CLI commands and provide evidence of local
 #'   preparation only.
 #' @seealso [write_pairwise_pairs()], [import_pairwise_batch_results()]
 #' @family installed backend
@@ -88,9 +90,15 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
 
 #' @rdname prepare_pairwise_batch
 #' @export
-pairwise_batch_status <- function(store, executable = NULL) {
-  store <- pairwise_base_dir(store)
-  ref <- pairwise_read_native_batch_ref(store)
+pairwise_batch_status <- function(reference, executable = NULL) {
+  ref <- reference
+  if (!is.list(ref) || !backend_json_object(ref) || !pairwise_string(ref[["store"]])) {
+    pairwise_native_batch_error("the original preparation reference")
+  }
+  store <- pairwise_base_dir(ref$store)
+  if (!identical(ref, pairwise_read_native_batch_ref(store))) {
+    pairwise_native_batch_error("the store receipt against the original preparation reference")
+  }
   backend <- pairwisellm_backend(executable)
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", store), "--json")
   status <- pairwise_batch_query(backend, c("batch", "status"), args, ref$run_id,
