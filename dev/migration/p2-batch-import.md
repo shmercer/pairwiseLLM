@@ -132,8 +132,10 @@ Exports whose four companions and snapshot are each at most 64 MiB retain V1.
 When any one exceeds 64 MiB, the writer emits research schema V2 with the same
 files and mapping version. The snapshot descriptor also commits the row counts
 of `crosswalk`, `result_audit`, `scientific`, `model` and `bt_data`. The
-manifest limit remains 8 MiB. A companion above 64 MiB has an 8 MiB limit on
-each JSONL line, excluding the LF delimiter.
+manifest limit remains 8 MiB. During research export and replay, a companion
+above 64 MiB has an 8 MiB limit on each JSONL line, excluding the LF delimiter.
+Import without a research export retains its original companion file ceiling
+of fewer than 2,147,483,647 bytes and follows that ceiling for record size.
 
 The reader verifies byte length, SHA-256, LF framing and committed JSONL row
 counts using 256 KiB byte reads and a private verified copy. The digests

@@ -43,7 +43,8 @@ from the export. Use the digest from the trusted import even when the file
 has been moved. Exports with companions and snapshot up to 64 MiB use
 version 1. Larger exports use version 2, which also commits the snapshot
 row counts and checks the frozen views against the verified audit and
-schedule. A companion above 64 MiB allows up to 8 MiB per JSONL line.
+schedule. Research export and replay allow up to 8 MiB per JSONL line in
+a companion above 64 MiB.
 Verification uses fixed-size byte reads and local scratch space. The
 decoded scientific snapshot and returned views still occupy memory.
 The manifest is limited to 8 MiB. Publication requires a local filesystem

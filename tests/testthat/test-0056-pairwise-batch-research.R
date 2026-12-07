@@ -245,6 +245,35 @@ test_that("V2 replay preserves the frozen views, with or without full audit reco
                    replayed)
 })
 
+test_that("ordinary import retains valid records above the V2 research line limit", {
+  folder <- withr::local_tempdir()
+  note <- strrep("Synthetic explanation. ", 256L)
+  fixture <- p2_research_fixture(folder, edit = function(audit) {
+    audit$results[[1L]]$explanation <- note
+    audit
+  })
+  # Exercise the same boundaries with a small, valid result companion.
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+    pairwise_batch_research_limit = 4096L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
+  path <- file.path(folder, "export")
+  exported <- fixture$import(path)
+  seal <- exported$research_export$manifest_sha256
+  expect_identical(jsonlite::read_json(file.path(path, "manifest.json"))$schema_version, 2L)
+  expect_identical(replay_pairwise_batch_results(path, seal)$bt_data, p2_frozen_binary())
+  exported$research_export <- NULL
+
+  local_mocked_bindings(pairwise_batch_large_line_limit = 1024L, .package = "pairwiseLLM")
+  imported <- fixture$import(NULL)
+  expect_identical(imported, exported)
+  expect_identical(imported$audit$results$record[[1L]]$explanation, note)
+  expect_identical(build_bt_data(imported$model), p2_frozen_binary())
+  rejected <- file.path(folder, "rejected")
+  expect_error(fixture$import(rejected), "audit artifact", class = "pairwisellm_unverified_batch_import")
+  expect_false(dir.exists(rejected))
+  expect_error(replay_pairwise_batch_results(path, seal), "results[.]jsonl",
+               class = "pairwisellm_unverified_batch_research")
+})
+
 test_that("V2 replay rejects late corruption and inconsistent sealed evidence", {
   folder <- withr::local_tempdir()
   fixture <- p2_research_fixture(folder)

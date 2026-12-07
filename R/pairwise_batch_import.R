@@ -183,8 +183,10 @@ pairwise_batch_bundle <- function(report, schemas, store, seal) {
 }
 
 pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identity) {
+  archive <- !is.null(bundle$research_dir)
+  research <- archive || !is.null(copy_dir)
   fail <- function() {
-    if (!is.null(bundle$research_dir)) pairwise_batch_research_error(name)
+    if (archive) pairwise_batch_research_error(name)
     pairwise_batch_import_error("audit artifact")
   }
   files <- Filter(function(x) backend_json_object(x) && identical(x[["name"]], name),
@@ -192,9 +194,10 @@ pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identi
   if (length(files) != 1L || !identical(files[[1L]][["schema_version"]], 1L)) fail()
   entry <- files[[1L]]
   artifact <- entry[["artifact"]]
+  byte_limit <- if (research) 2^53 else .Machine$integer.max
   if (!backend_json_object(artifact) || !identical(artifact[["schema_version"]], 1L) ||
       !pairwise_sha256(artifact[["sha256"]]) || !pairwise_batch_count(artifact[["byte_length"]]) ||
-      artifact$byte_length >= 2^53 || !pairwise_batch_count(entry[["rows"]]) ||
+      artifact$byte_length >= byte_limit || !pairwise_batch_count(entry[["rows"]]) ||
       entry$rows > min(artifact$byte_length, .Machine$integer.max) ||
       !identical(artifact[["media_type"]], "application/x-ndjson")) fail()
   digest <- artifact$sha256
@@ -202,15 +205,20 @@ pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identi
   if (!identical(artifact[["relative_path"]], relative)) fail()
   if (identical(bundle$research_version, 1L) &&
       artifact$byte_length > pairwise_batch_research_limit) pairwise_batch_research_error(name)
-  path <- if (is.null(bundle$research_dir)) paste0(bundle$run_directory, "/", relative) else
-    file.path(bundle$research_dir, name)
+  line_limit <- if (research && artifact$byte_length > pairwise_batch_research_limit) {
+    pairwise_batch_large_line_limit
+  } else {
+    artifact$byte_length
+  }
+  path <- if (archive) file.path(bundle$research_dir, name) else
+    paste0(bundle$run_directory, "/", relative)
   # The export directory is owned by this import. Its final manifest is the
   # commit marker, so the companion can double as the authenticated scratch copy.
   snapshot <- if (is.null(copy_dir)) file(open = "w+b") else
     file(pairwise_os_path(file.path(copy_dir, name)), "w+b")
   on.exit(close(snapshot))
   records <- pairwise_batch_read_audit_file(path, artifact, entry$rows, snapshot, fail, project,
-                                           archive = !is.null(bundle$research_dir))
+                                           archive = archive, line_limit = line_limit)
   if (!is.null(copy_dir) &&
       !isTRUE(Sys.chmod(pairwise_os_path(file.path(copy_dir, name)), "0600", use_umask = FALSE))) fail()
   records

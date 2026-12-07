@@ -184,4 +184,13 @@ test_that("the controls companion must match its committed bytes, type, location
   bytes[15L] <- as.raw(0x39)
   writeBin(bytes, path)
   expect_error(read(), class = "pairwisellm_unverified_batch_import")
+
+  # Check the legacy boundary at descriptor validation without a large file.
+  local_mocked_bindings(
+    pairwise_batch_read_audit_file = function(...) stop("Opened a file at the import ceiling"),
+    .package = "pairwiseLLM"
+  )
+  bad <- entry
+  bad$artifact$byte_length <- .Machine$integer.max
+  expect_error(read(bad), class = "pairwisellm_unverified_batch_import")
 })
