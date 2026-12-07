@@ -431,9 +431,11 @@ test_that("installed V3 Batch previews and prepared requests have the same text 
   native <- p1b_spec(folder, source, "openai", "responses", "gpt-6-luna",
     execution = pairwise_execution(mode = "batch_native"),
     prompt = pairwise_prompt(structured_output = "native", native_mechanism = "openai.responses.text.format"))
-  expect_false(validate_pairwise(native, executable)$valid)
-  expect_error(preview_pairwise(native, "00001", executable),
-               class = "pairwisellm_backend_command_error")
+  expect_true(validate_pairwise(native, executable)$valid)
+  local_view <- preview_pairwise(native, "00001", executable)$data
+  expect_identical(local_view$output_commitment$selection$kind, "qualification_probe")
+  expect_identical(local_view$output_commitment$selection$native_support, "unknown")
+  expect_identical(local_view$output_commitment$selection$mechanism, "openai.responses.text.format")
 
   scoped <- p1b_spec(folder, source, "openai", "responses", "gpt-6-luna",
     execution = pairwise_execution(mode = "batch_native"),

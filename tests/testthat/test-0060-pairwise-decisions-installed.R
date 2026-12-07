@@ -557,6 +557,13 @@ test_that("fresh R recovers the original grouped Decisions schedule after partia
     change_ref(field, strrep("0", 64L))
     expect_error(pairwise_decisions_status(changed, executable), "settings and schedule seals")
   }
+  previous <- ref$backend
+  previous$commit <- "967caa7602bd1c8bb1f4e5bc8c4489a5b8914f9a"
+  previous$wheel_sha256 <- "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb"
+  change_ref("backend", previous)
+  prior_status <- pairwise_decisions_status(changed, executable)
+  expect_identical(prior_status$reference, utils::modifyList(ref, list(backend = previous)))
+  expect_identical(prior_status$settings, evidence$status[[1L]]$settings)
   expect_error(write_pairwise_decisions_run_ref(partial$id, store, ref$source_manifest_sha256,
     saved$schedule_file, partial$path, executable), class = "pairwisellm_file_write_failed")
   expect_identical(jsonlite::read_json(partial$path), ref)

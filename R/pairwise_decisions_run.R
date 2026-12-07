@@ -88,9 +88,16 @@ pairwise_decisions_read_run_ref <- function(reference) {
   ref <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"))
   fields <- c("kind", "schema_version", "backend", "run_id", "store", "source_manifest_sha256",
               "schedule_file", "configuration_sha256", "schedule_sha256")
+  backend <- read_backend_pin()$backend
+  # V1 references written before the P4 pin update use the same Decisions wire.
+  previous <- list(name = "judgmentllm", version = "0.1.0a3",
+    commit = "967caa7602bd1c8bb1f4e5bc8c4489a5b8914f9a",
+    uv_lock_sha256 = "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    wheel = "judgmentllm-0.1.0a3-py3-none-any.whl",
+    wheel_sha256 = "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb")
   if (!backend_json_object(ref) || anyDuplicated(names(ref)) || !setequal(names(ref), fields) ||
       !identical(ref$kind, "pairwise_grouped_decisions_run") || !identical(ref$schema_version, 1L) ||
-      !identical(ref$backend, read_backend_pin()$backend) || !pairwise_id(ref$run_id) ||
+      !(identical(ref$backend, backend) || identical(ref$backend, previous)) || !pairwise_id(ref$run_id) ||
       !all(vapply(ref[c("source_manifest_sha256", "configuration_sha256", "schedule_sha256")],
                   pairwise_sha256, logical(1L))) ||
       !identical(ref$store, pairwise_base_dir(ref$store)) ||
