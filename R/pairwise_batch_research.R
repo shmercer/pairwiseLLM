@@ -4,11 +4,14 @@
 #'   `research_dir` set. The directory can be moved as a unit.
 #' @param manifest_sha256 SHA-256 from the original import's `research_export`
 #'   reference. Retain this digest separately from the export.
+#' @param include_audit Include the full public audit records (the default).
+#'   Set to `FALSE` to omit the audit view. For version 2, this retains only
+#'   audit fields needed to verify the frozen scientific inputs during replay.
 #' @return The saved mapping version, public provenance, crosswalk, audit,
 #'   scientific and model views, and `bt_data` containing the exact frozen
 #'   output of [build_bt_data()]. The model table identifies the criterion
 #'   and selected attempt corresponding to each binary row.
-#' @details Research export version 1 contains `manifest.json`, the original
+#' @details A research export contains `manifest.json`, the original
 #'   public results, members, jobs and controls JSONL companions, and
 #'   `scientific.rds` with the accepted R views and binary inputs.
 #'   The manifest preserves the public audit cut identity and original file
@@ -21,14 +24,21 @@
 #'   to require regular, non-symlink archive members before opening them. It
 #'   restores frozen selections, missing and failed outcomes, and binary inputs
 #'   from the export. Use the digest from the trusted import even when the file
-#'   has been moved. Each companion and the R snapshot are limited to 64 MiB, and
-#'   the manifest to 8 MiB. Publication requires a local filesystem with
-#'   hard-link support.
+#'   has been moved. Exports with companions and snapshot up to 64 MiB use
+#'   version 1. Larger exports use version 2, which also commits the snapshot
+#'   row counts and checks the frozen views against the verified audit and
+#'   schedule. Research export and replay allow up to 8 MiB per JSONL line in
+#'   a companion above 64 MiB.
+#'   Verification uses fixed-size byte reads and local scratch space. The
+#'   decoded scientific snapshot and returned views still occupy memory.
+#'   The manifest is limited to 8 MiB. Publication requires a local filesystem
+#'   with hard-link support.
 #' @seealso [build_bt_data()]
 #' @family installed backend
 #' @export
-replay_pairwise_batch_results <- function(path, manifest_sha256) {
+replay_pairwise_batch_results <- function(path, manifest_sha256, include_audit = TRUE) {
   path <- pairwise_path(path, "path")
+  include_audit <- pairwise_value(include_audit, "logical", "include_audit")
   if (!pairwise_sha256(manifest_sha256)) pairwise_batch_research_error("manifest seal")
   require_backend_package("fs")
   bytes <- pairwise_batch_read_bytes(file.path(path, "manifest.json"), pairwise_batch_manifest_limit)
@@ -39,9 +49,10 @@ replay_pairwise_batch_results <- function(path, manifest_sha256) {
   json <- rawToChar(bytes)
   Encoding(json) <- "UTF-8"
   manifest <- if (validUTF8(json)) tryCatch(jsonlite::parse_json(json), error = function(e) NULL)
+  version <- if (backend_json_object(manifest)) manifest[["schema_version"]]
   if (!backend_json_object(manifest) ||
       !identical(manifest[["kind"]], "pairwise_batch_research") ||
-      !identical(manifest[["schema_version"]], 1L) ||
+      !(identical(version, 1L) || identical(version, 2L)) ||
       !identical(manifest[["mapping_version"]], 1L)) pairwise_batch_research_error("manifest format")
 
   provenance <- manifest[["provenance"]]
@@ -52,20 +63,30 @@ replay_pairwise_batch_results <- function(path, manifest_sha256) {
       !pairwise_id(provenance[["run_id"]]) || !identical(cut[["run_id"]], provenance$run_id) ||
       !pairwise_sha256(cut[["bundle_id"]])) pairwise_batch_research_error("public cut identity")
 
-  bundle <- list(manifest = cut, research_dir = path)
-  records <- pairwise_batch_jsonl(bundle, "results.jsonl")
-  members <- pairwise_batch_jsonl(bundle, "members.jsonl")
-  jobs <- pairwise_batch_jsonl(bundle, "jobs.jsonl")
-  controls <- pairwise_batch_jsonl(bundle, "controls.jsonl")
-  saved <- pairwise_batch_read_snapshot(path, manifest[["snapshot"]], length(records))
-  saved$result_audit$record <- records
-  list(mapping_version = manifest$mapping_version, provenance = provenance, crosswalk = saved$crosswalk,
-       audit = list(results = saved$result_audit, members = members, jobs = jobs, controls = controls),
-       scientific = saved$scientific, model = saved$model, bt_data = saved$bt_data)
+  bundle <- list(manifest = cut, research_dir = path, research_version = version)
+  companions <- c("results", "members", "jobs", "controls")
+  audit <- stats::setNames(lapply(companions, function(name) {
+    project <- if (include_audit) identity else function(row) {
+      if (version == 2L) pairwise_batch_project_audit(row, name) else NULL
+    }
+    pairwise_batch_jsonl(bundle, paste0(name, ".jsonl"), project = project)
+  }), companions)
+  saved <- pairwise_batch_read_snapshot(path, manifest[["snapshot"]], length(audit$results), version)
+  if (version == 2L) pairwise_batch_verify_replay(saved, audit, provenance)
+  out <- list(mapping_version = manifest$mapping_version, provenance = provenance,
+              crosswalk = saved$crosswalk)
+  if (include_audit) {
+    saved$result_audit$record <- audit$results
+    audit$results <- saved$result_audit
+    out$audit <- audit
+  }
+  c(out, saved[c("scientific", "model", "bt_data")])
 }
 
 pairwise_batch_research_limit <- 64L * 1024L * 1024L
 pairwise_batch_manifest_limit <- 8L * 1024L * 1024L
+pairwise_batch_large_line_limit <- 8L * 1024L * 1024L
+pairwise_batch_io_block <- 256L * 1024L
 
 pairwise_batch_research_error <- function(part) {
   stop(errorCondition(
@@ -86,6 +107,77 @@ pairwise_batch_matches_sha <- function(bytes, sha256) {
   !is.null(bytes) && identical(paste0(openssl::sha256(bytes)), sha256)
 }
 
+pairwise_batch_copy_verified <- function(path, artifact, snapshot, fail, inspect = identity,
+                                         archive = TRUE) {
+  path <- pairwise_os_path(path)
+  ok <- tryCatch({
+    regular <- if (archive) backend_file_type(path) == "file" else utils::file_test("-f", path)
+    if (!isTRUE(regular) || !isTRUE(file.size(path) == artifact$byte_length)) fail()
+    con <- file(path, "rb")
+    on.exit(close(con))
+    remaining <- artifact$byte_length
+    while (remaining > 0) {
+      bytes <- readBin(con, "raw", n = min(remaining, pairwise_batch_io_block))
+      if (!length(bytes)) fail()
+      inspect(bytes)
+      writeBin(bytes, snapshot)
+      remaining <- remaining - length(bytes)
+    }
+    if (length(readBin(con, "raw", n = 1L))) fail()
+    seek(snapshot, 0, rw = "read")
+    identical(paste0(openssl::sha256(snapshot)), artifact$sha256)
+  }, warning = function(w) FALSE, error = function(e) FALSE)
+  if (!isTRUE(ok)) fail()
+  seek(snapshot, 0, rw = "read")
+}
+
+pairwise_batch_read_audit_file <- function(path, artifact, rows, snapshot, fail, project, archive,
+                                          line_limit) {
+  counted <- 0
+  pending <- 0
+  inspect <- function(bytes) {
+    if (any(bytes == as.raw(0L))) fail()
+    ends <- which(bytes == as.raw(10L))
+    if (length(ends)) {
+      if (any(diff(c(-pending, ends)) - 1 > line_limit)) fail()
+      counted <<- counted + length(ends)
+      pending <<- length(bytes) - ends[length(ends)]
+    } else {
+      pending <<- pending + length(bytes)
+    }
+    if (pending > line_limit || counted > rows) fail()
+  }
+  pairwise_batch_copy_verified(path, artifact, snapshot, fail, inspect, archive)
+  if (pending != 0 || counted != rows) fail()
+
+  # Slice the authenticated bytes at LF only. In particular, preserve the
+  # literal bytes of malformed audit records as the V1 reader did.
+  records <- vector("list", rows)
+  fragments <- list()
+  offset <- 0
+  repeat {
+    bytes <- readBin(snapshot, "raw", n = pairwise_batch_io_block)
+    if (!length(bytes)) break
+    start <- 1L
+    for (end in which(bytes == as.raw(10L))) {
+      line <- bytes[seq.int(start, length.out = end - start)]
+      if (length(fragments)) {
+        line <- do.call(c, c(fragments, list(line)))
+        fragments <- list()
+      }
+      text <- rawToChar(line)
+      Encoding(text) <- "UTF-8"
+      value <- if (validUTF8(text)) tryCatch(jsonlite::parse_json(text), error = function(e) NULL)
+      offset <- offset + 1
+      records[offset] <- list(project(if (backend_json_object(value)) value else text))
+      start <- end + 1L
+    }
+    if (start <= length(bytes)) fragments <- c(fragments, list(bytes[start:length(bytes)]))
+  }
+  if (offset != rows || length(fragments)) fail()
+  records
+}
+
 pairwise_batch_publish_research <- function(imported, path) {
   provenance <- imported$provenance
   provenance[c("store", "manifest_path")] <- NULL
@@ -93,12 +185,26 @@ pairwise_batch_publish_research <- function(imported, path) {
   snapshot <- list(crosswalk = imported$crosswalk, result_audit = result_audit,
                    scientific = imported$scientific, model = imported$model,
                    bt_data = build_bt_data(imported$model))
-  bytes <- serialize(snapshot, NULL, version = 3L)
-  if (length(bytes) > pairwise_batch_research_limit) pairwise_batch_research_error("snapshot size")
-  pairwise_write_file(file.path(path, "scientific.rds"), function(con) writeBin(bytes, con))
-  manifest <- list(kind = "pairwise_batch_research", schema_version = 1L,
+  snapshot_path <- file.path(path, "scientific.rds")
+  pairwise_write_file(snapshot_path, function(con) serialize(snapshot, con, version = 3L))
+  con <- file(pairwise_os_path(snapshot_path), "rb")
+  on.exit(close(con))
+  commitment <- list(sha256 = paste0(openssl::sha256(con)),
+                     byte_length = file.size(pairwise_os_path(snapshot_path)))
+  companions <- c("results.jsonl", "members.jsonl", "jobs.jsonl", "controls.jsonl")
+  files <- Filter(function(x) backend_json_object(x) && x[["name"]] %in% companions,
+                  provenance$manifest$files)
+  sizes <- vapply(files, function(x) x$artifact$byte_length, 0)
+  version <- if (max(c(sizes, commitment$byte_length)) > pairwise_batch_research_limit) 2L else 1L
+  if (version == 2L) {
+    commitment$rows <- lapply(snapshot, NROW)
+  } else {
+    # Preserve the V1 JSON integer and the resulting manifest seal.
+    commitment$byte_length <- as.integer(commitment$byte_length)
+  }
+  manifest <- list(kind = "pairwise_batch_research", schema_version = version,
                    mapping_version = imported$mapping_version, provenance = provenance,
-                   snapshot = list(sha256 = paste0(openssl::sha256(bytes)), byte_length = length(bytes)))
+                   snapshot = commitment)
   bytes <- charToRaw(pairwise_jsonl_line(manifest))
   if (length(bytes) > pairwise_batch_manifest_limit) pairwise_batch_research_error("manifest size")
   seal <- paste0(openssl::sha256(bytes))
@@ -107,15 +213,16 @@ pairwise_batch_publish_research <- function(imported, path) {
   list(path = path, manifest_sha256 = seal)
 }
 
-pairwise_batch_read_snapshot <- function(path, snapshot, result_rows) {
+pairwise_batch_read_snapshot <- function(path, snapshot, result_rows, version) {
+  fail <- function() pairwise_batch_research_error("snapshot")
   if (!backend_json_object(snapshot) || !pairwise_sha256(snapshot[["sha256"]]) ||
       !pairwise_batch_count(snapshot[["byte_length"]]) ||
-      snapshot$byte_length > pairwise_batch_research_limit) pairwise_batch_research_error("snapshot")
-  bytes <- pairwise_batch_read_bytes(file.path(path, "scientific.rds"), snapshot$byte_length)
-  if (length(bytes) != snapshot$byte_length || !pairwise_batch_matches_sha(bytes, snapshot$sha256)) {
-    pairwise_batch_research_error("snapshot")
-  }
-  saved <- tryCatch(unserialize(bytes), warning = function(w) NULL, error = function(e) NULL)
+      snapshot$byte_length >= 2^53 ||
+      (version == 1L && snapshot$byte_length > pairwise_batch_research_limit)) fail()
+  con <- file(open = "w+b")
+  on.exit(close(con))
+  pairwise_batch_copy_verified(file.path(path, "scientific.rds"), snapshot, con, fail)
+  saved <- tryCatch(unserialize(con), warning = function(w) NULL, error = function(e) NULL)
   if (!is.list(saved) || !pairwise_batch_array(saved[["crosswalk"]]) ||
       !is.data.frame(saved[["scientific"]]) || !is.data.frame(saved[["model"]]) ||
       !is.data.frame(saved[["bt_data"]]) || nrow(saved$bt_data) != nrow(saved$model) ||
@@ -123,5 +230,66 @@ pairwise_batch_read_snapshot <- function(path, snapshot, result_rows) {
       !identical(names(saved$result_audit), c("attempt_id", "disposition"))) {
     pairwise_batch_research_error("snapshot format")
   }
+  if (version == 2L && (length(readBin(con, "raw", n = 1L)) ||
+      !pairwise_batch_json_same(snapshot[["rows"]], lapply(saved, NROW)))) fail()
   saved
+}
+
+pairwise_batch_project_audit <- function(row, name) {
+  pick <- function(object, fields) {
+    if (backend_json_object(object)) object[intersect(names(object), fields)]
+  }
+  # Keep the fields consumed by the V1 scientific mapping and cut validators.
+  # A wide public row is decoded once but its other data need not be retained.
+  preparation <- function(fields) pick(pick(row, "preparation")$preparation, fields)
+  switch(name,
+    results = pick(row, c("attempt_id", "schema_version", "task_kind", "pair_uid",
+      "pair_id", "trait_id", "task_id", "request_uid", "original_order", "presented_order",
+      "source_pair_uid", "repetition_index", "is_reversal", "reversal_group", "run_id",
+      "manifest_sha256", "mode", "left_item_id", "right_item_id", "status", "winner_id",
+      "tie", "allow_ties", "confidence", "p_left", "p_right", "p_tie",
+      "probability_sum_tolerance")),
+    members = list(preparation = preparation(c("run_id", "shard_id", "attempt_id", "request_uid", "member_key")),
+      result_ids = pick(row, "result_ids")$result_ids),
+    jobs = list(preparation = preparation(c("run_id", "shard_id"))),
+    controls = {
+      row <- pick(row, c("schema_version", "fact_seq", "entity_id", "receipt_sha256", "kind", "record"))
+      if (!is.null(row)) row["record"] <- list(pick(row$record, c("schema_version", "code")))
+      row
+    }
+  )
+}
+
+pairwise_batch_verify_replay <- function(saved, audit, provenance) {
+  fail <- function(...) pairwise_batch_research_error("scientific evidence")
+  cut <- provenance$manifest[["cut"]]
+  schema <- provenance$manifest[["normalized_result_schema"]]
+  if (!backend_json_object(cut) || !identical(cut[["schema_version"]], 1L) ||
+      !pairwise_sha256(cut[["source_manifest_sha256"]]) || !identical(schema, 1L) ||
+      !pairwise_batch_count(cut[["result_high_water_mark"]]) ||
+      !pairwise_batch_count(cut[["fact_high_water_mark"]])) fail()
+  seal <- cut$source_manifest_sha256
+  scientific <- saved$scientific
+  pairs <- scientific[setdiff(names(scientific), c("status", "attempt_id", "winner_id", "winner_pos",
+    "confidence", "p_left", "p_right", "p_tie", "p_first", "p_second"))]
+  schedule <- tryCatch(pairwise_batch_schedule(pairs), pairwisellm_invalid_spec = fail)
+  if (!identical(pairwise_batch_schedule_commitment(schedule)$sha256,
+                 provenance[["schedule_sha256"]])) fail()
+
+  data <- list(crosswalk_version = provenance[["crosswalk_version"]],
+               presentation_version = provenance[["presentation_version"]],
+               source_manifest_sha256 = seal, rows = saved$crosswalk)
+  links <- pairwise_batch_links(data, schedule, 1L, seal, fail)
+  links <- tryCatch(pairwise_batch_cut_links(links, audit$members, audit$jobs, provenance$run_id,
+                                             cut$result_high_water_mark),
+                    pairwisellm_unverified_batch_import = fail)
+  if (!identical(links, saved$crosswalk)) fail()
+  conflicted <- tryCatch(pairwise_batch_conflict_members(audit$controls,
+    vapply(links, `[[`, "", "member_key"), cut$fact_high_water_mark),
+    pairwisellm_unverified_batch_import = fail)
+  mapped <- pairwise_batch_map(pairs, schedule, links, audit$members, audit$results,
+    provenance$run_id, seal, schema, conflicted)
+  if (!identical(mapped$result_audit[c("attempt_id", "disposition")], saved$result_audit) ||
+      !identical(mapped$scientific, scientific) || !identical(mapped$model, saved$model) ||
+      !identical(build_bt_data(mapped$model), saved$bt_data)) fail()
 }

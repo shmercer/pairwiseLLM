@@ -60,9 +60,10 @@ The upstream test fixture supplies in-process synthetic responses for a single
 shard. Preparation, reopening and the named audit import use the installed
 CLI normally, with the original inputs removed before reopening.
 
-This slice covers a crosswalk above 8 MiB and synthetic partial results.
-The 64 MiB research format and replay above that threshold, representative
-study-scale qualification and native macOS and Windows checks remain separate.
+The #371 slice covers a crosswalk above 8 MiB and synthetic partial results.
+The [research export check](#large-companions-and-snapshots-368) covers a
+separate byte boundary. Study-scale and native macOS and Windows qualification
+remain separate.
 
 The return value carries `mapping_version = 1L`, the expected installation
 pin and observed version, the store, run, sealed manifest and schedule digests, bundle ID,
@@ -92,7 +93,7 @@ scientific and binary evidence.
 
 ## Research export and offline replay
 
-Set `research_dir` during the sealed import to publish a version-1 research
+Set `research_dir` during the sealed import to publish a sealed research
 export. Keep the returned manifest SHA-256 in the study record, separately
 from the files. It identifies this export even if the directory moves.
 
@@ -120,10 +121,50 @@ checks each included file against its committed bytes. The R snapshot supplies
 the original selections and binary inputs. Replay reads only the export.
 Source files, store paths and private backend objects stay outside the export.
 The public audit manifest can also identify other backend companions that this
-research format does not carry. Exports use a new directory on a local
-filesystem supporting hard links. Each saved companion and the snapshot are
-bounded to 64 MiB, with an 8 MiB manifest limit. A directory missing its final
-manifest is incomplete. Replay expects the originally recorded digest.
+research format does not carry. Exports use a new private directory on a local
+filesystem supporting hard links. The final exclusive publication of the
+manifest commits the export. A directory missing that manifest is incomplete.
+Replay expects the originally recorded digest.
+
+### Large companions and snapshots (#368)
+
+Exports whose four companions and snapshot are each at most 64 MiB retain V1.
+When any one exceeds 64 MiB, the writer emits research schema V2 with the same
+files and mapping version. The snapshot descriptor also commits the row counts
+of `crosswalk`, `result_audit`, `scientific`, `model` and `bt_data`. The
+manifest limit remains 8 MiB. During research export and replay, a companion
+above 64 MiB has an 8 MiB limit on each JSONL line, excluding the LF delimiter.
+Import without a research export retains its original companion file ceiling
+of fewer than 2,147,483,647 bytes and follows that ceiling for record size.
+
+The reader verifies byte length, SHA-256, LF framing and committed JSONL row
+counts using 256 KiB byte reads and a private verified copy. The digests
+commit the exact file sequence. Normalized Batch result rows omit
+`result_seq`. The scientific mapper reconciles the member result declarations
+by attempt identity independently of file order. V2 replay checks the saved
+schedule commitment, global crosswalk identities, cut membership and controls.
+It checks the frozen result disposition order, scientific views and BT rows
+against the same mapping used at import before returning any of them.
+
+`include_audit = FALSE` on import and replay omits the audit view. On import
+and V2 replay, each row is decoded and projected to the fields needed for
+verification and scientific admission. The export always contains the exact
+unprojected companion bytes. The ingestion buffer and maximum line size are
+bounded. Scratch disk grows with the input file size. Materialized schedule,
+crosswalk, audit identity data and scientific views grow with the row count,
+and the default full audit view also retains decoded public record content.
+The R snapshot is streamed for verification and serialization, and is
+materialized when decoded.
+
+Install pairwiseLLM with tests and run the separate synthetic byte-boundary
+check with `PAIRWISELLM_TEST_LARGE_RESEARCH=true` and
+`testthat::test_package("pairwiseLLM", filter = "^0063-")`. It uses 66 padded
+control records to cross 64 MiB, retains the frozen repeat, reversal and
+retry cases, and replays in a fresh R process after moving the export and
+deleting the store. A change near the end of the large companion must fail.
+The fixture measures a file-size boundary and compact replay. Study row
+cardinality, R snapshot sizes at study scale and expected production resource
+use remain unqualified.
 
 ## Reproducible fixture and verification
 

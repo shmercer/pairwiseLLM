@@ -119,3 +119,101 @@ p2_cli <- function(executable, command, store, ..., status = 0L) {
   expect_identical(response$run_id, "001")
   response
 }
+
+p2_research_fixture <- function(dir, empty = FALSE, edit = identity) {
+  skip_if_not_installed("fs")
+  input <- p2_synthetic_mapping()
+  store <- file.path(dir, "local store")
+  dir.create(store)
+  # The CLI reports paths under the resolved store.
+  reported_store <- normalizePath(store, winslash = "/", mustWork = TRUE)
+  run_dir <- file.path(reported_store, "runs", strrep("a", 64L))
+  dir.create(file.path(run_dir, "batch", "audits"), recursive = TRUE)
+  pair_path <- file.path(dir, "pairs.jsonl")
+  write_pairwise_pairs(input$pairs, pair_path)
+  schedule_sha <- p2_manifest_sha(pair_path)
+  prep <- file.path(run_dir, "manifest.json")
+  pairwiseLLM:::write_pairwise_wire(list(kind = "executable_run_manifest", schema_version = 12L,
+    run_id = input$run_id, task_kind = "pairwise", sources = list(list(
+      role = "pair", format = "jsonl", schema_version = 1L, record_count = nrow(input$pairs),
+      byte_length = file.size(pair_path), raw_sha256 = schedule_sha))), prep)
+  seal <- p2_manifest_sha(prep)
+  unlink(pair_path)
+
+  links <- input$links
+  members <- Map(function(link, member) {
+    list(preparation = c(list(run_id = input$run_id), link),
+         result_ids = if (empty) list() else member$result_ids)
+  }, links, input$members)
+  jobs <- lapply(c("shard-1", "shard-2"), function(id) {
+    list(preparation = list(run_id = input$run_id, shard_id = id))
+  })
+  raw <- if (empty) list() else lapply(input$raw, function(row) {
+    row$manifest_sha256 <- seal
+    row
+  })
+  companions <- edit(list(results = raw, members = members, jobs = jobs, controls = list()))
+  files <- lapply(names(companions), function(name) {
+    rows <- companions[[name]]
+    staged <- file.path(dir, "companion")
+    write_rows <- function(con) {
+      on.exit(close(con))
+      for (row in rows) writeBin(charToRaw(pairwiseLLM:::pairwise_jsonl_line(row)), con)
+    }
+    write_rows(file(staged, "wb"))
+    digest <- p2_manifest_sha(staged)
+    size <- file.size(staged)
+    relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
+    artifact <- file.path(run_dir, relative)
+    dir.create(dirname(artifact), recursive = TRUE, showWarnings = FALSE)
+    if (file.exists(artifact)) unlink(staged) else stopifnot(file.rename(staged, artifact))
+    list(schema_version = 1L, name = paste0(name, ".jsonl"), rows = length(rows),
+         artifact = list(schema_version = 1L, sha256 = digest, relative_path = relative,
+                         media_type = "application/x-ndjson", byte_length = size))
+  })
+  bundle_id <- strrep("b", 64L)
+  manifest_path <- file.path(run_dir, "batch", "audits", paste0(bundle_id, ".json"))
+  manifest <- list(schema_version = 1L, kind = "native_batch_audit", run_id = input$run_id,
+    normalized_result_schema = 1L, bundle_id = bundle_id, files = files,
+    cut = list(schema_version = 1L, source_manifest_sha256 = seal, event_high_water_mark = 9L,
+               result_high_water_mark = if (empty) 0L else 4L,
+               fact_high_water_mark = length(companions$controls),
+               operation_count = 0L, member_receipt_count = 0L))
+  pairwiseLLM:::write_pairwise_wire(manifest, manifest_path)
+  bytes <- charToRaw(paste(vapply(links, pairwiseLLM:::pairwise_jsonl_line, ""), collapse = ""))
+  digest <- paste0(openssl::sha256(bytes))
+  relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
+  crosswalk_path <- file.path(run_dir, relative)
+  dir.create(dirname(crosswalk_path), recursive = TRUE, showWarnings = FALSE)
+  writeBin(bytes, crosswalk_path)
+  list(
+    import = function(path, ...) import_pairwise_batch_results(input$pairs, input$run_id, store, seal,
+                                                                research_dir = path, ...),
+    backend = function(...) list(version = "0.1.0a3", schemas = pairwiseLLM:::read_backend_pin()$schemas),
+    query = function(backend, command, args, run_id, ...) {
+      if (identical(command, c("results", "provenance"))) {
+        return(list(run_id = run_id, run_status = "running", artifacts = list(store = reported_store,
+          export = manifest_path), data = list(manifest_path = manifest_path, manifest = manifest)))
+      }
+      stopifnot(identical(command, c("batch", "crosswalk")), "--file" %in% args,
+                paste0("--bundle-id=", bundle_id) %in% args)
+      list(artifacts = list(crosswalk = crosswalk_path), data = list(crosswalk_file_version = 1L,
+        row_schema = "batch-occurrence-link-v1", presentation_version = 2L,
+        source_manifest_sha256 = seal, row_count = length(links),
+        file = list(schema_version = 1L, sha256 = digest, relative_path = relative,
+                    media_type = "application/x-ndjson", byte_length = length(bytes)),
+        audit = list(schema_version = 1L, bundle_id = bundle_id, cut = manifest$cut,
+                     manifest_sha256 = p2_manifest_sha(manifest_path))))
+    },
+    store = store, crosswalk = crosswalk_path,
+    first_object = file.path(run_dir, files[[1L]]$artifact$relative_path)
+  )
+}
+
+p2_research_controls <- function(n, padding = "") {
+  lapply(seq_len(n), function(i) list(
+    schema_version = 1L, fact_seq = i, entity_id = "shard-1",
+    receipt_sha256 = sprintf("%064d", i), kind = "cursor",
+    record = list(schema_version = 1L, padding = padding)
+  ))
+}
