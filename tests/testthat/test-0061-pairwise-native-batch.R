@@ -1,4 +1,4 @@
-p4_study_spec <- function(folder) {
+p4_study_spec <- function(folder, model = "gpt-6-luna") {
   src <- p2_study_sources(folder)
   # Keep disposable copies so status can be tested after removing every source.
   local_sources <- file.path(folder, basename(c(src$criteria, src$template)))
@@ -12,9 +12,13 @@ p4_study_spec <- function(folder) {
   }))
   schedule <- file.path(folder, "pair data.jsonl")
   write_pairwise_pairs(pairs, schedule)
-  spec <- pairwise_spec("openai", "responses", "gpt-6-luna", src$input, local_sources[1L], schedule,
+  anthropic <- startsWith(model, "claude-")
+  provider <- if (anthropic) "anthropic" else "openai"
+  endpoint <- if (anthropic) "messages" else "responses"
+  mechanism <- if (anthropic) "anthropic.messages.output_config.format" else "openai.responses.text.format"
+  spec <- pairwise_spec(provider, endpoint, model, src$input, local_sources[1L], schedule,
     prompt = pairwise_prompt(file = local_sources[2L], structured_output = "native",
-      native_mechanism = "openai.responses.text.format", output_order = "together"),
+      native_mechanism = mechanism, output_order = "together"),
     generation = pairwise_generation(max_output_tokens = 2048L),
     execution = pairwise_execution(mode = "batch_native", cache_policy = "off",
       explanations = FALSE, grouping = "independent"),
@@ -51,10 +55,10 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     run_process(executable, args, ...)
   }, .package = "pairwiseLLM")
 
-  for (model in c("gpt-6-luna", "gpt-6.1-terra")) {
+  for (model in c("gpt-6-luna", "gpt-6.1-terra", "claude-haiku-5-5", "claude-sonnet-5-5")) {
     folder <- withr::local_tempdir(pattern = "native study ; ")
-    study <- p4_study_spec(folder)
-    study$spec$model <- model
+    study <- p4_study_spec(folder, model)
+    anthropic <- study$spec$provider == "anthropic"
     pairs <- study$pairs
     run_id <- "0001"
     store <- file.path(folder, "private store")
@@ -94,14 +98,18 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     original <- readRDS(receipt)
     ref <- original$reference
     commands <- character()
-    expect_identical(pairwise_batch_status(original$reference, executable), prepared)
+    status <- pairwise_batch_status(original$reference, executable)
+    expect_identical(status$data$source_manifest_sha256, ref$source_manifest_sha256)
+    expect_identical(status, prepared)
     expect_identical(commands, c("--version", "batch status", "batch crosswalk"))
     expect_identical(p4_store_snapshot(store), before)
 
     imported <- import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
                                                ref$source_manifest_sha256, executable)
     expect_identical(imported$crosswalk, links)
+    expect_identical(imported$scientific[names(pairs)], tibble::as_tibble(pairs))
     expect_identical(imported$scientific$status, rep("missing", 39L))
+    expect_true(all(is.na(imported$scientific[c("winner_id", "p_left", "p_right", "confidence")])))
     expect_equal(nrow(build_bt_data(imported$model)), 0)
     expect_identical(imported$provenance$manifest$cut$result_high_water_mark, 0L)
     expect_null(imported$audit$jobs[[1L]]$remote_id)
@@ -115,29 +123,57 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     path <- file.path(run_directory, input$relative_path)
     expect_identical(p2_manifest_sha(path), input$sha256)
     expect_equal(file.size(pairwiseLLM:::pairwise_os_path(path)), input$byte_length)
-    wire <- lapply(readLines(pairwiseLLM:::pairwise_os_path(path), encoding = "UTF-8"), jsonlite::parse_json)
+    if (anthropic) {
+      expect_identical(ref$kind, "pairwise_anthropic_messages_batch")
+      expect_identical(job$context$protocol, "anthropic-native-batch-v1")
+      expect_identical(input$media_type, "application/json")
+      document <- jsonlite::read_json(pairwiseLLM:::pairwise_os_path(path))
+      expect_named(document, "requests")
+      wire <- document$requests
+    } else {
+      wire <- lapply(readLines(pairwiseLLM:::pairwise_os_path(path), encoding = "UTF-8"), jsonlite::parse_json)
+    }
     expect_length(wire, 39L)
     index <- match(vapply(wire, `[[`, "", "custom_id"), vapply(links, `[[`, "", "member_key"))
     expect_identical(sort(index), seq_len(39L))
     prompts <- character(39L)
     for (i in seq_along(wire)) {
       row <- wire[[i]]
-      body <- row$body
-      schema <- body$text$format
-      expect_identical(row$method, "POST")
-      expect_identical(row$url, "/v1/responses")
+      if (anthropic) {
+        expect_named(row, c("custom_id", "params"))
+        body <- row$params
+        expect_named(body, c("max_tokens", "messages", "model", "output_config", "service_tier", "stream"),
+                     ignore.order = TRUE)
+        expect_identical(body$max_tokens, 2048L)
+        expect_identical(body$service_tier, "standard_only")
+        expect_false(body$stream)
+        expect_length(body$messages, 1L)
+        expect_named(body$messages[[1L]], c("role", "content"), ignore.order = TRUE)
+        expect_identical(body$messages[[1L]]$role, "user")
+        expect_named(body$output_config, "format")
+        schema <- body$output_config$format
+        expect_named(schema, c("type", "schema"), ignore.order = TRUE)
+        expect_identical(schema$schema$type, "object")
+        expect_identical(schema$schema$properties$winner_id$type, "string")
+        prompt <- body$messages[[1L]]$content
+      } else {
+        body <- row$body
+        schema <- body$text$format
+        expect_identical(row$method, "POST")
+        expect_identical(row$url, "/v1/responses")
+        expect_identical(body$max_output_tokens, 2048L)
+        expect_false(any(c("temperature", "top_p", "reasoning") %in% names(body)))
+        expect_identical(body$service_tier, "default")
+        expect_identical(body$prompt_cache_options, list(mode = "explicit"))
+        expect_true(schema$strict)
+        prompt <- body$input[[1L]]$content[[1L]]$text
+      }
       expect_identical(body$model, model)
-      expect_identical(body$max_output_tokens, 2048L)
-      expect_false(any(c("temperature", "top_p", "reasoning") %in% names(body)))
-      expect_identical(body$service_tier, "default")
-      expect_identical(body$prompt_cache_options, list(mode = "explicit"))
       expect_identical(schema$type, "json_schema")
-      expect_true(schema$strict)
       expect_identical(schema$schema$required, list("winner_id"))
       expect_identical(names(schema$schema$properties), "winner_id")
       expect_false(schema$schema$additionalProperties)
       expect_identical(schema$schema$properties$winner_id$enum, list("essay_01", "essay_02"))
-      prompt <- body$input[[1L]]$content[[1L]]$text
       expect_match(prompt, paste0("Criterion ID: `", pairs$trait_id[index[i]], "`"), fixed = TRUE)
       first <- regexpr("First synthetic essay", prompt, fixed = TRUE)
       second <- regexpr("Second synthetic essay", prompt, fixed = TRUE)
@@ -149,8 +185,13 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     expect_length(unique(prompts), 26L)
     for (i in seq_along(views)) {
       expect_identical(views[[i]]$text, prompts[i])
-      fragment <- views[[i]]$output_commitment$projection$format_fragment_text
-      expect_identical(jsonlite::parse_json(fragment), list(text = wire[[match(i, index)]]$body$text))
+      commitment <- views[[i]]$output_commitment
+      expect_identical(commitment$selection$kind, "qualification_probe")
+      expect_identical(commitment$selection$native_support, "unknown")
+      fragment <- commitment$projection$format_fragment_text
+      member <- wire[[match(i, index)]]
+      format <- if (anthropic) list(output_config = member$params$output_config) else list(text = member$body$text)
+      expect_identical(jsonlite::parse_json(fragment), format)
     }
 
     changed <- pairs
@@ -161,6 +202,72 @@ test_that("the pinned console seals each #39 criterion and prepares each present
   }
 })
 
+test_that("Batch status rejects missing, malformed or different response seals", {
+  pin <- pairwiseLLM:::read_backend_pin()
+  prior_pins <- list(pairwise_openai_responses_batch = pin$previous_backends$openai_preparation,
+                     pairwise_anthropic_messages_batch = pin$previous_backends$anthropic_preparation)
+  commands <- character()
+  response <- NULL
+  local_mocked_bindings(
+    pairwisellm_backend = function(executable) list(executable = "stub"),
+    run_backend_process = function(executable, args, ...) {
+      commands <<- c(commands, paste(head(args, 2L), collapse = " "))
+      list(status = 0L, stdout = pairwiseLLM:::pairwise_encode_json(response))
+    },
+    pairwise_batch_source_manifest = function(...) stop("Status seal must be checked before artifact reads."),
+    .package = "pairwiseLLM"
+  )
+  seal <- strrep("a", 64L)
+  unverified <- list(list(source_manifest_sha256_other = seal),
+                     list(source_manifest_sha256 = NULL),
+                     list(source_manifest_sha256 = "invalid"),
+                     list(source_manifest_sha256 = list(seal)),
+                     list(source_manifest_sha256 = strrep("b", 64L)))
+  for (kind in names(prior_pins)) {
+    store <- pairwiseLLM:::pairwise_base_dir(withr::local_tempdir())
+    ref <- list(kind = kind, schema_version = 1L, backend = prior_pins[[kind]],
+                run_id = "001", store = store, source_manifest_sha256 = seal,
+                schedule_sha256 = strrep("c", 64L), crosswalk_sha256 = strrep("d", 64L))
+    writeLines(pairwiseLLM:::pairwise_encode_json(ref), file.path(store, "pairwise-batch.json"),
+               useBytes = TRUE)
+    directory <- paste0(store, "/runs/", strrep("e", 64L))
+    response <- list(schema_version = 1L, command = "batch status", status = "ok",
+                     run_id = ref$run_id, run_status = "submitted",
+                     artifacts = list(store = store, run_directory = directory,
+                                      manifest = paste0(directory, "/manifest.json")),
+                     data = NULL, error = NULL)
+    batch <- list(schema_version = 1L, jobs = 1L, accepted_jobs = 0L,
+                  missing_members = 1L, unresolved_operations = 0L, conflicts = 0L)
+    for (fields in unverified) {
+      response$data <- c(list(outcome = "ok", batch = batch), fields)
+      commands <- character()
+      expect_error(pairwise_batch_status(ref), "preparation seal in the status response",
+                   class = "pairwisellm_unverified_native_batch")
+      expect_identical(commands, "batch status")
+    }
+  }
+})
+
+test_that("strict Anthropic Batch capabilities are rejected before claiming the store", {
+  executable <- p2_console()
+  folder <- withr::local_tempdir()
+  study <- p4_study_spec(folder, "claude-haiku-5-5")
+  store <- file.path(folder, "private store")
+  spec <- study$spec
+  spec$strict_capabilities <- TRUE
+
+  expect_error(prepare_pairwise_batch(spec, study$pairs, "001", store, executable),
+               "strict_capabilities", class = "pairwisellm_invalid_spec")
+  expect_false(file.exists(store))
+
+  spec$strict_capabilities <- FALSE
+  prepared <- prepare_pairwise_batch(spec, study$pairs, "001", store, executable)
+  expect_true(file.exists(file.path(store, "pairwise-batch.json")))
+  expect_identical(prepared$reference$store, pairwiseLLM:::pairwise_base_dir(store))
+  expect_identical(prepared$data$batch$accepted_jobs, 0L)
+  expect_identical(vapply(prepared$crosswalk, `[[`, "", "pair_uid"), study$pairs$pair_uid)
+})
+
 test_that("native Batch rejects unsupported routes and preserves the sealed local run", {
   executable <- p2_console()
   folder <- withr::local_tempdir()
@@ -169,8 +276,8 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
   pairs <- study$pairs
   spec <- study$spec
   store <- file.path(folder, "test store")
-  variant <- function(expr) {
-    structure(eval(substitute(within(unclass(spec), expr))), class = "pairwise_spec")
+  variant <- function(expr, original = spec) {
+    structure(eval(substitute(within(unclass(original), expr))), class = "pairwise_spec")
   }
   changed <- list(
     variant(provider <- "anthropic"), variant(provider <- "gemini"),
@@ -185,6 +292,14 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
   decisions <- pairwise_spec("openai", "decisions", "gpt-6-luna", spec$input,
     spec$criteria, spec$pairs, schema_version = 4L, execution = pairwise_execution(mode = "live"))
   for (other in c(changed, list(decisions))) {
+    expect_error(prepare_pairwise_batch(other, pairs, "001", store, executable),
+                 class = "pairwisellm_invalid_spec")
+    expect_false(dir.exists(store))
+  }
+  haiku <- p4_study_spec(withr::local_tempdir(), "claude-haiku-5-5")$spec
+  for (other in list(variant(endpoint <- "responses", haiku), variant(model <- "claude-haiku-5", haiku),
+                     variant(model <- "gpt-6-luna", haiku), variant(account_scope <- "scope", haiku),
+                     variant(prompt$native_mechanism <- "openai.responses.text.format", haiku))) {
     expect_error(prepare_pairwise_batch(other, pairs, "001", store, executable),
                  class = "pairwisellm_invalid_spec")
     expect_false(dir.exists(store))
@@ -215,7 +330,7 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
     altered[[field]] <- strrep("a", 64L)
     write_ref(altered)
     expect_error(pairwise_batch_status(ref, executable), "original preparation reference")
-    expect_error(pairwise_batch_status(altered, executable), "preparation schedule commitment|sealed schedule")
+    expect_error(pairwise_batch_status(altered, executable), "preparation seal in the status response|sealed schedule")
   }
   altered <- ref
   altered$run_id <- "unknown"
@@ -243,48 +358,66 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
 
 test_that("the retained reference rejects same-path replacements with the same schedule and run ID", {
   executable <- p2_console()
-  folder <- withr::local_tempdir()
-  study <- p4_study_spec(folder)
-  store <- file.path(folder, "store")
-  original_store <- file.path(folder, "original-store")
-  run_id <- "001"
-  prepared <- prepare_pairwise_batch(study$spec, study$pairs, run_id, store, executable)
-  receipt <- file.path(folder, "original.rds")
-  saveRDS(list(pairs = study$pairs, reference = prepared$reference), receipt)
-  expect_true(file.rename(store, original_store))
-  original <- readRDS(receipt)
-  ref <- original$reference
-  expect_error(pairwise_batch_status(ref$store, executable), "original preparation reference",
-               class = "pairwisellm_unverified_native_batch")
-
-  for (model in c("gpt-6-luna", "gpt-6.1-terra")) {
-    study$spec$model <- model
-    replacement <- prepare_pairwise_batch(study$spec, study$pairs, run_id, store, executable)
-    expect_identical(replacement$reference[c("store", "run_id", "schedule_sha256")],
-                     ref[c("store", "run_id", "schedule_sha256")])
-    expect_false(identical(replacement$reference$source_manifest_sha256, ref$source_manifest_sha256))
-    expect_identical(pairwise_batch_status(replacement$reference, executable), replacement)
-    expect_error(pairwise_batch_status(ref, executable), "original preparation reference",
-                 class = "pairwisellm_unverified_native_batch")
-    expect_error(import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
-                                               ref$source_manifest_sha256, executable),
-                 "audit cut and preparation seal", class = "pairwisellm_unverified_batch_import")
-    # Even a matching receipt in the replacement cannot authenticate its manifest.
-    expect_true(file.copy(file.path(original_store, "pairwise-batch.json"),
-                          file.path(store, "pairwise-batch.json"), overwrite = TRUE))
-    expect_error(pairwise_batch_status(ref, executable), "preparation schedule commitment",
-                 class = "pairwisellm_unverified_batch_import")
-    if (model == "gpt-6.1-terra" && nzchar(system.file("tests", package = "pairwiseLLM")) &&
-        !isTRUE(getOption("pkgload.test"))) {
-      expect_s3_class(p4_fresh_status(receipt, executable), "pairwisellm_unverified_batch_import")
+  for (models in list(c("gpt-6-luna", "gpt-6.1-terra"), c("claude-haiku-5-5", "claude-sonnet-5-5"))) {
+    folder <- withr::local_tempdir()
+    study <- p4_study_spec(folder, models[1L])
+    store <- file.path(folder, "store")
+    original_store <- file.path(folder, "original-store")
+    run_id <- "001"
+    prepare <- function() prepare_pairwise_batch(study$spec, study$pairs, run_id, store, executable)
+    prepared <- if (study$spec$provider == "openai") {
+      pin <- pairwiseLLM:::read_backend_pin()
+      pin$backend <- pin$previous_backends$openai_preparation
+      with_mocked_bindings(prepare(), read_backend_pin = function() pin, .package = "pairwiseLLM")
+    } else {
+      prepare()
     }
-    expect_true(file.rename(store, file.path(folder, paste0("replacement-", model))))
-  }
+    receipt <- file.path(folder, "original.rds")
+    saveRDS(list(pairs = study$pairs, reference = prepared$reference), receipt)
+    if (study$spec$provider == "anthropic") {
+      receipt_path <- file.path(store, "pairwise-batch.json")
+      altered <- prepared$reference
+      altered$kind <- "pairwise_openai_responses_batch"
+      writeLines(pairwiseLLM:::pairwise_encode_json(altered), receipt_path, useBytes = TRUE)
+      expect_error(pairwise_batch_status(altered, executable), "sealed native route and settings",
+                   class = "pairwisellm_unverified_native_batch")
+      writeLines(pairwiseLLM:::pairwise_encode_json(prepared$reference), receipt_path, useBytes = TRUE)
+    }
+    expect_true(file.rename(store, original_store))
+    original <- readRDS(receipt)
+    ref <- original$reference
+    expect_error(pairwise_batch_status(ref$store, executable), "original preparation reference",
+                 class = "pairwisellm_unverified_native_batch")
 
-  expect_identical(unlink(study$paths), 0L)
-  expect_true(file.rename(original_store, store))
-  expect_identical(pairwise_batch_status(ref, executable), prepared)
-  imported <- import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
-                                             ref$source_manifest_sha256, executable)
-  expect_identical(imported$crosswalk, prepared$crosswalk)
+    for (model in models) {
+      study$spec$model <- model
+      replacement <- prepare_pairwise_batch(study$spec, study$pairs, run_id, store, executable)
+      expect_identical(replacement$reference[c("store", "run_id", "schedule_sha256")],
+                       ref[c("store", "run_id", "schedule_sha256")])
+      expect_false(identical(replacement$reference$source_manifest_sha256, ref$source_manifest_sha256))
+      expect_identical(pairwise_batch_status(replacement$reference, executable), replacement)
+      expect_error(pairwise_batch_status(ref, executable), "original preparation reference",
+                   class = "pairwisellm_unverified_native_batch")
+      expect_error(import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
+                                                 ref$source_manifest_sha256, executable),
+                   "audit cut and preparation seal", class = "pairwisellm_unverified_batch_import")
+      # Even a matching receipt in the replacement cannot authenticate its status.
+      expect_true(file.copy(file.path(original_store, "pairwise-batch.json"),
+                            file.path(store, "pairwise-batch.json"), overwrite = TRUE))
+      expect_error(pairwise_batch_status(ref, executable), "preparation seal in the status response",
+                   class = "pairwisellm_unverified_native_batch")
+      if (model == models[2L] && nzchar(system.file("tests", package = "pairwiseLLM")) &&
+          !isTRUE(getOption("pkgload.test"))) {
+        expect_s3_class(p4_fresh_status(receipt, executable), "pairwisellm_unverified_native_batch")
+      }
+      expect_true(file.rename(store, file.path(folder, paste0("replacement-", model))))
+    }
+
+    expect_identical(unlink(study$paths), 0L)
+    expect_true(file.rename(original_store, store))
+    expect_identical(pairwise_batch_status(ref, executable), prepared)
+    imported <- import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,
+                                               ref$source_manifest_sha256, executable)
+    expect_identical(imported$crosswalk, prepared$crosswalk)
+  }
 })

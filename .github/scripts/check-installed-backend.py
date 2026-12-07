@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import sysconfig
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import CDLL, c_char_p, c_int, c_uint, c_uint32, c_void_p
 from pathlib import Path
 
@@ -66,21 +67,32 @@ if __name__ == "__main__":
         ["R", "CMD", "INSTALL", "--clean", "--install-tests", f"--library={library}", lane / "source"],
         check=True,
     )
-    live_cuts = lane / "live-fixtures"
-    subprocess.run(
-        [sys.executable, "-IB", lane / "source/scripts/probe-p2-v3-live-cut.py", live_cuts],
-        check=True,
-    )
-    # Load this probe inside the installed console for the offline version check.
-    probe = lane / "home-probe"
-    probe.mkdir()
-    (probe / "sitecustomize.py").write_text(
-        "from pathlib import Path\n"
-        "if Path.home() == Path(__file__).parent.parent / 'home':\n"
-        "    print('Private HOME verified', flush=True)\n",
-        encoding="utf-8",
-    )
-    for locale in ("C", "C.UTF-8"):
+
+    def check_locale(locale):
+        session = lane / locale
+        home = session / "home"
+        home.mkdir(parents=True)
+        env = {**os.environ, "LC_ALL": locale, "HOME": str(home), "TMPDIR": str(home)}
+
+        # The imports publish local audit artifacts. Give each locale its own stores.
+        live_cuts = session / "live-fixtures"
+        print(f"Generating offline live fixtures under {locale}", flush=True)
+        subprocess.run(
+            [sys.executable, "-IB", lane / "source/scripts/probe-p2-v3-live-cut.py", live_cuts],
+            cwd=home,
+            env={**env, "LC_ALL": "C.UTF-8"},
+            check=True,
+        )
+
+        # Load this probe inside the installed console for the offline version check.
+        probe = session / "home-probe"
+        probe.mkdir()
+        (probe / "sitecustomize.py").write_text(
+            "from pathlib import Path\n"
+            "if Path.home() == Path(__file__).parent.parent / 'home':\n"
+            "    print('Private HOME verified', flush=True)\n",
+            encoding="utf-8",
+        )
         print(f"Focused installed tests under {locale}", flush=True)
         subprocess.run(
             ["Rscript", "--vanilla", "-e", """
@@ -99,7 +111,7 @@ if __name__ == "__main__":
                 stopifnot(launch$status == 0L, identical(launch$stderr, ""),
                           startsWith(launch$stdout, "Private HOME verified\\n"))
                 probe_env <- NULL
-                message("Installed console resolved the private HOME.")
+                message("Installed console resolved the private HOME under ", args[5L], ".")
                 Sys.setenv(PAIRWISELLM_TEST_JUDGMENTLLM = args[2],
                            PAIRWISELLM_TEST_PAIRWISE_BATCH = "true",
                            PAIRWISELLM_TEST_LIVE_CUTS = args[4])
@@ -108,8 +120,14 @@ if __name__ == "__main__":
                   stop_on_failure = TRUE, stop_on_warning = TRUE
                 ))
                 stopifnot(length(unique(results$file)) == 12L, !any(results$skipped))
-                message(sum(results$passed), " assertions in 12 focused installed files.")
-            """, library, console, probe, live_cuts],
-            env={**os.environ, "LC_ALL": locale},
+                message(sum(results$passed), " assertions in 12 focused installed files under ", args[5L], ".")
+            """, library, console, probe, live_cuts, locale],
+            cwd=home,
+            env=env,
             check=True,
         )
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        checks = [workers.submit(check_locale, locale) for locale in ("C", "C.UTF-8")]
+        for check in checks:
+            check.result()

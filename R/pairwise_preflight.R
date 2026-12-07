@@ -331,15 +331,14 @@ valid_pairwise_preview <- function(data, wire, pair_uid) {
   if (is.null(requested)) requested <- "auto"
   selection <- commitment$selection
   text <- identical(selection[["kind"]], "text") && identical(selection[["mechanism"]], "text")
-  # #158 exposes the local Responses Batch projection as a qualification probe.
+  # The study Batch projections are local qualification probes.
+  route <- pairwise_native_batch_route(wire)
   probe <- identical(selection[["kind"]], "qualification_probe") &&
     identical(selection[["authority_kind"]], "qualification_probe") &&
     identical(selection[["native_support"]], "unknown") &&
     identical(selection[["local_validation_required"]], TRUE) &&
     identical(requested, "native") && identical(wire$execution$mode, "batch_native") &&
-    identical(wire$provider, "openai") && identical(wire$endpoint, "responses") &&
-    wire$model %in% pairwise_native_batch_models &&
-    identical(wire$prompt$native_mechanism, "openai.responses.text.format")
+    !is.null(route) && identical(wire$prompt$native_mechanism, route$mechanism)
   native <- (identical(selection[["kind"]], "native") || probe) && !is.null(wire$prompt$native_mechanism) &&
     identical(selection[["mechanism"]], wire$prompt$native_mechanism)
   !anyDuplicated(original) && identical(pair[["original_order"]], original) &&
