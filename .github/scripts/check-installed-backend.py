@@ -96,11 +96,11 @@ if __name__ == "__main__":
                            PAIRWISELLM_TEST_PAIRWISE_BATCH = "true",
                            PAIRWISELLM_TEST_LIVE_CUTS = args[4])
                 results <- as.data.frame(testthat::test_package(
-                  "pairwiseLLM", filter = "^(005[0-9]|0060)-",
+                  "pairwiseLLM", filter = "^(005[0-9]|006[01])-",
                   stop_on_failure = TRUE, stop_on_warning = TRUE
                 ))
-                stopifnot(length(unique(results$file)) == 11L, !any(results$skipped))
-                message(sum(results$passed), " assertions in 11 focused installed files.")
+                stopifnot(length(unique(results$file)) == 12L, !any(results$skipped))
+                message(sum(results$passed), " assertions in 12 focused installed files.")
             """, library, console, probe, live_cuts],
             env={**os.environ, "LC_ALL": locale},
             check=True,

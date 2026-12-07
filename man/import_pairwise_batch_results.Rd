@@ -48,6 +48,8 @@ package compatibility record. The recorded seal authenticates the preparation
 manifest, whose pair-source digest verifies the complete R schedule even when
 the cut has zero results. The verified digest is returned in \code{provenance}.
 A missing or incompatible seal, schedule or artifact stops import.
+Native OpenAI Responses forced-choice cuts also require the original
+reference saved by \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} and its crosswalk commitment.
 Unknown or inconsistent result rows remain in the audit. Each occurrence
 needs all its committed results reconciled before a complete result can be
 selected. Pending attempts may have zero committed results. Recorded member
@@ -68,6 +70,7 @@ Other installed backend:
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},
+\code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}},
 \code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}},
 \code{\link[=validate_pairwise]{validate_pairwise()}},
 \code{\link[=write_pairwise_decisions_run_ref]{write_pairwise_decisions_run_ref()}},

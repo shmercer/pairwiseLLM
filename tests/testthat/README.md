@@ -331,3 +331,11 @@ finished result cuts, grouped usage, and rejection of unbound or altered
 schedules and evidence. The
 [Decisions import record](../../dev/migration/p2-decisions-import.md)
 describes the frozen v1.6.0 admission cases.
+
+Issue #352 reserves 0061 for local preparation and status of native OpenAI
+Responses Batch through the pinned installed CLI. It checks both #39 study
+models, all 13 independent criteria, both presentations and intentional
+repeats, and the strict winner-only payload from the public audit artifacts.
+The synthetic cases exercise fresh R sessions, immutable mapping before
+import, and the remote-control rejections. See the
+[P4 preparation record](../../dev/migration/p4-openai-native-preparation.md).

@@ -1,0 +1,228 @@
+p4_study_spec <- function(folder) {
+  src <- p2_study_sources(folder)
+  # Keep disposable copies so status can be tested after removing every source.
+  local_sources <- file.path(folder, basename(c(src$criteria, src$template)))
+  stopifnot(all(file.copy(c(src$criteria, src$template), local_sources)))
+  pairs <- do.call(rbind, lapply(seq_along(src$traits), function(i) {
+    part <- p2_schedule(src$traits[i], 3L)
+    part$pair_uid <- paste0(sprintf("%02d", i), "-", part$pair_uid)
+    part$source_pair_uid[2:3] <- part$pair_uid[1L]
+    part$reversal_group <- paste0("reversal-", i)
+    part
+  }))
+  schedule <- file.path(folder, "pair data.jsonl")
+  write_pairwise_pairs(pairs, schedule)
+  spec <- pairwise_spec("openai", "responses", "gpt-6-luna", src$input, local_sources[1L], schedule,
+    prompt = pairwise_prompt(file = local_sources[2L], structured_output = "native",
+      native_mechanism = "openai.responses.text.format", output_order = "together"),
+    generation = pairwise_generation(max_output_tokens = 2048L),
+    execution = pairwise_execution(mode = "batch_native", cache_policy = "off",
+      explanations = FALSE, grouping = "independent"),
+    capture = "full", allow_ties = FALSE)
+  list(spec = spec, pairs = pairs, paths = c(src$input, schedule, local_sources))
+}
+
+p4_store_snapshot <- function(store) {
+  paths <- list.files(pairwiseLLM:::pairwise_os_path(store), all.files = TRUE,
+                      recursive = TRUE, full.names = TRUE)
+  vapply(paths[!endsWith(paths, "-shm")], p2_manifest_sha, "")
+}
+
+test_that("the pinned console seals each #39 criterion and prepares each presentation once", {
+  executable <- p2_console()
+  run_process <- pairwiseLLM:::run_backend_process
+  commands <- character()
+  local_mocked_bindings(run_backend_process = function(executable, args, ...) {
+    commands <<- c(commands, paste(head(args, 2L), collapse = " "))
+    run_process(executable, args, ...)
+  }, .package = "pairwiseLLM")
+
+  for (model in c("gpt-6-luna", "gpt-6.1-terra")) {
+    folder <- withr::local_tempdir(pattern = "native study ; ")
+    study <- p4_study_spec(folder)
+    study$spec$model <- model
+    pairs <- study$pairs
+    run_id <- "0001"
+    store <- file.path(folder, "private store")
+    views <- lapply(pairs$pair_uid[1:2], function(id) preview_pairwise(study$spec, id, executable)$data)
+    commands <- character()
+    prepared <- prepare_pairwise_batch(study$spec, pairs, run_id, store, executable)
+    expect_identical(commands, c("--version", "batch prepare", "batch crosswalk"))
+    ref <- prepared$reference
+    links <- prepared$crosswalk
+    expect_identical(ref$run_id, run_id)
+    expect_identical(ref$store, pairwiseLLM:::pairwise_base_dir(store))
+    expect_identical(ref$schedule_sha256, p2_manifest_sha(study$spec$pairs))
+    expect_identical(prepared$data$batch$accepted_jobs, 0L)
+    expect_identical(prepared$data$batch$missing_members, 39L)
+    expect_identical(vapply(links, `[[`, "", "pair_uid"), pairs$pair_uid)
+    expect_identical(vapply(links, `[[`, "", "trait_id"), pairs$trait_id)
+    expect_identical(lapply(links, function(x) unlist(x$original_order)), rep(list(c("001", "002")), 39L))
+    expect_identical(lapply(links, function(x) unlist(x$presented_order)), pairs$presented_order)
+    expect_identical(vapply(links, `[[`, 0L, "attempt_number"), rep(1L, 39L))
+    for (field in c("task_id", "request_uid", "attempt_id", "member_key")) {
+      expect_length(unique(vapply(links, `[[`, "", field)), 39L)
+    }
+
+    before <- p4_store_snapshot(store)
+    expect_error(prepare_pairwise_batch(study$spec, pairs, run_id, store, executable),
+                 "new directory", class = "pairwisellm_invalid_spec")
+    expect_identical(p4_store_snapshot(store), before)
+    expect_true(all(unlink(study$paths) == 0L))
+    expect_false(any(file.exists(study$paths)))
+    before <- p4_store_snapshot(store)
+    if (nzchar(system.file("tests", package = "pairwiseLLM")) &&
+        !isTRUE(getOption("pkgload.test"))) {
+      output <- file.path(folder, "fresh-status.rds")
+      process <- processx::run(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e",
+        paste0("args <- commandArgs(TRUE); ",
+               "library(pairwiseLLM); saveRDS(pairwise_batch_status(args[1L], args[2L]), args[3L])"),
+        store, executable, output),
+        env = c("current", R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)),
+        error_on_status = FALSE, timeout = 30000L)
+      expect_identical(process$status, 0L, info = process$stderr)
+      expect_identical(readRDS(output), prepared)
+    }
+    commands <- character()
+    expect_identical(pairwise_batch_status(store, executable), prepared)
+    expect_identical(commands, c("--version", "batch status", "batch crosswalk"))
+    expect_identical(p4_store_snapshot(store), before)
+
+    imported <- import_pairwise_batch_results(pairs, run_id, store, ref$source_manifest_sha256, executable)
+    expect_identical(imported$crosswalk, links)
+    expect_identical(imported$scientific$status, rep("missing", 39L))
+    expect_equal(nrow(build_bt_data(imported$model)), 0)
+    expect_identical(imported$provenance$manifest$cut$result_high_water_mark, 0L)
+    expect_null(imported$audit$jobs[[1L]]$remote_id)
+    expect_null(imported$audit$jobs[[1L]]$submission_id)
+    expect_length(imported$audit$jobs, 1L)
+
+    # The public jobs companion points at the retained Batch input.
+    job <- imported$audit$jobs[[1L]]$preparation
+    input <- job$input
+    run_directory <- dirname(dirname(dirname(imported$provenance$manifest_path)))
+    path <- file.path(run_directory, input$relative_path)
+    expect_identical(p2_manifest_sha(path), input$sha256)
+    expect_equal(file.size(pairwiseLLM:::pairwise_os_path(path)), input$byte_length)
+    wire <- lapply(readLines(pairwiseLLM:::pairwise_os_path(path), encoding = "UTF-8"), jsonlite::parse_json)
+    expect_length(wire, 39L)
+    index <- match(vapply(wire, `[[`, "", "custom_id"), vapply(links, `[[`, "", "member_key"))
+    expect_identical(sort(index), seq_len(39L))
+    prompts <- character(39L)
+    for (i in seq_along(wire)) {
+      row <- wire[[i]]
+      body <- row$body
+      schema <- body$text$format
+      expect_identical(row$method, "POST")
+      expect_identical(row$url, "/v1/responses")
+      expect_identical(body$model, model)
+      expect_identical(body$max_output_tokens, 2048L)
+      expect_false(any(c("temperature", "top_p", "reasoning") %in% names(body)))
+      expect_identical(body$service_tier, "default")
+      expect_identical(body$prompt_cache_options, list(mode = "explicit"))
+      expect_identical(schema$type, "json_schema")
+      expect_true(schema$strict)
+      expect_identical(schema$schema$required, list("winner_id"))
+      expect_identical(names(schema$schema$properties), "winner_id")
+      expect_false(schema$schema$additionalProperties)
+      expect_identical(schema$schema$properties$winner_id$enum, list("essay_01", "essay_02"))
+      prompt <- body$input[[1L]]$content[[1L]]$text
+      expect_match(prompt, paste0("Criterion ID: `", pairs$trait_id[index[i]], "`"), fixed = TRUE)
+      first <- regexpr("First synthetic essay", prompt, fixed = TRUE)
+      second <- regexpr("Second synthetic essay", prompt, fixed = TRUE)
+      expect_true(first > 0L && second > 0L)
+      expect_identical(first > second, pairs$is_reversal[index[i]])
+      prompts[index[i]] <- prompt
+    }
+    expect_identical(prompts[seq(1L, 39L, 3L)], prompts[seq(3L, 39L, 3L)])
+    expect_length(unique(prompts), 26L)
+    for (i in seq_along(views)) {
+      expect_identical(views[[i]]$text, prompts[i])
+      fragment <- views[[i]]$output_commitment$projection$format_fragment_text
+      expect_identical(jsonlite::parse_json(fragment), list(text = wire[[match(i, index)]]$body$text))
+    }
+
+    changed <- pairs
+    changed$repetition_index[3L] <- 2L
+    expect_error(import_pairwise_batch_results(changed, run_id, store, ref$source_manifest_sha256, executable),
+                 "preparation schedule commitment", class = "pairwisellm_unverified_batch_import")
+  }
+})
+
+test_that("native Batch rejects unsupported routes and preserves the sealed local run", {
+  executable <- p2_console()
+  folder <- withr::local_tempdir()
+  study <- p4_study_spec(folder)
+  study$spec$capture <- "minimal"
+  pairs <- study$pairs
+  spec <- study$spec
+  store <- file.path(folder, "test store")
+  variant <- function(expr) {
+    structure(eval(substitute(within(unclass(spec), expr))), class = "pairwise_spec")
+  }
+  changed <- list(
+    variant(provider <- "anthropic"), variant(provider <- "gemini"),
+    variant(provider <- "together"), variant(endpoint <- "chat.completions"),
+    variant(model <- "gpt-6-luna-unknown"),
+    variant(execution$mode <- "live"), variant(execution$mode <- "bulk_live"),
+    variant(prompt$structured_output <- "text"), variant(prompt$structured_output <- "auto"),
+    variant(allow_ties <- TRUE), variant(execution$explanations <- TRUE),
+    variant(execution$cache_policy <- "auto"), variant(execution$tier <- "flex"),
+    variant(generation$temperature <- 0), variant(generation$reasoning <- list(effort = "low"))
+  )
+  decisions <- pairwise_spec("openai", "decisions", "gpt-6-luna", spec$input,
+    spec$criteria, spec$pairs, schema_version = 4L, execution = pairwise_execution(mode = "live"))
+  for (other in c(changed, list(decisions))) {
+    expect_error(prepare_pairwise_batch(other, pairs, "001", store, executable),
+                 class = "pairwisellm_invalid_spec")
+    expect_false(dir.exists(store))
+  }
+  altered <- pairs
+  altered$presented_order[[2L]] <- altered$presented_order[[1L]]
+  expect_error(prepare_pairwise_batch(spec, altered, "001", store, executable),
+               "exact schedule", class = "pairwisellm_invalid_spec")
+  expect_false(dir.exists(store))
+
+  ref <- prepare_pairwise_batch(spec, pairs, "001", store, executable)$reference
+  before <- p4_store_snapshot(store)
+  for (command in list("submit", c("status", "--refresh"), "collect", "resume", "cancel")) {
+    response <- pairwiseLLM:::run_backend_process(executable,
+      c("batch", command, "--run=001", paste0("--store=", ref$store), "--json"))
+    expect_identical(response$status, 2L)
+    envelope <- pairwiseLLM:::parse_backend_control(response$stdout, paste("batch", command[[1L]]))
+    expect_identical(envelope$error$category, "unsupported_capability")
+  }
+  expect_identical(p4_store_snapshot(store), before)
+
+  ref_path <- file.path(store, "pairwise-batch.json")
+  write_ref <- function(value) {
+    writeLines(pairwiseLLM:::pairwise_encode_json(value), ref_path, useBytes = TRUE)
+  }
+  for (field in c("source_manifest_sha256", "schedule_sha256", "crosswalk_sha256")) {
+    altered <- ref
+    altered[[field]] <- strrep("a", 64L)
+    write_ref(altered)
+    expect_error(pairwise_batch_status(store, executable), "preparation schedule commitment|sealed schedule")
+  }
+  altered <- ref
+  altered$run_id <- "unknown"
+  write_ref(altered)
+  missing <- expect_error(pairwise_batch_status(store, executable), class = "pairwisellm_backend_command_error")
+  expect_identical(missing$category, "not_found")
+  write_ref(ref)
+
+  run_process <- pairwiseLLM:::run_backend_process
+  local_mocked_bindings(run_backend_process = function(executable, args, ...) {
+    response <- run_process(executable, args, ...)
+    if (identical(head(args, 2L), c("batch", "crosswalk"))) {
+      payload <- jsonlite::parse_json(response$stdout)
+      payload$data$rows[[1L]]$member_key <- strrep("a", 64L)
+      response$stdout <- pairwiseLLM:::pairwise_encode_json(payload)
+    }
+    response
+  }, .package = "pairwiseLLM")
+  expect_error(pairwise_batch_status(store, executable), "sealed schedule and crosswalk",
+               class = "pairwisellm_unverified_native_batch")
+  expect_error(import_pairwise_batch_results(pairs, "001", store, ref$source_manifest_sha256, executable),
+               "sealed schedule and crosswalk", class = "pairwisellm_unverified_native_batch")
+})

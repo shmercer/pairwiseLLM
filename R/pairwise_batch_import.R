@@ -22,6 +22,8 @@
 #'   manifest, whose pair-source digest verifies the complete R schedule even when
 #'   the cut has zero results. The verified digest is returned in `provenance`.
 #'   A missing or incompatible seal, schedule or artifact stops import.
+#'   Native OpenAI Responses forced-choice cuts also require the original
+#'   reference saved by [prepare_pairwise_batch()] and its crosswalk commitment.
 #'   Unknown or inconsistent result rows remain in the audit. Each occurrence
 #'   needs all its committed results reconciled before a complete result can be
 #'   selected. Pending attempts may have zero committed results. Recorded member
@@ -36,11 +38,7 @@
 #' @export
 import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_sha256,
                                           executable = NULL, research_dir = NULL) {
-  check_pairwise_pairs_table(pairs)
-  columns <- as.list(pairs)
-  schedule <- lapply(seq_len(nrow(pairs)), function(i) {
-    pairwise_pair_wire(lapply(columns, `[[`, i))
-  })
+  schedule <- pairwise_batch_schedule(pairs)
   run_id <- pairwise_value(run_id, "id", "run_id")
   store <- pairwise_base_dir(store)
   if (!pairwise_sha256(source_manifest_sha256)) {
@@ -53,10 +51,18 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   # after this cut, so membership of the cut comes from the audit companions.
   report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
   bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
-  schedule_sha <- pairwise_batch_schedule_sha(bundle, schedule, run_id, source_manifest_sha256)
+  source <- pairwise_batch_source_manifest(bundle$run_directory, run_id, source_manifest_sha256)
+  schedule_sha <- pairwise_batch_verify_schedule(source$manifest, schedule)
   crosswalk <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id)
   links <- pairwise_batch_links(crosswalk$data, schedule, backend$schemas$batch_crosswalk,
                                source_manifest_sha256)
+  if (identical(source$manifest[["native_comparative"]], TRUE)) {
+    ref <- pairwise_read_native_batch_ref(store)
+    if (!identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256) ||
+        !identical(ref$schedule_sha256, schedule_sha)) pairwise_native_batch_error("the import reference")
+    pairwise_verify_native_batch_manifest(source$manifest)
+    pairwise_verify_native_batch_crosswalk(crosswalk$data, source$manifest, ref, backend$schemas)
+  }
   research_path <- NULL
   if (!is.null(research_dir)) {
     research_dir <- pairwise_path(research_dir, "research_dir")
@@ -203,19 +209,34 @@ pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL) {
   records
 }
 
+pairwise_batch_schedule <- function(pairs) {
+  check_pairwise_pairs_table(pairs)
+  columns <- as.list(pairs)
+  lapply(seq_len(nrow(pairs)), function(i) pairwise_pair_wire(lapply(columns, `[[`, i)))
+}
+
+pairwise_batch_schedule_bytes <- function(schedule) {
+  charToRaw(paste(vapply(schedule, pairwise_jsonl_line, ""), collapse = ""))
+}
+
+pairwise_batch_schedule_error <- function(mode) {
+  if (mode != "batch_native") pairwise_live_import_error("preparation schedule commitment")
+  pairwise_batch_import_error("preparation schedule commitment")
+}
+
 pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal, mode = "batch_native") {
+  source <- pairwise_batch_source_manifest(bundle$run_directory, run_id, seal, mode)
+  pairwise_batch_verify_schedule(source$manifest, schedule, mode)
+}
+
+pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, mode = "batch_native") {
   live <- mode != "batch_native"
-  fail <- function() {
-    if (live) pairwise_live_import_error("preparation schedule commitment")
-    pairwise_batch_import_error("preparation schedule commitment")
-  }
-  path <- pairwise_os_path(paste0(bundle$run_directory, "/manifest.json"))
-  limit <- 8L * 1024L * 1024L
-  bytes <- tryCatch({
-    if (isTRUE(utils::file_test("-f", path))) readBin(path, "raw", n = limit + 1L)
-  }, warning = function(w) NULL, error = function(e) NULL)
-  if (is.null(bytes) || length(bytes) > limit || any(bytes == as.raw(0L)) ||
-      !identical(paste0(openssl::sha256(bytes)), seal)) fail()
+  fail <- function() pairwise_batch_schedule_error(mode)
+  limit <- pairwise_batch_manifest_limit
+  bytes <- pairwise_batch_read_bytes(paste0(run_directory, "/manifest.json"), limit, archive = FALSE)
+  if (!length(bytes) || length(bytes) > limit || any(bytes == as.raw(0L))) fail()
+  digest <- paste0(openssl::sha256(bytes))
+  if (!is.null(seal) && !identical(digest, seal)) fail()
   text <- rawToChar(bytes)
   Encoding(text) <- "UTF-8"
   if (!validUTF8(text)) fail()
@@ -231,14 +252,19 @@ pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal, mode = "
       !backend_json_object(manifest[["execution"]]) ||
       !identical(manifest$execution[["mode"]], mode) ||
       !identical(manifest$execution[["grouping"]], "independent") ||
-      !pairwise_sha256(manifest[["initial_transport_sha256"]]) ||
-      !identical(manifest[["initial_transport_count"]], length(schedule)))) fail()
+      !pairwise_sha256(manifest[["initial_transport_sha256"]]))) fail()
+  list(manifest = manifest, sha256 = digest)
+}
 
+pairwise_batch_verify_schedule <- function(manifest, schedule, mode = "batch_native") {
+  fail <- function() pairwise_batch_schedule_error(mode)
+  if (mode != "batch_native" &&
+      !identical(manifest[["initial_transport_count"]], length(schedule))) fail()
   # Compare exact R writer bytes to the public source hash in the sealed file.
   # This includes every lineage field and works after removing the source JSONL.
   sources <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], "pair"),
                     manifest$sources)
-  schedule_bytes <- charToRaw(paste(vapply(schedule, pairwise_jsonl_line, ""), collapse = ""))
+  schedule_bytes <- pairwise_batch_schedule_bytes(schedule)
   digest <- paste0(openssl::sha256(schedule_bytes))
   if (length(sources) != 1L || !identical(sources[[1L]][["schema_version"]], 1L) ||
       !identical(sources[[1L]][["format"]], "jsonl") ||

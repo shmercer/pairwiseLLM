@@ -194,6 +194,7 @@ Collate:
     'pairwise_decisions_schedule.R'
     'pairwise_files.R'
     'pairwise_live_import.R'
+    'pairwise_native_batch.R'
     'pairwise_preflight.R'
     'pairwise_spec.R'
     'prompt_template.R'

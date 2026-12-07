@@ -97,6 +97,9 @@ references, local status and recovery of the original schedule.
 
 **Submit and reconcile native asynchronous Batch comparisons.**
 
+The [OpenAI Responses preparation slice](p4-openai-native-preparation.md)
+covers the #39 Luna and Terra local preparation and fresh-session status.
+
 - **Scope.** Prepare, submit, inspect, collect/wait and recover native jobs
   through public contracts. Use supports for cache and native output only
   within verified routes and settings. Document legacy jobs and distinguish

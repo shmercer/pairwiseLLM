@@ -6,10 +6,11 @@ the reviewed JudgmentLLM 0.1.0a3 wheel from
 [`2e1073becde390151d30232e93cce74d58a67822`](https://github.com/shmercer/judgmentLLM/commit/2e1073becde390151d30232e93cce74d58a67822).
 The [P1 compatibility record](https://github.com/shmercer/pairwiseLLM/blob/02cae1cd42f9dc5e47a0726f16ac12f608cb1fc5/inst/judgmentllm-compatibility.json)
 records that wheel digest. The [P2 slice](p2-batch-import.md) records its
-subsequent pin. The current [package pin](../../inst/judgmentllm-compatibility.json)
-uses JudgmentLLM [#149](https://github.com/shmercer/judgmentLLM/pull/149) at
+subsequent pin. The exact prepared V4 Decisions preview used JudgmentLLM
+[#149](https://github.com/shmercer/judgmentLLM/pull/149) at
 [`6565fcb68140da16508becb24691a26999a83929`](https://github.com/shmercer/judgmentLLM/commit/6565fcb68140da16508becb24691a26999a83929)
-for the exact prepared V4 Decisions preview.
+before the [P4 pin](p4-openai-native-preparation.md) added the offline OpenAI
+Responses native comparative Batch projection.
 
 ## Configuration and authoring
 

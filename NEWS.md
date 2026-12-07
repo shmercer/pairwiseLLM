@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* Prepare the #39 OpenAI Responses native Batch comparisons for Luna and
+  Terra locally and verify the sealed schedule and crosswalk in a fresh R
+  session.
 * Save grouped OpenAI Decisions run references and verify the original local
   status and pre-dispatch schedule from a fresh R session (#351).
 * Prepare the migration of provider execution to JudgmentLLM. This foundation

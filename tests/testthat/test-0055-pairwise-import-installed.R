@@ -1,9 +1,3 @@
-p2_console <- function() {
-  executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
-  skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
-  executable
-}
-
 p2_cli <- function(executable, command, store, ..., status = 0L) {
   result <- pairwiseLLM:::run_backend_process(executable,
     c(command, paste0("--store=", store), "--run=001", ..., "--json"))
@@ -11,22 +5,6 @@ p2_cli <- function(executable, command, store, ..., status = 0L) {
   response <- pairwiseLLM:::parse_backend_control(result$stdout, paste(command, collapse = " "))
   expect_identical(response$run_id, "001")
   response
-}
-
-p2_study_sources <- function(folder) {
-  fixture <- test_path("fixtures", "compare-batch-350")
-  criteria <- normalizePath(file.path(fixture, "criteria_13_traits.yaml"))
-  template <- normalizePath(file.path(fixture, "cj_13_independent_score_only.txt"))
-  expect_identical(p2_manifest_sha(criteria),
-    "a921ce179d665fe3499b55afde61ddeb60daa2155bb4c634ca5986bcbd8409de")
-  expect_identical(p2_manifest_sha(template),
-    "25595fe19e4df9fb68d8a7869a97b64694714f327c1d25c4500cbe339e5aca77")
-  input <- file.path(folder, "sample data.jsonl")
-  write_pairwise_responses(data.frame(item_id = c("001", "002"),
-    text = c("First synthetic essay caf\u00e9.", "Second synthetic essay.")), input)
-  list(input = input, criteria = criteria, template = template,
-       traits = sub("^- trait_id: ", "", grep("^- trait_id: ",
-         readLines(criteria, encoding = "UTF-8"), value = TRUE)))
 }
 
 test_that("the installed V3 CLI proves all thirteen official criterion mappings at zero results", {
