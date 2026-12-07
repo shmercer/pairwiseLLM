@@ -375,6 +375,28 @@ test_that("paged snapshots preserve the frozen research views, including empty s
   }
 })
 
+test_that("paged replay restores schedule column attributes across pages", {
+  folder <- withr::local_tempdir()
+  input <- p2_synthetic_mapping()
+  names(input$pairs$pair_id) <- letters[1:4]
+  attr(input$pairs$pair_id, "label") <- "Comparison identifier"
+  attr(input$pairs$repetition_index, "label") <- "Repeat index"
+  fixture <- p2_research_fixture(folder, input = input)
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+    pairwise_batch_research_limit = 256L, pairwise_batch_snapshot_page_rows = 2L,
+    .package = "pairwiseLLM")
+  path <- file.path(folder, "export")
+  imported <- fixture$import(path)
+  seal <- imported$research_export$manifest_sha256
+  expect_identical(jsonlite::read_json(file.path(path, "manifest.json"))$schema_version, 3L)
+  unlink(fixture$store, recursive = TRUE)
+  replayed <- replay_pairwise_batch_results(path, seal, include_audit = FALSE)
+  expect_identical(replayed$scientific$pair_id, input$pairs$pair_id)
+  expect_identical(replayed$scientific, imported$scientific)
+  expect_identical(replayed$model, imported$model)
+  expect_identical(replayed$bt_data, p2_frozen_binary())
+})
+
 test_that("paged replay keeps duplicates and retry conflicts out of model input", {
   folder <- withr::local_tempdir()
   fixture <- p2_research_fixture(folder, edit = function(audit) {
@@ -402,7 +424,13 @@ test_that("paged replay keeps duplicates and retry conflicts out of model input"
 
 test_that("paged replay checks the complete snapshot and named cut before returning model rows", {
   folder <- withr::local_tempdir()
-  fixture <- p2_research_fixture(folder)
+  fixture <- p2_research_fixture(folder, edit = function(audit) {
+    audit$members <- lapply(audit$members, function(member) {
+      member$preparation$attempt_number <- NULL
+      member
+    })
+    audit
+  })
   map <- pairwiseLLM:::pairwise_batch_map
   mapped <- FALSE
   local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
@@ -455,6 +483,18 @@ test_that("paged replay checks the complete snapshot and named cut before return
   reject(replay(), "snapshot")
   reject(replay(reseal()), "snapshot pages")
 
+  # Each alternative can be decoded by R, even with identical output rows.
+  last_page <- unserialize(frames[[last]]$payload)
+  for (encoding in list(list(version = 2L), list(version = 3L, ascii = TRUE),
+                        list(version = 3L, xdr = FALSE))) {
+    changed <- frames
+    changed[[last]]$payload <- do.call(serialize, c(list(last_page, NULL), encoding))
+    changed[[last]]$header[4L] <- length(changed[[last]]$payload)
+    expect_identical(unserialize(changed[[last]]$payload), last_page)
+    write_frames(changed)
+    reject(replay(reseal()), "snapshot pages")
+  }
+
   changed <- frames
   changed[[last]]$header[4L] <- 8L * 1024L * 1024L + 1L
   write_frames(changed)
@@ -483,6 +523,24 @@ test_that("paged replay checks the complete snapshot and named cut before return
     page
   })
   reject(replay(reseal()), "scientific evidence")
+  replace_page(3L, function(page) {
+    expect_identical(page[[1L]]$attempt_number, 2L)
+    page[[1L]]$attempt_number <- 99L
+    page
+  })
+  reject(replay(reseal()), "named crosswalk")
+
+  write_frames(frames)
+  expect_identical(manifest$snapshot$named_crosswalk$file$sha256, p2_manifest_sha(fixture$crosswalk))
+  retained <- file.path(path, "crosswalk.jsonl")
+  expect_identical(p2_manifest_sha(retained), p2_manifest_sha(fixture$crosswalk))
+  wrong_cut <- manifest
+  wrong_cut$snapshot$named_crosswalk$audit$bundle_id <- strrep("f", 64L)
+  reject(replay(reseal(wrong_cut)), "named crosswalk")
+  unlink(retained)
+  reject(replay(reseal()), "named crosswalk")
+  expect_true(file.copy(fixture$crosswalk, retained))
+
   replace_page(last, function(page) {
     page$result <- 1 - page$result
     page
@@ -494,6 +552,13 @@ test_that("paged replay checks the complete snapshot and named cut before return
   shortened$snapshot$rows$model <- shortened$snapshot$rows$bt_data <- 2L
   write_frames(frames[-c(last - 2L, last)])
   reject(replay(reseal(shortened)), "snapshot pages", should_map = TRUE)
+
+  # V3 exports from before the descriptor was retained replay with their seal.
+  write_frames(frames)
+  legacy <- manifest
+  legacy$snapshot$named_crosswalk <- NULL
+  unlink(retained)
+  expect_identical(replay(reseal(legacy))$bt_data, p2_frozen_binary())
 })
 
 test_that("late source errors leave no research export and keep mapping behind validation", {
@@ -527,11 +592,11 @@ test_that("the final manifest commits only a complete research export", {
   fixture <- p2_research_fixture(folder)
   write_file <- pairwiseLLM:::pairwise_write_file
   destination <- file.path(folder, "export")
+  companions <- c("controls.jsonl", "jobs.jsonl", "members.jsonl", "results.jsonl", "scientific.rds")
   local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
     pairwise_write_file = function(path, write) {
       if (identical(path, file.path(destination, "manifest.json"))) {
-        expect_setequal(list.files(destination),
-          c("controls.jsonl", "jobs.jsonl", "members.jsonl", "results.jsonl", "scientific.rds"))
+        expect_setequal(list.files(destination), companions)
         stop("Synthetic final publication failure")
       }
       write_file(path, write)
@@ -539,6 +604,7 @@ test_that("the final manifest commits only a complete research export", {
   expect_error(fixture$import(destination), "Synthetic final publication failure")
   expect_false(dir.exists(destination))
   local_mocked_bindings(pairwise_batch_research_limit = 256L, .package = "pairwiseLLM")
+  companions <- c(companions, "crosswalk.jsonl")
   expect_error(fixture$import(destination), "Synthetic final publication failure")
   expect_false(dir.exists(destination))
   local_mocked_bindings(pairwise_batch_snapshot_page_bytes = 64L, .package = "pairwiseLLM")

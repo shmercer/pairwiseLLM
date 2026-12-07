@@ -18,6 +18,10 @@
 #'   commitments. Export captures the companions from the bytes checked during
 #'   import. It omits local store and manifest paths, source files, and private
 #'   backend artifacts. Treat public result records according to their content.
+#'   New version 3 exports also retain the verified public named-cut descriptor
+#'   and `crosswalk.jsonl` for offline comparison of attempt ordinals. Earlier
+#'   version 3 exports authenticate the ordinals through the original research
+#'   seal alone.
 #'
 #'   Replay checks the manifest against the separately retained digest and
 #'   verifies all four companions and the R snapshot. Replay uses the fs package
@@ -186,7 +190,7 @@ pairwise_batch_read_audit_file <- function(path, artifact, rows, snapshot, fail,
   records
 }
 
-pairwise_batch_publish_research <- function(imported, path) {
+pairwise_batch_publish_research <- function(imported, path, crosswalk) {
   provenance <- imported$provenance
   provenance[c("store", "manifest_path")] <- NULL
   result_audit <- imported$audit$results[c("attempt_id", "disposition")]
@@ -224,6 +228,10 @@ pairwise_batch_publish_research <- function(imported, path) {
     # Preserve the V1 JSON integer and the resulting manifest seal.
     commitment$byte_length <- as.integer(commitment$byte_length)
   }
+  if (version == 3L) {
+    pairwise_batch_archive_crosswalk(path, crosswalk)
+    commitment$named_crosswalk <- crosswalk$descriptor
+  }
   manifest <- list(kind = "pairwise_batch_research", schema_version = version,
                    mapping_version = imported$mapping_version, provenance = provenance,
                    snapshot = commitment)
@@ -235,6 +243,15 @@ pairwise_batch_publish_research <- function(imported, path) {
   list(path = path, manifest_sha256 = seal)
 }
 
+pairwise_batch_archive_crosswalk <- function(path, crosswalk) {
+  fail <- function() pairwise_batch_research_error("named crosswalk")
+  target <- pairwise_os_path(file.path(path, "crosswalk.jsonl"))
+  con <- file(target, "w+b")
+  on.exit(close(con))
+  pairwise_batch_copy_verified(crosswalk$path, crosswalk$descriptor$file, con, fail)
+  if (!isTRUE(Sys.chmod(target, "0600", use_umask = FALSE))) fail()
+}
+
 pairwise_batch_read_snapshot <- function(path, snapshot, audit, provenance, version) {
   fail <- function() pairwise_batch_research_error("snapshot")
   if (!backend_json_object(snapshot) || !pairwise_sha256(snapshot[["sha256"]]) ||
@@ -244,7 +261,7 @@ pairwise_batch_read_snapshot <- function(path, snapshot, audit, provenance, vers
   con <- file(open = "w+b")
   on.exit(close(con))
   pairwise_batch_copy_verified(file.path(path, "scientific.rds"), snapshot, con, fail)
-  if (version == 3L) return(pairwise_batch_replay_snapshot_pages(con, snapshot, audit, provenance))
+  if (version == 3L) return(pairwise_batch_replay_snapshot_pages(con, snapshot, audit, provenance, path))
   saved <- tryCatch(unserialize(con), warning = function(w) NULL, error = function(e) NULL)
   if (!is.list(saved) || !pairwise_batch_array(saved[["crosswalk"]]) ||
       !is.data.frame(saved[["scientific"]]) || !is.data.frame(saved[["model"]]) ||
@@ -295,6 +312,8 @@ pairwise_batch_write_snapshot_pages <- function(con, snapshot) {
 }
 
 pairwise_batch_read_snapshot_page <- function(bytes) {
+  # XDR magic and the big-endian R serialization version.
+  if (!identical(utils::head(bytes, 6L), as.raw(c(0x58, 0x0a, 0, 0, 0, 3)))) return(NULL)
   con <- rawConnection(bytes, "rb")
   on.exit(close(con))
   page <- unserialize(con)
@@ -329,7 +348,7 @@ pairwise_batch_scan_snapshot_pages <- function(con, counts, visit, fail) {
   if (length(readBin(con, "raw", n = 1L))) fail()
 }
 
-pairwise_batch_replay_snapshot_pages <- function(con, snapshot, audit, provenance) {
+pairwise_batch_replay_snapshot_pages <- function(con, snapshot, audit, provenance, path) {
   fail <- function(...) pairwise_batch_research_error("snapshot pages")
   counts <- snapshot[["rows"]]
   if (!backend_json_object(counts) || !setequal(names(counts), pairwise_batch_snapshot_sections) ||
@@ -349,8 +368,11 @@ pairwise_batch_replay_snapshot_pages <- function(con, snapshot, audit, provenanc
       schedule_pages[[length(schedule_pages) + 1L]] <<- pairwise_batch_snapshot_pairs(page)
     }
   }, fail)
-  pairs <- tryCatch(dplyr::bind_rows(schedule_pages), error = fail)
+  pairs <- tryCatch(pairwise_batch_bind_schedule_pages(schedule_pages), error = fail)
   schedule_pages <- NULL
+  if ("named_crosswalk" %in% names(snapshot)) {
+    pairwise_batch_verify_research_crosswalk(path, snapshot$named_crosswalk, provenance, links)
+  }
   mapped <- pairwise_batch_replay_map(pairs, links, audit, provenance)
   saved <- list(crosswalk = links,
                 result_audit = mapped$result_audit[c("attempt_id", "disposition")],
@@ -363,6 +385,43 @@ pairwise_batch_replay_snapshot_pages <- function(con, snapshot, audit, provenanc
     }
   }, fail)
   saved
+}
+
+pairwise_batch_bind_schedule_pages <- function(pages) {
+  pairs <- dplyr::bind_rows(pages)
+  for (field in names(pairs)) {
+    column <- pairs[[field]]
+    metadata <- attributes(pages[[1L]][[field]])
+    # Binding supplies the combined element names and dimensions. Restore column
+    # metadata and the dimnames for dimensions other than the row dimension.
+    for (key in setdiff(names(metadata), c("names", "dim"))) {
+      value <- metadata[[key]]
+      if (key == "dimnames") value[1L] <- list(dimnames(column)[[1L]])
+      attr(column, key) <- value
+    }
+    pairs[[field]] <- column
+  }
+  pairs
+}
+
+pairwise_batch_verify_research_crosswalk <- function(path, descriptor, provenance, links) {
+  fail <- function() pairwise_batch_research_error("named crosswalk")
+  cut <- provenance$manifest
+  counters <- cut[["cut"]]
+  if (!backend_json_object(counters)) fail()
+  pairwise_check_batch_crosswalk_descriptor(descriptor, counters[["source_manifest_sha256"]], fail)
+  pairwise_check_batch_crosswalk_audit(descriptor, cut, fail)
+  if (!identical(descriptor$presentation_version, provenance[["presentation_version"]]) ||
+      descriptor$row_count != length(links)) fail()
+  attempt <- function(row) {
+    if (!is.list(row) || !pairwise_id(row[["attempt_id"]])) fail()
+    row[c("attempt_id", "attempt_number")]
+  }
+  committed <- pairwise_read_batch_crosswalk(file.path(path, "crosswalk.jsonl"),
+    descriptor$file, descriptor$row_count, fail, project = attempt, archive = TRUE)
+  frozen <- lapply(links, attempt)
+  index <- match(vapply(frozen, `[[`, "", "attempt_id"), vapply(committed, `[[`, "", "attempt_id"))
+  if (anyNA(index) || anyDuplicated(index) || !identical(frozen, committed[index])) fail()
 }
 
 pairwise_batch_project_audit <- function(row, name) {

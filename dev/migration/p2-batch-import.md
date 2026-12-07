@@ -132,8 +132,8 @@ Exports whose four companions and legacy R snapshot are each at most 64 MiB
 retain V1. A companion above 64 MiB triggers V2 when the legacy snapshot fits
 within 64 MiB. A legacy snapshot above 64 MiB triggers V3. Existing V1 and
 V2 exports replay with their original manifest digests, including V2 exports
-with a legacy snapshot above 64 MiB. All three formats use the same paths
-and mapping version. During research export and replay, a companion above
+with a legacy snapshot above 64 MiB. All three formats use the same mapping
+version and core paths. During research export and replay, a companion above
 64 MiB has an 8 MiB limit on each JSONL line, excluding the LF delimiter.
 Import without a research export retains its original companion file ceiling
 of fewer than 2,147,483,647 bytes and follows that ceiling for record size.
@@ -154,7 +154,8 @@ counts of `crosswalk`, `result_audit`, `scientific`, `model` and `bt_data`.
 V3 stores those sections in that order in `scientific.rds`. Each page starts
 with four signed 32-bit big-endian integers for the one-based section,
 zero-based row offset, row count and payload byte length. The payload is one
-XDR R serialization (version 3) of up to 1,024 rows and 8 MiB. Empty sections
+XDR R serialization (version 3) of up to 1,024 rows and 8 MiB. Replay checks
+the XDR magic and serialization version before decoding each page. Empty sections
 have a single typed zero-row page. Use `replay_pairwise_batch_results()` to
 read the framed file. The writer measures the legacy serialization on disk
 and reduces a page's row count when its payload exceeds the cap. A single
@@ -163,10 +164,24 @@ commit marker for both the frozen snapshot and the verified companions.
 
 V3 replay authenticates the whole file in a private scratch copy before
 decoding it. The first pass verifies every frame and recovers the crosswalk
-and schedule. After checking global identities and reconciling the Batch cut,
+and schedule, including schedule column attributes. After checking global
+identities and reconciling the Batch cut,
 the second pass compares each frozen page with the corresponding recomputed
 rows. This keeps decoding allocations for the saved derived views bounded
 by page size and catches semantic discrepancies even in the last page.
+
+New V3 exports carry the pinned CLI's verified named-cut crosswalk descriptor
+in `snapshot.named_crosswalk` and the exact content-addressed bytes in
+`crosswalk.jsonl`. The descriptor identifies the source preparation seal,
+audit bundle, audit manifest digest and cut. Import verifies the digest of
+the original audit manifest in the store. Offline replay checks the bundle
+and cut against the archived public provenance, verifies the crosswalk file
+against the retained length, hash and row count, then compares the retry
+ordinals by attempt ID before mapping scientific evidence. The pinned audit
+member preparation has member, request and attempt IDs and a shard-local
+position. The ordinal comes from the named-cut crosswalk. Earlier V3 exports
+authenticate their saved ordinals through the original research seal alone.
+See the [pinned file-backed crosswalk contract](https://github.com/shmercer/judgmentLLM/blob/f86a497fa98721938450bde557329652596f1c08/docs/data-contracts.md#file-backed-batch-occurrence-crosswalk).
 
 `include_audit = FALSE` on import and replay omits the audit view. On import
 and V2 or V3 replay, each audit row is decoded and projected to the fields needed for
@@ -202,12 +217,16 @@ replay boundary. Expected production row cardinality and resource use
 remain unqualified.
 
 In the socket-blocked Linux check with R 4.6.2, the V3 snapshot was
-72,328,261 bytes. Compact import and export took 9.50 s with a process peak
-RSS of 301,584 kB. Fresh relocated replay took 8.27 s with a process peak
-RSS of 225,316 kB. The companion-only V2 fixture replayed 69,219,207 control
-bytes. All six files, including the manifests and their seals, matched
+72,328,261 bytes. After the review fixes, compact import and export took 9.06 s
+with a process peak RSS of 308,556 kB. Fresh relocated replay took 8.81 s with
+a process peak RSS of 215,332 kB. The companion-only V2 fixture replayed
+69,219,207 control bytes. All six files, including the manifests and their seals, matched
 the exact base `9444c084dccc3e7f7718b15b1e2c55d0105b9397` byte for byte in
 separate V1 and companion-only V2 compatibility checks.
+The ordinary V3 tests round-trip labeled columns across pages and reject
+resealed final pages encoded with R serialization V2, ASCII or native
+binary. They also reject a resealed snapshot whose retry ordinal was
+changed from 2 to 99 while the named-cut crosswalk stayed fixed.
 The installed-wheel retry case in `0055` also exercises V3 with small
 forced pages and verifies the named audit cut and exact replayed rows
 after removing the store.

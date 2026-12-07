@@ -12,11 +12,31 @@ pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal
   report <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id, error)
   data <- report$data
   schemas <- backend$schemas
+  pairwise_check_batch_crosswalk_descriptor(data, seal, fail,
+    schemas$batch_crosswalk_file, schemas$batch_crosswalk_row)
+  if (is.null(audit_manifest)) {
+    if (!is.null(data$audit)) fail()
+  } else {
+    pairwise_verify_batch_crosswalk_audit(data, directory, audit_manifest, fail)
+  }
+
+  artifact <- data$file
+  path <- paste0(directory, "/", artifact$relative_path)
+  reported <- report$artifacts[["crosswalk"]]
+  if (!pairwise_string(reported) || !identical(pairwise_path(reported, "crosswalk"), path)) fail()
+  rows <- pairwise_read_batch_crosswalk(path, artifact, data$row_count, fail)
+  list(crosswalk_version = schemas$batch_crosswalk, presentation_version = data$presentation_version,
+       source_manifest_sha256 = seal, rows = rows, descriptor = data, path = path)
+}
+
+pairwise_check_batch_crosswalk_descriptor <- function(data, seal, fail, file_version = 1L,
+                                                       row_schema = "batch-occurrence-link-v1") {
+  if (!is.list(data)) fail()
   artifact <- data[["file"]]
   if (!setequal(names(data), c("crosswalk_file_version", "row_schema", "source_manifest_sha256",
                              "presentation_version", "row_count", "file", "audit")) ||
-      !identical(data$crosswalk_file_version, schemas$batch_crosswalk_file) ||
-      !identical(data$row_schema, schemas$batch_crosswalk_row) ||
+      !identical(data$crosswalk_file_version, file_version) ||
+      !identical(data$row_schema, row_schema) ||
       !identical(data$source_manifest_sha256, seal) ||
       !is.integer(data$presentation_version) || length(data$presentation_version) != 1L ||
       !data$presentation_version %in% 1:2 || !pairwise_batch_count(data$row_count) ||
@@ -24,25 +44,12 @@ pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal
       !identical(artifact[["media_type"]], "application/x-ndjson") ||
       !pairwise_sha256(artifact[["sha256"]]) || !pairwise_batch_count(artifact[["byte_length"]]) ||
       data$row_count > artifact$byte_length) fail()
-
-  if (is.null(audit_manifest)) {
-    if (!is.null(data$audit)) fail()
-  } else {
-    pairwise_verify_batch_crosswalk_audit(data, directory, audit_manifest, fail)
-  }
-
   digest <- artifact$sha256
   relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
-  path <- paste0(directory, "/", relative)
-  reported <- report$artifacts[["crosswalk"]]
-  if (!identical(artifact[["relative_path"]], relative) || !pairwise_string(reported) ||
-      !identical(pairwise_path(reported, "crosswalk"), path)) fail()
-  rows <- pairwise_read_batch_crosswalk(path, artifact, data$row_count, fail)
-  list(crosswalk_version = schemas$batch_crosswalk, presentation_version = data$presentation_version,
-       source_manifest_sha256 = seal, rows = rows)
+  if (!identical(artifact[["relative_path"]], relative)) fail()
 }
 
-pairwise_verify_batch_crosswalk_audit <- function(data, directory, manifest, fail) {
+pairwise_check_batch_crosswalk_audit <- function(data, manifest, fail) {
   audit <- data[["audit"]]
   members <- Filter(function(file) backend_json_object(file) && identical(file[["name"]], "members.jsonl"),
                     manifest$files)
@@ -51,11 +58,15 @@ pairwise_verify_batch_crosswalk_audit <- function(data, directory, manifest, fai
       !pairwise_batch_json_same(audit[["cut"]], manifest$cut) ||
       !pairwise_sha256(audit[["manifest_sha256"]]) || length(members) != 1L ||
       !isTRUE(data$row_count == members[[1L]][["rows"]])) fail()
+}
+
+pairwise_verify_batch_crosswalk_audit <- function(data, directory, manifest, fail) {
+  pairwise_check_batch_crosswalk_audit(data, manifest, fail)
   path <- paste0(directory, "/batch/audits/", manifest$bundle_id, ".json")
   limit <- pairwise_batch_manifest_limit
   bytes <- pairwise_batch_read_bytes(path, limit)
   if (!length(bytes) || length(bytes) > limit || any(bytes == as.raw(0L)) ||
-      !pairwise_batch_matches_sha(bytes, audit$manifest_sha256)) fail()
+      !pairwise_batch_matches_sha(bytes, data$audit$manifest_sha256)) fail()
   json <- rawToChar(bytes)
   Encoding(json) <- "UTF-8"
   if (!validUTF8(json)) fail()
@@ -74,12 +85,15 @@ pairwise_batch_json_same <- function(x, y) {
   all(vapply(seq_along(y), function(i) pairwise_batch_json_same(x[[i]], y[[i]]), logical(1L)))
 }
 
-pairwise_read_batch_crosswalk <- function(path, artifact, row_count, fail) {
+pairwise_read_batch_crosswalk <- function(path, artifact, row_count, fail, project = identity,
+                                          archive = FALSE) {
   os_path <- pairwise_os_path(path)
-  resolved <- tryCatch(normalizePath(os_path, winslash = "/", mustWork = TRUE),
-                       warning = function(w) NULL, error = function(e) NULL)
-  if (!identical(pairwise_path_utf8(resolved), path) ||
-      !isTRUE(backend_file_type(os_path) == "file") ||
+  if (!archive) {
+    resolved <- tryCatch(normalizePath(os_path, winslash = "/", mustWork = TRUE),
+                         warning = function(w) NULL, error = function(e) NULL)
+    if (!identical(pairwise_path_utf8(resolved), path)) fail()
+  }
+  if (!isTRUE(backend_file_type(os_path) == "file") ||
       !isTRUE(file.size(os_path) == artifact$byte_length)) fail()
   # Hash and decode the same bytes, even if the original file is replaced
   # during the read. The scratch connection is private and removed on close.
@@ -108,13 +122,14 @@ pairwise_read_batch_crosswalk <- function(path, artifact, row_count, fail) {
   rows <- vector("list", row_count)
   offset <- 0
   fields <- pairwise_batch_crosswalk_fields
+  page_rows <- if (archive) 1L else 256L
   while (offset < row_count) {
-    lines <- readLines(snapshot, n = 256L, encoding = "UTF-8")
+    lines <- readLines(snapshot, n = page_rows, encoding = "UTF-8")
     if (!length(lines) || any(!validUTF8(lines))) fail()
     page <- lapply(lines, function(line) {
       row <- tryCatch(jsonlite::parse_json(line), error = function(e) NULL)
       if (!backend_json_object(row) || !setequal(names(row), fields)) fail()
-      row[fields]
+      project(row[fields])
     })
     rows[offset + seq_along(page)] <- page
     offset <- offset + length(page)
