@@ -1,86 +1,3 @@
-p2_research_fixture <- function(dir, empty = FALSE) {
-  skip_if_not_installed("fs")
-  input <- p2_synthetic_mapping()
-  store <- file.path(dir, "local store")
-  dir.create(store)
-  # The CLI reports paths under the resolved store.
-  reported_store <- normalizePath(store, winslash = "/", mustWork = TRUE)
-  run_dir <- file.path(reported_store, "runs", strrep("a", 64L))
-  dir.create(file.path(run_dir, "batch", "audits"), recursive = TRUE)
-  pair_path <- file.path(dir, "pairs.jsonl")
-  write_pairwise_pairs(input$pairs, pair_path)
-  schedule_sha <- p2_manifest_sha(pair_path)
-  prep <- file.path(run_dir, "manifest.json")
-  pairwiseLLM:::write_pairwise_wire(list(kind = "executable_run_manifest", schema_version = 12L,
-    run_id = input$run_id, task_kind = "pairwise", sources = list(list(
-      role = "pair", format = "jsonl", schema_version = 1L, record_count = nrow(input$pairs),
-      byte_length = file.size(pair_path), raw_sha256 = schedule_sha))), prep)
-  seal <- p2_manifest_sha(prep)
-  unlink(pair_path)
-
-  links <- input$links
-  members <- Map(function(link, member) {
-    list(preparation = c(list(run_id = input$run_id), link),
-         result_ids = if (empty) list() else member$result_ids)
-  }, links, input$members)
-  jobs <- lapply(c("shard-1", "shard-2"), function(id) {
-    list(preparation = list(run_id = input$run_id, shard_id = id))
-  })
-  raw <- if (empty) list() else lapply(input$raw, function(row) {
-    row$manifest_sha256 <- seal
-    row
-  })
-  companions <- list(results = raw, members = members, jobs = jobs, controls = list())
-  files <- lapply(names(companions), function(name) {
-    rows <- companions[[name]]
-    bytes <- charToRaw(paste(vapply(rows, pairwiseLLM:::pairwise_jsonl_line, ""), collapse = ""))
-    digest <- paste0(openssl::sha256(bytes))
-    relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
-    artifact <- file.path(run_dir, relative)
-    dir.create(dirname(artifact), recursive = TRUE, showWarnings = FALSE)
-    writeBin(bytes, artifact)
-    list(schema_version = 1L, name = paste0(name, ".jsonl"), rows = length(rows),
-         artifact = list(schema_version = 1L, sha256 = digest, relative_path = relative,
-                         media_type = "application/x-ndjson", byte_length = length(bytes)))
-  })
-  bundle_id <- strrep("b", 64L)
-  manifest_path <- file.path(run_dir, "batch", "audits", paste0(bundle_id, ".json"))
-  manifest <- list(schema_version = 1L, kind = "native_batch_audit", run_id = input$run_id,
-    normalized_result_schema = 1L, bundle_id = bundle_id, files = files,
-    cut = list(schema_version = 1L, source_manifest_sha256 = seal, event_high_water_mark = 9L,
-               result_high_water_mark = if (empty) 0L else 4L, fact_high_water_mark = 0L,
-               operation_count = 0L, member_receipt_count = 0L))
-  pairwiseLLM:::write_pairwise_wire(manifest, manifest_path)
-  bytes <- charToRaw(paste(vapply(links, pairwiseLLM:::pairwise_jsonl_line, ""), collapse = ""))
-  digest <- paste0(openssl::sha256(bytes))
-  relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
-  crosswalk_path <- file.path(run_dir, relative)
-  dir.create(dirname(crosswalk_path), recursive = TRUE, showWarnings = FALSE)
-  writeBin(bytes, crosswalk_path)
-  list(
-    import = function(path) import_pairwise_batch_results(input$pairs, input$run_id, store, seal,
-                                                           research_dir = path),
-    backend = function(...) list(version = "0.1.0a3", schemas = pairwiseLLM:::read_backend_pin()$schemas),
-    query = function(backend, command, args, run_id, ...) {
-      if (identical(command, c("results", "provenance"))) {
-        return(list(run_id = run_id, run_status = "running", artifacts = list(store = reported_store,
-          export = manifest_path), data = list(manifest_path = manifest_path, manifest = manifest)))
-      }
-      stopifnot(identical(command, c("batch", "crosswalk")), "--file" %in% args,
-                paste0("--bundle-id=", bundle_id) %in% args)
-      list(artifacts = list(crosswalk = crosswalk_path), data = list(crosswalk_file_version = 1L,
-        row_schema = "batch-occurrence-link-v1", presentation_version = 2L,
-        source_manifest_sha256 = seal, row_count = length(links),
-        file = list(schema_version = 1L, sha256 = digest, relative_path = relative,
-                    media_type = "application/x-ndjson", byte_length = length(bytes)),
-        audit = list(schema_version = 1L, bundle_id = bundle_id, cut = manifest$cut,
-                     manifest_sha256 = p2_manifest_sha(manifest_path))))
-    },
-    store = store, crosswalk = crosswalk_path,
-    first_object = file.path(run_dir, files[[1L]]$artifact$relative_path)
-  )
-}
-
 test_that("Batch import rejects inconsistent crosswalk evidence before scientific admission", {
   folder <- withr::local_tempdir()
   fixture <- p2_research_fixture(folder)
@@ -154,6 +71,8 @@ test_that("research replay retains the accepted import and exact v1.6.0 binary r
   original <- file.path(folder, "evidence caf\u00e9")
   imported <- fixture$import(original)
   reference <- imported$research_export
+  manifest <- pairwiseLLM:::pairwise_os_path(file.path(original, "manifest.json"))
+  expect_identical(jsonlite::read_json(manifest)$schema_version, 1L)
   expect_identical(reference$manifest_sha256, p2_manifest_sha(file.path(original, "manifest.json")))
   expect_identical(p2_manifest_sha(fixture$first_object), p2_manifest_sha(file.path(original, "results.jsonl")))
   unlink(fixture$store, recursive = TRUE)
@@ -218,7 +137,7 @@ test_that("replay requires the original seal and rejects every changed or missin
   unlink(manifest_path)
   pairwiseLLM:::write_pairwise_wire(manifest, manifest_path)
   expect_error(replay(), "manifest seal", class = "pairwisellm_unverified_batch_research")
-  manifest$schema_version <- 2L
+  manifest$schema_version <- 3L
   unlink(manifest_path)
   pairwiseLLM:::write_pairwise_wire(manifest, manifest_path)
   expect_error(replay(p2_manifest_sha(manifest_path)), "manifest format",
@@ -267,16 +186,169 @@ test_that("replay rejects a FIFO companion before trying to read it", {
   expect_identical(system2(mkfifo, shQuote(path)), 0L)
 
   # Record attempts to open the FIFO without letting a regression block the suite.
-  read_bytes <- base::readBin
+  open_file <- base::file
   opened <- FALSE
-  local_mocked_bindings(readBin = function(con, ...) {
-    if (identical(con, path)) {
+  local_mocked_bindings(file = function(description = "", ...) {
+    if (identical(description, path)) {
       opened <<- TRUE
-      stop("Attempted to read the FIFO")
+      stop("Attempted to open the FIFO")
     }
-    read_bytes(con, ...)
+    open_file(description, ...)
   }, .package = "base")
   expect_error(replay_pairwise_batch_results(destination, seal), "results[.]jsonl",
                class = "pairwisellm_unverified_batch_research")
   expect_false(opened)
+})
+
+test_that("V2 replay preserves the frozen views, with or without full audit records", {
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder, edit = function(audit) {
+    audit$controls <- p2_research_controls(3L, strrep("x", 300L))
+    audit$results[[1L]]$explanation <- strrep("y", 600L)
+    audit
+  })
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+    pairwise_batch_research_limit = 1024L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
+  destination <- file.path(folder, "export")
+  imported <- fixture$import(destination)
+  reference <- imported$research_export
+  manifest <- jsonlite::read_json(file.path(destination, "manifest.json"))
+  expect_identical(manifest$schema_version, 2L)
+  expect_identical(manifest$snapshot$rows,
+                   list(crosswalk = 5L, result_audit = 5L, scientific = 4L, model = 3L, bt_data = 3L))
+  compact_path <- file.path(folder, "compact import")
+  compact <- fixture$import(compact_path, include_audit = FALSE)
+  expected <- imported
+  expected$audit <- NULL
+  expected$research_export$path <- compact_path
+  expect_identical(compact, expected)
+  expect_identical(p2_manifest_sha(file.path(compact_path, "controls.jsonl")),
+                   p2_manifest_sha(file.path(destination, "controls.jsonl")))
+  unlink(fixture$store, recursive = TRUE)
+  moved <- file.path(folder, "moved")
+  expect_true(file.rename(destination, moved))
+  local_mocked_bindings(pairwisellm_backend = function(...) stop("Replay required the backend"),
+                        .package = "pairwiseLLM")
+
+  replayed <- replay_pairwise_batch_results(moved, reference$manifest_sha256)
+  imported$research_export <- NULL
+  imported$provenance[c("store", "manifest_path")] <- NULL
+  expect_identical(replayed[names(imported)], imported)
+  expect_identical(replayed$bt_data, p2_frozen_binary())
+  expect_identical(replayed$scientific$repetition_index, c(0L, 0L, 1L, 2L))
+  expect_identical(replayed$scientific$winner_id, c("001", "001", "002", NA_character_))
+  expect_identical(replayed$crosswalk[[5L]]$attempt_number, 2L)
+  expect_identical(replayed$audit$results$disposition,
+                   c("selected", "selected", "refused", "selected", "unknown_attempt"))
+  replayed$audit <- NULL
+  expect_identical(replay_pairwise_batch_results(moved, reference$manifest_sha256, include_audit = FALSE),
+                   replayed)
+})
+
+test_that("V2 replay rejects late corruption and inconsistent sealed evidence", {
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder)
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+    pairwise_batch_research_limit = 256L, pairwise_batch_io_block = 256L, .package = "pairwiseLLM")
+  path <- file.path(folder, "export")
+  seal <- fixture$import(path)$research_export$manifest_sha256
+  manifest_path <- file.path(path, "manifest.json")
+  manifest <- jsonlite::read_json(manifest_path)
+  results <- file.path(path, "results.jsonl")
+  original <- readBin(results, "raw", n = file.size(results))
+  changed <- original
+  changed[length(changed) - 1L] <- charToRaw("x")
+  writeBin(changed, results)
+  replay <- function(digest = seal) replay_pairwise_batch_results(path, digest, include_audit = FALSE)
+  expect_error(replay(), "results[.]jsonl", class = "pairwisellm_unverified_batch_research")
+
+  # Recommit the changed bytes to isolate framing and semantic checks.
+  reseal <- function(updated) {
+    unlink(manifest_path)
+    pairwiseLLM:::write_pairwise_wire(updated, manifest_path)
+    p2_manifest_sha(manifest_path)
+  }
+  update_results <- function() {
+    updated <- manifest
+    updated$provenance$manifest$files[[1L]]$artifact$sha256 <- p2_manifest_sha(results)
+    updated$provenance$manifest$files[[1L]]$artifact$relative_path <-
+      paste0("objects/", substr(p2_manifest_sha(results), 1L, 2L), "/", p2_manifest_sha(results))
+    updated$provenance$manifest$files[[1L]]$artifact$byte_length <- file.size(results)
+    updated
+  }
+  writeBin(utils::head(original, -1L), results)
+  expect_error(replay(reseal(update_results())), "results[.]jsonl",
+               class = "pairwisellm_unverified_batch_research")
+  writeBin(original, results)
+  wrong_count <- manifest
+  wrong_count$provenance$manifest$files[[1L]]$rows <- 6L
+  expect_error(replay(reseal(wrong_count)), "results[.]jsonl",
+               class = "pairwisellm_unverified_batch_research")
+  local_mocked_bindings(pairwise_batch_large_line_limit = 256L, .package = "pairwiseLLM")
+  expect_error(replay(reseal(manifest)), "results[.]jsonl",
+               class = "pairwisellm_unverified_batch_research")
+  local_mocked_bindings(pairwise_batch_large_line_limit = 8L * 1024L * 1024L, .package = "pairwiseLLM")
+  writeLines(rev(readLines(results)), results, useBytes = TRUE)
+  expect_error(replay(reseal(update_results())), "scientific evidence",
+               class = "pairwisellm_unverified_batch_research")
+  writeBin(original, results)
+
+  snapshot_path <- file.path(path, "scientific.rds")
+  snapshot <- readRDS(snapshot_path)
+  snapshot$crosswalk[[5L]]$member_key <- snapshot$crosswalk[[1L]]$member_key
+  saveRDS(snapshot, snapshot_path, compress = FALSE)
+  manifest$snapshot$byte_length <- file.size(snapshot_path)
+  manifest$snapshot$sha256 <- p2_manifest_sha(snapshot_path)
+  wrong_count <- manifest
+  wrong_count$snapshot$rows$model <- 4L
+  expect_error(replay(reseal(wrong_count)), "snapshot",
+               class = "pairwisellm_unverified_batch_research")
+  local_mocked_bindings(pairwise_batch_map = function(...) stop("Mapped conflicting identities"),
+                        .package = "pairwiseLLM")
+  expect_error(replay(reseal(manifest)), "scientific evidence",
+               class = "pairwisellm_unverified_batch_research")
+})
+
+test_that("late source errors leave no research export and keep mapping behind validation", {
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder, edit = function(audit) {
+    audit$controls <- p2_research_controls(4L, strrep("x", 300L))
+    audit$controls[[4L]]$fact_seq <- 1L
+    audit
+  })
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+    pairwise_batch_io_block = 256L, pairwise_batch_map = function(...) stop("Mapped invalid source"),
+    .package = "pairwiseLLM")
+  destination <- file.path(folder, "export")
+  expect_error(fixture$import(destination), "audit controls", class = "pairwisellm_unverified_batch_import")
+  expect_false(dir.exists(destination))
+
+  other <- file.path(folder, "other")
+  dir.create(other)
+  fixture <- p2_research_fixture(other)
+  bytes <- readBin(fixture$first_object, "raw", n = file.size(fixture$first_object))
+  bytes[length(bytes) - 1L] <- charToRaw("x")
+  writeBin(bytes, fixture$first_object)
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+                        .package = "pairwiseLLM")
+  expect_error(fixture$import(destination), "audit artifact", class = "pairwisellm_unverified_batch_import")
+  expect_false(dir.exists(destination))
+})
+
+test_that("the final manifest commits only a complete research export", {
+  folder <- withr::local_tempdir()
+  fixture <- p2_research_fixture(folder)
+  write_file <- pairwiseLLM:::pairwise_write_file
+  destination <- file.path(folder, "export")
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+    pairwise_write_file = function(path, write) {
+      if (identical(path, file.path(destination, "manifest.json"))) {
+        expect_setequal(list.files(destination),
+          c("controls.jsonl", "jobs.jsonl", "members.jsonl", "results.jsonl", "scientific.rds"))
+        stop("Synthetic final publication failure")
+      }
+      write_file(path, write)
+    }, .package = "pairwiseLLM")
+  expect_error(fixture$import(destination), "Synthetic final publication failure")
+  expect_false(dir.exists(destination))
 })

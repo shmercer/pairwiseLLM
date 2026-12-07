@@ -346,3 +346,7 @@ import, and the remote-control rejections. See the
 Issue #368 extends 0056 and 0061 with ordinary file-backed crosswalk checks.
 0062 is the [opt-in scale fixture](../../dev/migration/p2-batch-import.md#file-backed-verification-368)
 for reopening and importing a native Batch run whose crosswalk exceeds 8 MiB.
+0056 also checks V1 and V2 research export and relocated replay with small
+fixtures and forced chunk boundaries. 0063 is the
+[opt-in research fixture](../../dev/migration/p2-batch-import.md#large-companions-and-snapshots-368)
+with a synthetic audit companion above 64 MiB.

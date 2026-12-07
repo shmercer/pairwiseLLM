@@ -4,7 +4,7 @@
 \alias{replay_pairwise_batch_results}
 \title{Replay a sealed comparative Batch research export offline}
 \usage{
-replay_pairwise_batch_results(path, manifest_sha256)
+replay_pairwise_batch_results(path, manifest_sha256, include_audit = TRUE)
 }
 \arguments{
 \item{path}{Directory written by \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}} with
@@ -12,6 +12,10 @@ replay_pairwise_batch_results(path, manifest_sha256)
 
 \item{manifest_sha256}{SHA-256 from the original import's \code{research_export}
 reference. Retain this digest separately from the export.}
+
+\item{include_audit}{Include the full public audit records (the default).
+Set to \code{FALSE} to omit the audit view. For version 2, this retains only
+audit fields needed to verify the frozen scientific inputs during replay.}
 }
 \value{
 The saved mapping version, public provenance, crosswalk, audit,
@@ -23,7 +27,7 @@ and selected attempt corresponding to each binary row.
 Replay a sealed comparative Batch research export offline
 }
 \details{
-Research export version 1 contains \code{manifest.json}, the original
+A research export contains \code{manifest.json}, the original
 public results, members, jobs and controls JSONL companions, and
 \code{scientific.rds} with the accepted R views and binary inputs.
 The manifest preserves the public audit cut identity and original file
@@ -36,9 +40,14 @@ verifies all four companions and the R snapshot. Replay uses the fs package
 to require regular, non-symlink archive members before opening them. It
 restores frozen selections, missing and failed outcomes, and binary inputs
 from the export. Use the digest from the trusted import even when the file
-has been moved. Each companion and the R snapshot are limited to 64 MiB, and
-the manifest to 8 MiB. Publication requires a local filesystem with
-hard-link support.
+has been moved. Exports with companions and snapshot up to 64 MiB use
+version 1. Larger exports use version 2, which also commits the snapshot
+row counts and checks the frozen views against the verified audit and
+schedule. A companion above 64 MiB allows up to 8 MiB per JSONL line.
+Verification uses fixed-size byte reads and local scratch space. The
+decoded scientific snapshot and returned views still occupy memory.
+The manifest is limited to 8 MiB. Publication requires a local filesystem
+with hard-link support.
 }
 \seealso{
 \code{\link[=build_bt_data]{build_bt_data()}}

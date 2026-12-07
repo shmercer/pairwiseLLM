@@ -10,7 +10,8 @@ import_pairwise_batch_results(
   store,
   source_manifest_sha256,
   executable = NULL,
-  research_dir = NULL
+  research_dir = NULL,
+  include_audit = TRUE
 )
 }
 \arguments{
@@ -28,6 +29,11 @@ manifest, recorded when associating this schedule with the run.}
 
 \item{research_dir}{Optional new directory for an offline research export.
 Its parent must exist. See \code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}}.}
+
+\item{include_audit}{Include the full public audit records (the default).
+Set to \code{FALSE} to omit the audit view and retain only audit fields needed
+for scientific admission during import. An export still saves every
+committed companion byte.}
 }
 \value{
 A versioned list with \code{provenance}, the verified \code{crosswalk} for the
