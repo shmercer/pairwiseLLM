@@ -34,10 +34,8 @@ The manifest preserves the public audit cut identity and original file
 commitments. Export captures the companions from the bytes checked during
 import. It omits local store and manifest paths, source files, and private
 backend artifacts. Treat public result records according to their content.
-New version 3 exports also retain the verified public named-cut descriptor
-and \code{crosswalk.jsonl} for offline comparison of attempt ordinals. Earlier
-version 3 exports authenticate the ordinals through the original research
-seal alone.
+Version 3 requires the verified public named-cut descriptor and
+\code{crosswalk.jsonl} for offline verification of attempt ordinals.
 
 Replay checks the manifest against the separately retained digest and
 verifies all four companions and the R snapshot. Replay uses the fs package

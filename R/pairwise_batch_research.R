@@ -18,10 +18,8 @@
 #'   commitments. Export captures the companions from the bytes checked during
 #'   import. It omits local store and manifest paths, source files, and private
 #'   backend artifacts. Treat public result records according to their content.
-#'   New version 3 exports also retain the verified public named-cut descriptor
-#'   and `crosswalk.jsonl` for offline comparison of attempt ordinals. Earlier
-#'   version 3 exports authenticate the ordinals through the original research
-#'   seal alone.
+#'   Version 3 requires the verified public named-cut descriptor and
+#'   `crosswalk.jsonl` for offline verification of attempt ordinals.
 #'
 #'   Replay checks the manifest against the separately retained digest and
 #'   verifies all four companions and the R snapshot. Replay uses the fs package
@@ -276,7 +274,8 @@ pairwise_batch_read_snapshot <- function(path, snapshot, audit, provenance, vers
 }
 
 pairwise_batch_snapshot_slice <- function(section, rows) {
-  if (is.data.frame(section)) section[rows, , drop = FALSE] else section[rows]
+  if (!is.data.frame(section)) return(section[rows])
+  pairwise_batch_restore_column_attributes(section[rows, , drop = FALSE], section)
 }
 
 pairwise_batch_write_snapshot_pages <- function(con, snapshot) {
@@ -368,11 +367,12 @@ pairwise_batch_replay_snapshot_pages <- function(con, snapshot, audit, provenanc
       schedule_pages[[length(schedule_pages) + 1L]] <<- pairwise_batch_snapshot_pairs(page)
     }
   }, fail)
-  pairs <- tryCatch(pairwise_batch_bind_schedule_pages(schedule_pages), error = fail)
+  pairs <- tryCatch(
+    pairwise_batch_restore_column_attributes(dplyr::bind_rows(schedule_pages), schedule_pages[[1L]]),
+    error = fail
+  )
   schedule_pages <- NULL
-  if ("named_crosswalk" %in% names(snapshot)) {
-    pairwise_batch_verify_research_crosswalk(path, snapshot$named_crosswalk, provenance, links)
-  }
+  pairwise_batch_verify_research_crosswalk(path, snapshot[["named_crosswalk"]], provenance, links)
   mapped <- pairwise_batch_replay_map(pairs, links, audit, provenance)
   saved <- list(crosswalk = links,
                 result_audit = mapped$result_audit[c("attempt_id", "disposition")],
@@ -387,21 +387,21 @@ pairwise_batch_replay_snapshot_pages <- function(con, snapshot, audit, provenanc
   saved
 }
 
-pairwise_batch_bind_schedule_pages <- function(pages) {
-  pairs <- dplyr::bind_rows(pages)
-  for (field in names(pairs)) {
-    column <- pairs[[field]]
-    metadata <- attributes(pages[[1L]][[field]])
-    # Binding supplies the combined element names and dimensions. Restore column
-    # metadata and the dimnames for dimensions other than the row dimension.
-    for (key in setdiff(names(metadata), c("names", "dim"))) {
-      value <- metadata[[key]]
+pairwise_batch_restore_column_attributes <- function(table, source) {
+  for (field in names(table)) {
+    attrs <- attributes(source[[field]])
+    keys <- setdiff(names(attrs), c("names", "dim"))
+    if (!length(keys)) next
+    column <- table[[field]]
+    # Slicing and binding supply the row-dependent names and dimensions.
+    for (key in keys) {
+      value <- attrs[[key]]
       if (key == "dimnames") value[1L] <- list(dimnames(column)[[1L]])
       attr(column, key) <- value
     }
-    pairs[[field]] <- column
+    table[[field]] <- column
   }
-  pairs
+  table
 }
 
 pairwise_batch_verify_research_crosswalk <- function(path, descriptor, provenance, links) {

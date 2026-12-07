@@ -163,14 +163,15 @@ row above the page limit fails publication. The final manifest is the
 commit marker for both the frozen snapshot and the verified companions.
 
 V3 replay authenticates the whole file in a private scratch copy before
-decoding it. The first pass verifies every frame and recovers the crosswalk
-and schedule, including schedule column attributes. After checking global
-identities and reconciling the Batch cut,
-the second pass compares each frozen page with the corresponding recomputed
-rows. This keeps decoding allocations for the saved derived views bounded
-by page size and catches semantic discrepancies even in the last page.
+decoding it. Writing and rebuilding the schedule pages preserves column
+attributes, including names and labels on valid `I()` columns. The first
+pass verifies every frame and recovers the crosswalk and schedule. After
+checking global identities and reconciling the Batch cut, the second pass
+compares each frozen page with the corresponding recomputed rows. This
+keeps decoding allocations for the saved derived views bounded by page size
+and catches semantic discrepancies even in the last page.
 
-New V3 exports carry the pinned CLI's verified named-cut crosswalk descriptor
+V3 requires the pinned CLI's verified named-cut crosswalk descriptor
 in `snapshot.named_crosswalk` and the exact content-addressed bytes in
 `crosswalk.jsonl`. The descriptor identifies the source preparation seal,
 audit bundle, audit manifest digest and cut. Import verifies the digest of
@@ -179,8 +180,8 @@ and cut against the archived public provenance, verifies the crosswalk file
 against the retained length, hash and row count, then compares the retry
 ordinals by attempt ID before mapping scientific evidence. The pinned audit
 member preparation has member, request and attempt IDs and a shard-local
-position. The ordinal comes from the named-cut crosswalk. Earlier V3 exports
-authenticate their saved ordinals through the original research seal alone.
+position. The ordinal comes from the named-cut crosswalk. A missing
+descriptor stops V3 replay before scientific mapping.
 See the [pinned file-backed crosswalk contract](https://github.com/shmercer/judgmentLLM/blob/f86a497fa98721938450bde557329652596f1c08/docs/data-contracts.md#file-backed-batch-occurrence-crosswalk).
 
 `include_audit = FALSE` on import and replay omits the audit view. On import
@@ -217,16 +218,17 @@ replay boundary. Expected production row cardinality and resource use
 remain unqualified.
 
 In the socket-blocked Linux check with R 4.6.2, the V3 snapshot was
-72,328,261 bytes. After the review fixes, compact import and export took 9.06 s
-with a process peak RSS of 308,556 kB. Fresh relocated replay took 8.81 s with
-a process peak RSS of 215,332 kB. The companion-only V2 fixture replayed
+72,328,261 bytes. After the final review fixes, compact import and export took
+9.07 s with a process peak RSS of 306,048 kB. Fresh relocated replay took 8.71 s
+with a process peak RSS of 216,604 kB. The companion-only V2 fixture replayed
 69,219,207 control bytes. All six files, including the manifests and their seals, matched
 the exact base `9444c084dccc3e7f7718b15b1e2c55d0105b9397` byte for byte in
 separate V1 and companion-only V2 compatibility checks.
-The ordinary V3 tests round-trip labeled columns across pages and reject
-resealed final pages encoded with R serialization V2, ASCII or native
-binary. They also reject a resealed snapshot whose retry ordinal was
-changed from 2 to 99 while the named-cut crosswalk stayed fixed.
+The ordinary V3 tests round-trip a labeled, named `I()` column across pages
+and reject resealed final pages encoded with R serialization V2, ASCII or
+native binary. They reject a missing descriptor even when the archived
+crosswalk file is intact, and reject a retry ordinal changed from 2 to 99
+while the named-cut crosswalk stays fixed.
 The installed-wheel retry case in `0055` also exercises V3 with small
 forced pages and verifies the named audit cut and exact replayed rows
 after removing the store.

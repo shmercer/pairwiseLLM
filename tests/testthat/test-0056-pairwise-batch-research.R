@@ -375,10 +375,10 @@ test_that("paged snapshots preserve the frozen research views, including empty s
   }
 })
 
-test_that("paged replay restores schedule column attributes across pages", {
+test_that("paged snapshots preserve a labeled AsIs column and its names across pages", {
   folder <- withr::local_tempdir()
   input <- p2_synthetic_mapping()
-  names(input$pairs$pair_id) <- letters[1:4]
+  input$pairs$pair_id <- I(stats::setNames(input$pairs$pair_id, c("last", "", NA_character_, "first")))
   attr(input$pairs$pair_id, "label") <- "Comparison identifier"
   attr(input$pairs$repetition_index, "label") <- "Repeat index"
   fixture <- p2_research_fixture(folder, input = input)
@@ -387,6 +387,7 @@ test_that("paged replay restores schedule column attributes across pages", {
     .package = "pairwiseLLM")
   path <- file.path(folder, "export")
   imported <- fixture$import(path)
+  expect_identical(imported$scientific$pair_id, input$pairs$pair_id)
   seal <- imported$research_export$manifest_sha256
   expect_identical(jsonlite::read_json(file.path(path, "manifest.json"))$schema_version, 3L)
   unlink(fixture$store, recursive = TRUE)
@@ -553,12 +554,11 @@ test_that("paged replay checks the complete snapshot and named cut before return
   write_frames(frames[-c(last - 2L, last)])
   reject(replay(reseal(shortened)), "snapshot pages", should_map = TRUE)
 
-  # V3 exports from before the descriptor was retained replay with their seal.
+  # The otherwise intact named-cut file cannot substitute for its descriptor.
   write_frames(frames)
-  legacy <- manifest
-  legacy$snapshot$named_crosswalk <- NULL
-  unlink(retained)
-  expect_identical(replay(reseal(legacy))$bt_data, p2_frozen_binary())
+  missing <- manifest
+  missing$snapshot$named_crosswalk <- NULL
+  reject(replay(reseal(missing)), "named crosswalk")
 })
 
 test_that("late source errors leave no research export and keep mapping behind validation", {
