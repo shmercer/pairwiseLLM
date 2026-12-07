@@ -3,19 +3,22 @@
 \name{prepare_pairwise_batch}
 \alias{prepare_pairwise_batch}
 \alias{pairwise_batch_status}
-\title{Prepare and inspect an OpenAI Responses comparative Batch locally}
+\title{Prepare and inspect a native comparative Batch locally}
 \usage{
 prepare_pairwise_batch(spec, pairs, run_id, store, executable = NULL)
 
 pairwise_batch_status(reference, executable = NULL)
 }
 \arguments{
-\item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for RunSpec V3 on OpenAI Responses with
-model \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"}. Use the original #39
-criterion and prompt files, mode \code{"batch_native"}, explicit \code{"native"}
-output with mechanism \code{"openai.responses.text.format"}, cache \code{"off"},
+\item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for RunSpec V3 with mode \code{"batch_native"}.
+Use \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"} on OpenAI Responses with
+mechanism \code{"openai.responses.text.format"}, or \code{"claude-haiku-5-5"} or
+\code{"claude-sonnet-5-5"} on Anthropic Messages with mechanism
+\code{"anthropic.messages.output_config.format"}. Use the original #39
+criterion and prompt files, explicit \code{"native"} output, cache \code{"off"},
 independent forced choices and a 2,048 token cap. Leave reasoning,
-temperature, top-p and service tier unset.}
+temperature, top-p and service tier unset. For Anthropic, leave account
+scope unset and keep output ordered together.}
 
 \item{pairs}{The original scientific schedule in the same order and form
 passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the spec's pair source.}
@@ -36,7 +39,7 @@ The reference includes the store, run ID, executable manifest seal and
 the SHA-256 commitments for the original schedule and crosswalk.
 }
 \description{
-Prepare and inspect an OpenAI Responses comparative Batch locally
+Prepare and inspect a native comparative Batch locally
 }
 \details{
 Preparation invokes the installed CLI's offline Batch prepare

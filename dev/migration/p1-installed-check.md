@@ -31,7 +31,9 @@ files with zero skips, warnings or failures. The R test process starts with a
 cleared environment and a temporary home. Linux socket isolation applies to
 the package install, R tests and their subprocesses. The existing tests
 exercise the installed launcher, synthetic credential sentinels, both
-presentation orders, and offline preview and preparation. See the recorded
+presentation orders, and offline preview and preparation, including
+[native Anthropic comparative Batch](p4-anthropic-native-preparation.md).
+See the recorded
 [P1-B evidence and public contract gaps](p1-typed-config.md#installed-acceptance-and-remaining-public-contracts).
 
 ## Local Linux replay

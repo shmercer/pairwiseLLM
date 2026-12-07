@@ -564,6 +564,11 @@ test_that("fresh R recovers the original grouped Decisions schedule after partia
   prior_status <- pairwise_decisions_status(changed, executable)
   expect_identical(prior_status$reference, utils::modifyList(ref, list(backend = previous)))
   expect_identical(prior_status$settings, evidence$status[[1L]]$settings)
+  p4_pin <- pairwiseLLM:::read_backend_pin()$previous_backend
+  change_ref("backend", p4_pin)
+  prior_status <- pairwise_decisions_status(changed, executable)
+  expect_identical(prior_status$reference, utils::modifyList(ref, list(backend = p4_pin)))
+  expect_identical(prior_status$settings, evidence$status[[1L]]$settings)
   expect_error(write_pairwise_decisions_run_ref(partial$id, store, ref$source_manifest_sha256,
     saved$schedule_file, partial$path, executable), class = "pairwisellm_file_write_failed")
   expect_identical(jsonlite::read_json(partial$path), ref)

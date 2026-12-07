@@ -1,11 +1,14 @@
-#' Prepare and inspect an OpenAI Responses comparative Batch locally
+#' Prepare and inspect a native comparative Batch locally
 #'
-#' @param spec A [pairwise_spec()] for RunSpec V3 on OpenAI Responses with
-#'   model `"gpt-6-luna"` or `"gpt-6.1-terra"`. Use the original #39
-#'   criterion and prompt files, mode `"batch_native"`, explicit `"native"`
-#'   output with mechanism `"openai.responses.text.format"`, cache `"off"`,
+#' @param spec A [pairwise_spec()] for RunSpec V3 with mode `"batch_native"`.
+#'   Use `"gpt-6-luna"` or `"gpt-6.1-terra"` on OpenAI Responses with
+#'   mechanism `"openai.responses.text.format"`, or `"claude-haiku-5-5"` or
+#'   `"claude-sonnet-5-5"` on Anthropic Messages with mechanism
+#'   `"anthropic.messages.output_config.format"`. Use the original #39
+#'   criterion and prompt files, explicit `"native"` output, cache `"off"`,
 #'   independent forced choices and a 2,048 token cap. Leave reasoning,
-#'   temperature, top-p and service tier unset.
+#'   temperature, top-p and service tier unset. For Anthropic, leave account
+#'   scope unset and keep output ordered together.
 #' @param pairs The original scientific schedule in the same order and form
 #'   passed to [write_pairwise_pairs()] for the spec's pair source.
 #' @param run_id Exact character ID for the original JudgmentLLM run.
@@ -39,7 +42,7 @@
 #' @export
 prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL) {
   wire <- pairwise_spec_wire(spec)
-  pairwise_native_batch_check_spec(wire)
+  route <- pairwise_native_batch_check_spec(wire)
   run_id <- pairwise_value(run_id, "id", "run_id")
   schedule <- pairwise_batch_schedule(pairs)
   bytes <- pairwise_batch_schedule_bytes(schedule)
@@ -64,7 +67,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   directory <- pairwise_native_batch_directory(prepared, store)
   source <- pairwise_batch_source_manifest(directory, run_id)
   manifest <- source$manifest
-  pairwise_verify_native_batch_manifest(manifest)
+  pairwise_verify_native_batch_manifest(manifest, route$kind)
   pairwise_verify_native_batch_status(prepared, manifest)
   if (!identical(manifest$generation$model, wire$model) ||
       !identical(prepared$data$batch$accepted_jobs, 0L) ||
@@ -76,7 +79,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   crosswalk <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id,
                                     pairwise_native_batch_error)$data
   pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
-  ref <- list(kind = "pairwise_openai_responses_batch", schema_version = 1L,
+  ref <- list(kind = route$kind, schema_version = 1L,
               backend = read_backend_pin()$backend, run_id = run_id, store = store,
               source_manifest_sha256 = source$sha256, schedule_sha256 = schedule_sha,
               crosswalk_sha256 = pairwise_native_batch_crosswalk_sha(crosswalk))
@@ -105,7 +108,7 @@ pairwise_batch_status <- function(reference, executable = NULL) {
                                  pairwise_native_batch_error)
   directory <- pairwise_native_batch_directory(status, store)
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
-  pairwise_verify_native_batch_manifest(source$manifest)
+  pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
   pairwise_verify_native_batch_status(status, source$manifest)
   crosswalk <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, ref$run_id,
                                     pairwise_native_batch_error)$data
@@ -113,19 +116,37 @@ pairwise_batch_status <- function(reference, executable = NULL) {
   list(reference = ref, run_status = status$run_status, data = status$data, crosswalk = crosswalk$rows)
 }
 
-pairwise_native_batch_models <- c("gpt-6-luna", "gpt-6.1-terra")
+pairwise_native_batch_routes <- list(
+  openai = list(endpoint = "responses", models = c("gpt-6-luna", "gpt-6.1-terra"),
+    mechanism = "openai.responses.text.format", protocol = "openai-native-batch-v1",
+    manifest_version = 13L, kind = "pairwise_openai_responses_batch"),
+  anthropic = list(endpoint = "messages", models = c("claude-haiku-5-5", "claude-sonnet-5-5"),
+    mechanism = "anthropic.messages.output_config.format", protocol = "anthropic-native-batch-v1",
+    manifest_version = 14L, kind = "pairwise_anthropic_messages_batch")
+)
+
+pairwise_native_batch_route <- function(scope) {
+  if (!pairwise_string(scope[["provider"]]) || !pairwise_string(scope[["model"]])) return(NULL)
+  route <- pairwise_native_batch_routes[[scope[["provider"]]]]
+  if (!is.null(route) && identical(scope[["endpoint"]], route$endpoint) &&
+      scope[["model"]] %in% route$models) route
+}
+
 pairwise_native_batch_study_sources <- c(
   criteria = "a921ce179d665fe3499b55afde61ddeb60daa2155bb4c634ca5986bcbd8409de",
   template = "25595fe19e4df9fb68d8a7869a97b64694714f327c1d25c4500cbe339e5aca77"
 )
 
 pairwise_native_batch_check_spec <- function(wire) {
-  if (wire$schema_version != 3L || wire$provider != "openai" || wire$endpoint != "responses" ||
-      !wire$model %in% pairwise_native_batch_models ||
+  route <- pairwise_native_batch_route(wire)
+  if (wire$schema_version != 3L || is.null(route) ||
       !identical(wire$execution$mode, "batch_native") ||
       !identical(wire$prompt$structured_output, "native") ||
-      !identical(wire$prompt$native_mechanism, "openai.responses.text.format")) {
-    pairwise_config_error("spec", "use the exact V3 OpenAI Responses Luna or Terra native Batch route")
+      !identical(wire$prompt$native_mechanism, route$mechanism)) {
+    pairwise_config_error("spec", "use a V3 native Batch route for #39 Luna, Terra, Haiku or Sonnet")
+  }
+  if (identical(wire$provider, "anthropic") && !is.null(wire$account_scope)) {
+    pairwise_config_error("account_scope", "leave account scope unset for Anthropic Messages Batch")
   }
   if (isTRUE(wire$allow_ties) || isTRUE(wire$execution$explanations) ||
       !identical(wire$execution$grouping %||% "independent", "independent") ||
@@ -143,11 +164,12 @@ pairwise_native_batch_check_spec <- function(wire) {
       pairwise_config_error(role, "supply the original #39 study file")
     }
   }
+  route
 }
 
 pairwise_native_batch_error <- function(part) {
   stop(errorCondition(
-    sprintf("Could not verify %s for the original OpenAI Responses Batch preparation.", part),
+    sprintf("Could not verify %s for the original native comparative Batch preparation.", part),
     class = "pairwisellm_unverified_native_batch"
   ))
 }
@@ -173,17 +195,21 @@ pairwise_read_native_batch_ref <- function(store) {
     tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL)
   }
   seals <- c("source_manifest_sha256", "schedule_sha256", "crosswalk_sha256")
+  pin <- read_backend_pin()
+  kinds <- vapply(pairwise_native_batch_routes, `[[`, "", "kind")
   if (!backend_json_object(ref) ||
       !setequal(names(ref), c("kind", "schema_version", "backend", "run_id", "store", seals)) ||
-      !identical(ref$kind, "pairwise_openai_responses_batch") || !identical(ref$schema_version, 1L) ||
-      !identical(ref$backend, read_backend_pin()$backend) || !pairwise_id(ref$run_id) ||
+      !pairwise_string(ref$kind) || !ref$kind %in% kinds || !identical(ref$schema_version, 1L) ||
+      !(identical(ref$backend, pin$backend) ||
+        (identical(ref$kind, kinds[["openai"]]) && identical(ref$backend, pin$previous_backend))) ||
+      !pairwise_id(ref$run_id) ||
       !identical(ref$store, store) || !all(vapply(ref[seals], pairwise_sha256, logical(1L)))) {
     pairwise_native_batch_error("the saved reference")
   }
   ref
 }
 
-pairwise_verify_native_batch_manifest <- function(manifest) {
+pairwise_verify_native_batch_manifest <- function(manifest, kind) {
   source_roles <- names(pairwise_native_batch_study_sources)
   for (role in source_roles) {
     source <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], role),
@@ -196,17 +222,18 @@ pairwise_verify_native_batch_manifest <- function(manifest) {
   generation <- manifest[["generation"]]
   execution <- manifest[["execution"]]
   context <- manifest[["batch_context"]]
-  if (!identical(manifest[["schema_version"]], 13L) || !identical(manifest[["run_spec_version"]], 3L) ||
+  route <- if (backend_json_object(generation)) pairwise_native_batch_route(generation)
+  if (is.null(route) || !identical(kind, route$kind) ||
+      !identical(manifest[["schema_version"]], route$manifest_version) ||
+      !identical(manifest[["run_spec_version"]], 3L) ||
       !identical(manifest[["native_comparative"]], TRUE) || !identical(manifest[["allow_ties"]], FALSE) ||
       !pairwise_batch_count(manifest[["batch_shard_count"]]) ||
       !pairwise_batch_count(manifest[["batch_member_count"]]) ||
-      !backend_json_object(generation) || !backend_json_object(execution) || !backend_json_object(context) ||
-      !identical(generation[["provider"]], "openai") || !identical(generation[["endpoint"]], "responses") ||
-      !isTRUE(generation[["model"]] %in% pairwise_native_batch_models) ||
+      !backend_json_object(execution) || !backend_json_object(context) ||
       !identical(generation[["settings"]], list(max_output_tokens = 2048L)) ||
       !identical(execution[["mode"]], "batch_native") || !identical(execution[["grouping"]], "independent") ||
       !identical(execution[["explanations"]], FALSE) || !identical(execution[["cache_policy"]], "off") ||
-      !is.null(execution[["tier"]]) || !identical(context[["protocol"]], "openai-native-batch-v1") ||
+      !is.null(execution[["tier"]]) || !identical(context[["protocol"]], route$protocol) ||
       !pairwise_batch_same(context, generation, c("endpoint", "model"))) {
     pairwise_native_batch_error("the sealed native route and settings")
   }

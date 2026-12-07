@@ -48,7 +48,7 @@ package compatibility record. The recorded seal authenticates the preparation
 manifest, whose pair-source digest verifies the complete R schedule even when
 the cut has zero results. The verified digest is returned in \code{provenance}.
 A missing or incompatible seal, schedule or artifact stops import.
-For native OpenAI Responses forced-choice cuts, pass the run ID, store
+For native comparative forced-choice cuts, pass the run ID, store
 and seal from the reference returned by \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} and
 retained with the R schedule. Import also verifies the store's crosswalk
 commitment.

@@ -22,7 +22,7 @@
 #'   manifest, whose pair-source digest verifies the complete R schedule even when
 #'   the cut has zero results. The verified digest is returned in `provenance`.
 #'   A missing or incompatible seal, schedule or artifact stops import.
-#'   For native OpenAI Responses forced-choice cuts, pass the run ID, store
+#'   For native comparative forced-choice cuts, pass the run ID, store
 #'   and seal from the reference returned by [prepare_pairwise_batch()] and
 #'   retained with the R schedule. Import also verifies the store's crosswalk
 #'   commitment.
@@ -62,7 +62,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     ref <- pairwise_read_native_batch_ref(store)
     if (!identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256) ||
         !identical(ref$schedule_sha256, schedule_sha)) pairwise_native_batch_error("the import reference")
-    pairwise_verify_native_batch_manifest(source$manifest)
+    pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
     pairwise_verify_native_batch_crosswalk(crosswalk$data, source$manifest, ref, backend$schemas)
   }
   research_path <- NULL

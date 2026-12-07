@@ -3,6 +3,14 @@
   "backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
+    "commit": "daba1e5b0921e6bec377392594f3e963ee67a49e",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "a6c89b2580e509b88a88a28e52645b229ba88b98ea127bcf15d68c19286d6dc5"
+  },
+  "previous_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
     "commit": "19a396b1fae974e4bdade73ab303688d5d2cbcbf",
     "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
