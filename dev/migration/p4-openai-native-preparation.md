@@ -57,24 +57,19 @@ Keep the R schedule and returned reference together outside the store.
 Fresh-session inspection uses that reference to verify the store receipt and
 sealed manifest for the original run. A replacement store with the same
 schedule fails verification if its preparation seal differs. Status reads
-`batch status` and `batch crosswalk` in the original store. The source files
-and temporary RunSpec may be removed. The backend's `submitted` state at
+`batch status` and `batch crosswalk` in the original store. Local inspection
+and scientific import can reopen after source removal. Retain the original
+source files and the saved RunSpec for receipt-backed collection.
+The backend's `submitted` state at
 this cut represents a local seal with zero
 accepted jobs. Import uses the [P2 sealed result cut](p2-batch-import.md)
 and requires the original P4 reference and verified crosswalk for this native
 route before mapping scientific results. The initial cut gives a missing
 state for every scheduled occurrence and an empty model table.
 
-The R entry points are limited to local preparation and inspection.
 Unsupported providers, endpoints, models, execution modes and output modes
-fail explicitly. The installed CLI rejects remote controls for this seal.
-A later lifecycle slice must qualify the receipt, approval and route
-requirements for submission and recovery. Carry forward the overall wait
-bound of 86,400 seconds, the 30-second per-pass limit, configurable polling
-cadence and original accepted job scope from
-[JudgmentLLM #139](https://github.com/shmercer/judgmentLLM/issues/139)
-and the rubricLLM [#62 wait](https://github.com/shmercer/rubricLLM/issues/62)
-and [#64 cadence](https://github.com/shmercer/rubricLLM/issues/64) evidence.
+fail explicitly. See [original-receipt collection](p4-openai-native-collection.md)
+for the installed CLI's bounded wait and collection of an already admitted job.
 
 ## Offline evidence
 

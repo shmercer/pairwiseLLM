@@ -26,11 +26,13 @@
 #' @details Preparation invokes the installed CLI's offline Batch prepare
 #'   once and publishes `pairwise-batch.json` in the new store after verifying
 #'   its seal and all scheduled members through the public file-backed crosswalk.
+#'   OpenAI Responses retains the original RunSpec in the private store so
+#'   JudgmentLLM can verify it during collection.
 #'   If interrupted, retain the store and inspect the supplied run ID with the
 #'   installed CLI's plain local Batch status.
 #'
 #'   Gemini uses the offline V16 format for the local provenance export.
-#'   The native comparative seal disables remote controls.
+#'   See [collect_pairwise_batch()] for receipt-backed OpenAI Responses collection.
 #'
 #'   In a fresh R session, status uses the run ID and seal from the original R
 #'   reference. The store receipt, sealed preparation and
@@ -59,15 +61,19 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
 
   backend <- pairwisellm_backend(executable)
-  config_dir <- pairwise_tempdir()
-  on.exit(unlink(config_dir, recursive = TRUE), add = TRUE)
-  config <- file.path(config_dir, "batch.json")
-  write_pairwise_wire(wire, config)
   store <- pairwise_path(store, "store")
   if (!dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
     pairwise_config_error("store", "supply a new directory in an existing parent")
   }
   store <- pairwise_base_dir(store)
+  if (wire$provider == "openai") {
+    config <- file.path(store, "pairwise-batch-config.json")
+  } else {
+    config_dir <- pairwise_tempdir()
+    on.exit(unlink(config_dir, recursive = TRUE), add = TRUE)
+    config <- file.path(config_dir, "batch.json")
+  }
+  write_pairwise_wire(wire, config)
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
   prepare_args <- c(args, paste0("--config=", config))
   if (wire$provider == "gemini") {
@@ -108,6 +114,12 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
 #' @rdname prepare_pairwise_batch
 #' @export
 pairwise_batch_status <- function(reference, executable = NULL) {
+  ref <- pairwise_verify_native_batch_reference(reference)
+  backend <- pairwisellm_backend(executable)
+  pairwise_native_batch_target(ref, backend)$status
+}
+
+pairwise_verify_native_batch_reference <- function(reference) {
   ref <- reference
   if (!is.list(ref) || !backend_json_object(ref) || !pairwise_string(ref[["store"]])) {
     pairwise_native_batch_error("the original preparation reference")
@@ -116,14 +128,17 @@ pairwise_batch_status <- function(reference, executable = NULL) {
   if (!identical(ref, pairwise_read_native_batch_ref(store))) {
     pairwise_native_batch_error("the store receipt against the original preparation reference")
   }
-  backend <- pairwisellm_backend(executable)
-  args <- c(paste0("--run=", ref$run_id), paste0("--store=", store), "--json")
+  ref
+}
+
+pairwise_native_batch_target <- function(ref, backend) {
+  args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store), "--json")
   status <- pairwise_batch_query(backend, c("batch", "status"), args, ref$run_id,
                                  pairwise_native_batch_error)
   if (!identical(status$data[["source_manifest_sha256"]], ref$source_manifest_sha256)) {
     pairwise_native_batch_error("the preparation seal in the status response")
   }
-  directory <- pairwise_native_batch_directory(status, store)
+  directory <- pairwise_native_batch_directory(status, ref$store)
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
   pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
   pairwise_verify_native_batch_status(status, source$manifest)
@@ -136,7 +151,9 @@ pairwise_batch_status <- function(reference, executable = NULL) {
     pairwise_native_batch_error("the local Batch status")
   }
   pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
-  list(reference = ref, run_status = status$run_status, data = status$data, crosswalk = links)
+  list(args = args, directory = directory, manifest = source$manifest,
+       status = list(reference = ref, run_status = status$run_status,
+                     data = status$data, crosswalk = links))
 }
 
 pairwise_native_batch_routes <- list(

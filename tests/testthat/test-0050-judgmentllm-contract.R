@@ -9,6 +9,10 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   expect_identical(pin$backend$wheel, "judgmentllm-0.1.0a3-py3-none-any.whl")
   expect_identical(pin$backend$wheel_sha256,
                    "10027f04bd6213d90d89839a9ed7d1a78f808fb3dee7feae9202b7f032dfb759")
+  collection <- pin$backend
+  collection$commit <- "399353f0a58e3f8369e161b0bdfaa342db313af6"
+  collection$wheel_sha256 <- "e679fe7dbfebf57a67fe782f36ad16a54d61e69d320385152ee81d01ddaacb88"
+  expect_identical(pin$openai_comparative_collection, collection)
   previous <- pin$backend
   previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
   previous$wheel_sha256 <- "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"
