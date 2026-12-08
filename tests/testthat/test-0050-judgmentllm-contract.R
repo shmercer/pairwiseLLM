@@ -34,7 +34,9 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     decisions_preparation_identity = 1L, decisions_preparation_proof = 1L,
     decisions_report = 2L, decisions_manifest = 2L,
     decisions_physical = 2L, decisions_question = 1L, decisions_choice_evidence = 1L,
-    decisions_grouped_report = 5L, decisions_grouped_manifest = 5L, decisions_occurrence = 1L))
+    decisions_grouped_report = 5L, decisions_grouped_manifest = 5L, decisions_occurrence = 1L,
+    decisions_jev_executable = 10L, decisions_jev_report = 3L, decisions_jev_manifest = 3L,
+    decisions_jev_physical = 3L))
 })
 
 test_that("missing and invalid backend selections diagnose their source", {

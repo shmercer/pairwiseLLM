@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_decisions_import.R
 \name{import_pairwise_decisions_results}
 \alias{import_pairwise_decisions_results}
-\title{Import an OpenAI Decisions comparative result cut}
+\title{Import a comparative Decisions result cut}
 \usage{
 import_pairwise_decisions_results(
   pairs,
@@ -38,17 +38,20 @@ rows include exact presented IDs and the selected attempt and question for
 \code{\link[=build_bt_data]{build_bt_data()}}. Filter to one criterion before fitting its model.
 }
 \description{
-Import an OpenAI Decisions comparative result cut
+Import a comparative Decisions result cut
 }
 \details{
 Uses the pinned console's local provenance and canonical result
 exports at the same result high-water mark. It verifies file commitments
 and joins the comparison, question and physical attempt by identity.
-Usage and cost remain in the physical audit. Grouped \code{pair_presentations}
+Usage and cost remain in the physical audit. Grouped OpenAI \code{pair_presentations}
 runs use the public version-5 provenance bundle. Its ordered occurrences,
 including members without results, must match the R schedule committed by
 the sealed presentation source filename. \code{audit$occurrences} retains
 the crosswalk from original R IDs to the backend's planned identities.
+TypeSafe Jev System One import supports independent V4 live runs with
+\code{pairs}, one Choice per request and model \verb{jev-1.14.0}. It verifies the
+Jev executable manifest version 10 and provenance bundle version 3.
 \code{provenance$run_status} and \code{provenance$canonical_export$incomplete_source}
 describe the run at export time. \code{provenance$cut_complete} requires verified
 terminal evidence for every scheduled occurrence and reconciliation of all

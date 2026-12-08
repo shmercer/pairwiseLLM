@@ -72,6 +72,10 @@
     "decisions_choice_evidence": 1,
     "decisions_grouped_report": 5,
     "decisions_grouped_manifest": 5,
-    "decisions_occurrence": 1
+    "decisions_occurrence": 1,
+    "decisions_jev_executable": 10,
+    "decisions_jev_report": 3,
+    "decisions_jev_manifest": 3,
+    "decisions_jev_physical": 3
   }
 }

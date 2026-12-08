@@ -144,5 +144,33 @@ versioned CLI path and R-only failure tests. The fixture intercepts the
 installed SDK with an in-memory transport. This slice supports ordinary
 OpenAI V4 live scientific import for both input types from the original local
 store and reads the bounded cut into memory. A portable Decisions research
-archive, managed bulk-live Decisions, other providers and vendor qualification
-remain outside this slice.
+archive, managed bulk-live Decisions and vendor qualification remain outside
+this slice.
+
+## Independent TypeSafe Jev Choice audit
+
+The independent V4 `pairs` import also reads sealed, local TypeSafe System One
+runs for `jev-1.14.0` with execution mode `live` and one Choice per request.
+Pass the original ordered `pairs` and its recorded run ID and manifest SHA-256
+to `import_pairwise_decisions_results()`. This route uses executable manifest
+10, provenance report and manifest 3, physical rows 3, and the shared question
+and normalized result schema 1. The supported Jev source is `pairs`.
+
+[JudgmentLLM #175][jev-evidence] supplies version-1 `answer.choice_evidence` for
+otherwise attributable Choices with omitted or null confidence. The question
+audit keeps the exact occurrence and attempt, the supplied winner, both
+presented and original probability orderings, and the confidence state with
+`NA_real_`. The linked canonical row stays `invalid`/`invalid_output` with null
+winner, probabilities and confidence. Scientific admission still requires
+independent confidence. An invalid result without attributable Choice evidence
+retains its disposition and the available question and physical provenance.
+
+The disposable #350 branch is based on independently reviewed
+`941cfb0135a537d1eeae89b9f967ebc7c36779f8`, pending the final #375 source.
+It uses the existing [bundled pin][jev-pin] at
+`59c59af275d3cb640170f955e964de6ba11d3de2` and wheel SHA-256
+`10027f04bd6213d90d89839a9ed7d1a78f808fb3dee7feae9202b7f032dfb759`.
+The branch stays local until #375 is accepted.
+
+[jev-evidence]: https://github.com/shmercer/judgmentLLM/blob/59c59af275d3cb640170f955e964de6ba11d3de2/docs/typesafe-decisions.md#native-typesafe-jev-decisions
+[jev-pin]: ../../inst/judgmentllm-compatibility.json
