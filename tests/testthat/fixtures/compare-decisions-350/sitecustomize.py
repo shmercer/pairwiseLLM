@@ -1,4 +1,4 @@
-"""Intercept only the synthetic fixture's installed OpenAI SDK transport."""
+"""Intercept the installed Decisions SDK transports for synthetic fixtures."""
 
 import asyncio
 import json
@@ -116,14 +116,41 @@ def respond(request):
     ))
 
 
+def respond_jev(request):
+    assert str(request.url) == "https://api.typesafe.ai/v1/systemone"
+    body = json.loads(request.content)
+    assert body["model"] == "jev-1.14.0"
+    (key, question), = body["questions"].items()
+    assert question["type"] == "choice"
+    case = question["instructions"].split("Synthetic Jev fixture case: ")[1].split(".")[0]
+    assert case in {"before", "after", "omitted", "null", "reported"}
+    missing = case in {"omitted", "null"}
+    answer = dict(type="choice", choice="essay_02" if missing else "essay_01",
+                  probabilities={"essay_02": 0.4 if case in {"before", "after"} else 0.4001,
+                                 "essay_01": 0.6})
+    if case != "omitted":
+        answer["confidence"] = None if case == "null" else 0.7
+    answers = {key: answer}
+    if case == "before":
+        answers = {"foreign-key": answer, **answers}
+    elif case == "after":
+        answers["foreign-key"] = answer
+    return httpx2.Response(200, json=dict(
+        model=body["model"], answers=answers, usage={"input_tokens": 120},
+    ))
+
+
 socket.getaddrinfo = reject_network
 socket.create_connection = reject_network
 asyncio.set_event_loop_policy(FixtureLoopPolicy())
-httpx2.AsyncHTTPTransport = lambda **kwargs: httpx2.MockTransport(respond)
+jev_fixture = os.environ.get("PAIRWISE_DECISIONS_MODE") == "jev"
+httpx2.AsyncHTTPTransport = lambda **kwargs: httpx2.MockTransport(respond_jev if jev_fixture else respond)
 
 # Old ordinary-run tests use an inert credential supplied only inside the
 # synthetic fixture. The bound lane checks the actual launcher environment.
-if os.environ.get("PAIRWISE_DECISIONS_BOUND") == "1":
+if jev_fixture:
+    os.environ["TYPESAFE_API_KEY"] = "synthetic-jev-key"
+elif os.environ.get("PAIRWISE_DECISIONS_BOUND") == "1":
     paid = sys.argv[1:3] == ["runs", "start"]
     expected = "inert-bound-sdk-placeholder" if paid else None
     if (os.environ.get("OPENAI_API_KEY") != expected or "ANTHROPIC_API_KEY" in os.environ

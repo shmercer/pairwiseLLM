@@ -332,6 +332,11 @@ schedules and evidence. The
 [Decisions import record](../../dev/migration/p2-decisions-import.md)
 describes the frozen v1.6.0 admission cases.
 
+Issue #350 also reserves 0064 for the independent Jev Choice exporter regression.
+Set `PAIRWISELLM_TEST_JEV_JUDGMENTLLM` to the pinned installed console with the
+locked `typesafe` extra. One synthetic run covers both foreign-key positions
+and the stricter R probability-sum admission for reported and missing confidence.
+
 Issue #352 reserves 0061 for local preparation and status of native OpenAI
 Responses, Anthropic Messages and Gemini Developer Batch through the pinned
 installed CLI. It checks both #39 study models per provider, all 13 independent

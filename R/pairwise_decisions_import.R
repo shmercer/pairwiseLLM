@@ -415,7 +415,9 @@ pairwise_decisions_answer <- function(answer, key, physical, failure, jev) {
       !identical(validation[["original_sha256"]], response[["response_sha256"]]) ||
       !identical(validation[["recognizable"]], TRUE) ||
       !pairwise_batch_array(validation[["members"]])) return(FALSE)
-  if (jev && (!identical(ordinals, list(0L)) || length(validation$members) != 1L ||
+  # Complete Jev responses can include unexpected keys before the committed answer.
+  if (jev && (length(validation$members) != 1L ||
+              (!is.null(answer[["choice_evidence"]]) && !identical(ordinals, list(0L))) ||
               !identical(response[["http_status"]], 200L) ||
               !pairwise_sha256(response[["response_sha256"]]))) return(FALSE)
   members <- Filter(function(x) backend_json_object(x) && identical(x[["key"]], key), validation$members)
@@ -491,7 +493,10 @@ pairwise_decisions_outcome <- function(row, question, physical, schemas, jev) {
     .decision_validate_values(label[position], stats::setNames(probs, label), confidence)
     "eligible"
   }, pairwiseLLM_decision_error = function(e) e$error_code)
-  if (!complete && !identical(error, "invalid_confidence")) return(malformed)
+  # The Jev exporter verifies Choice evidence at the committed probability
+  # tolerance. Keep that evidence even when the legacy sum check fails first.
+  if (!complete && !identical(error, "invalid_confidence") &&
+      !(jev && identical(error, "invalid_probabilities"))) return(malformed)
   out$disposition <- error
   out$winner_id <- winner
   out$confidence_state <- if (complete && is.null(confidence)) NA_character_ else state

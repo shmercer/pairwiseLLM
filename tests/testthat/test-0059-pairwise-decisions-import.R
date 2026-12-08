@@ -167,7 +167,7 @@ test_that("a Decision requires a supplied Choice, two probabilities and independ
   }
 })
 
-test_that("Jev retains failed Choice only from a matching single-question response", {
+p2_jev_decisions_fixture <- function() {
   d <- p2_decisions_fixture()
   d$source$requested_model <- "jev-1.14.0"
   d$pairs <- d$pairs[1L, ]
@@ -175,23 +175,52 @@ test_that("Jev retains failed Choice only from a matching single-question respon
   row <- d$rows[[1L]]
   q <- d$questions[[1L]]
   p <- d$physical[[1L]]
-  row[c("winner_id", "p_left", "p_right", "confidence")] <- rep(list(NULL), 4L)
   row$provider <- "typesafe"
   row$endpoint <- "systemone"
   row$model <- q$requested_model <- d$source$requested_model
-  row$status <- q$status <- "invalid"
-  row$error_kind <- "invalid_output"
   p$physical_provenance_version <- 3L
   p$complete_response_evidence$protocol <- "typesafe-systemone-production-v1"
   p$complete_response_evidence$acceptance_evidence_version <- 3L
   p$complete_response_evidence$http_status <- 200L
   q$answer$answer_ordinals <- list(0L)
-  p$validation$members <- list(c(q$answer, list(failure = "invalid_output")))
-  q$answer$choice_evidence <- list(schema_version = 1L, choice_evidence_version = 1L,
-    winner_id = "001", probabilities = list(.8, .2), confidence = NULL, confidence_state = "omitted")
+  p$validation$members <- list(q$answer)
   d$rows <- list(row)
   d$physical <- list(p)
   d$questions <- list(q)
+  p2_decisions_seal_rows(d)
+}
+
+test_that("complete Jev Choices match the physical answer ordinal, regardless of foreign keys", {
+  for (ordinal in 0:1) {
+    d <- p2_jev_decisions_fixture()
+    d$physical[[1L]]$validation$unexpected_members <- 1L
+    d$physical[[1L]]$validation$members[[1L]]$answer_ordinals <- list(ordinal)
+    d$questions[[1L]]$answer$answer_ordinals <- list(ordinal)
+    got <- p2_decisions_map(d, jev = TRUE)
+    expect_true(got$cut_complete)
+    expect_identical(got$audit$questions$record, d$questions)
+    expect_identical(got$audit$physical, d$physical)
+    expect_identical(got$model$pair_uid, "0001")
+    expect_identical(got$model$better_id, "001")
+    expect_identical(got$model$question_key, d$questions[[1L]]$question$key)
+    expect_identical(build_bt_data(got$model)$result, 0)
+
+    d$questions[[1L]]$answer$answer_ordinals <- list(1L - ordinal)
+    mismatched <- p2_decisions_map(d, jev = TRUE)
+    expect_false(mismatched$cut_complete)
+    expect_identical(mismatched$audit$questions$disposition, "malformed")
+    expect_equal(nrow(mismatched$model), 0L)
+  }
+})
+
+test_that("Jev retains failed Choice only from a matching single-question response", {
+  d <- p2_jev_decisions_fixture()
+  d$rows[[1L]][c("winner_id", "p_left", "p_right", "confidence")] <- rep(list(NULL), 4L)
+  d$rows[[1L]]$status <- d$questions[[1L]]$status <- "invalid"
+  d$rows[[1L]]$error_kind <- "invalid_output"
+  d$physical[[1L]]$validation$members[[1L]]$failure <- "invalid_output"
+  d$questions[[1L]]$answer$choice_evidence <- list(schema_version = 1L, choice_evidence_version = 1L,
+    winner_id = "001", probabilities = list(.8, .2), confidence = NULL, confidence_state = "omitted")
   d <- p2_decisions_seal_rows(d)
 
   got <- p2_decisions_map(d, jev = TRUE)
@@ -204,6 +233,23 @@ test_that("Jev retains failed Choice only from a matching single-question respon
   expect_identical(audit$confidence_state, "omitted")
   expect_identical(audit$confidence, NA_real_)
 
+  for (state in c("omitted", "null")) {
+    wide <- d
+    wide$questions[[1L]]$answer$choice_evidence$probabilities <- list(.6, .4001)
+    wide$questions[[1L]]$answer$choice_evidence$confidence_state <- state
+    got <- p2_decisions_map(wide, jev = TRUE)
+    expect_true(got$cut_complete)
+    expect_equal(nrow(got$model), 0L)
+    expect_identical(got$audit$results$record, wide$rows)
+    expect_identical(got$audit$questions$disposition, "invalid_probabilities")
+    audit <- got$audit$questions$evidence[[1L]]
+    expect_identical(audit$winner_id, "001")
+    expect_identical(c(audit$p_first, audit$p_second, audit$p_left, audit$p_right),
+                     c(.6, .4001, .4001, .6))
+    expect_identical(audit$confidence_state, state)
+    expect_identical(audit$confidence, NA_real_)
+  }
+
   wrong_route <- d
   wrong_route$rows[[1L]]$endpoint <- "decisions"
   wrong_protocol <- d
@@ -212,7 +258,10 @@ test_that("Jev retains failed Choice only from a matching single-question respon
   wrong_version$questions[[1L]]$answer$choice_evidence$choice_evidence_version <- 2L
   wrong_question <- d
   wrong_question$questions[[1L]]$answer$key <- "other-question"
-  for (bad in list(wrong_route, wrong_protocol, wrong_version, wrong_question)) {
+  nonzero_evidence <- d
+  nonzero_evidence$physical[[1L]]$validation$members[[1L]]$answer_ordinals <- list(1L)
+  nonzero_evidence$questions[[1L]]$answer$answer_ordinals <- list(1L)
+  for (bad in list(wrong_route, wrong_protocol, wrong_version, wrong_question, nonzero_evidence)) {
     got <- p2_decisions_map(p2_decisions_seal_rows(bad), jev = TRUE)
     expect_false(got$cut_complete)
     expect_equal(nrow(got$model), 0L)
