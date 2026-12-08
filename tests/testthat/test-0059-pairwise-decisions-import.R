@@ -56,12 +56,12 @@ p2_decisions_seal_rows <- function(fixture) {
   fixture
 }
 
-p2_decisions_map <- function(fixture, order = seq_along(fixture$rows)) {
+p2_decisions_map <- function(fixture, order = seq_along(fixture$rows), jev = FALSE) {
   d <- fixture
   rows <- d$rows[order]
   canonical <- list(rows = rows, hashes = vapply(rows, p2_decisions_test_hash, ""))
   pairwiseLLM:::pairwise_decisions_map(d$pairs, d$schedule, d$source, d$questions,
-    d$physical, canonical, d$schemas, "01", d$seal)
+    d$physical, canonical, d$schemas, "01", d$seal, jev)
 }
 
 test_that("expanded grouped crosswalks are rejected before querying a run", {
@@ -165,6 +165,66 @@ test_that("a Decision requires a supplied Choice, two probabilities and independ
       expect_identical(evidence$confidence_state, state)
     }
   }
+})
+
+test_that("Jev retains failed Choice only from a matching single-question response", {
+  d <- p2_decisions_fixture()
+  d$source$requested_model <- "jev-1.14.0"
+  d$pairs <- d$pairs[1L, ]
+  d$schedule <- pairwiseLLM:::pairwise_decisions_schedule(d$pairs)
+  row <- d$rows[[1L]]
+  q <- d$questions[[1L]]
+  p <- d$physical[[1L]]
+  row[c("winner_id", "p_left", "p_right", "confidence")] <- rep(list(NULL), 4L)
+  row$provider <- "typesafe"
+  row$endpoint <- "systemone"
+  row$model <- q$requested_model <- d$source$requested_model
+  row$status <- q$status <- "invalid"
+  row$error_kind <- "invalid_output"
+  p$physical_provenance_version <- 3L
+  p$complete_response_evidence$protocol <- "typesafe-systemone-production-v1"
+  p$complete_response_evidence$acceptance_evidence_version <- 3L
+  p$complete_response_evidence$http_status <- 200L
+  q$answer$answer_ordinals <- list(0L)
+  p$validation$members <- list(c(q$answer, list(failure = "invalid_output")))
+  q$answer$choice_evidence <- list(schema_version = 1L, choice_evidence_version = 1L,
+    winner_id = "001", probabilities = list(.8, .2), confidence = NULL, confidence_state = "omitted")
+  d$rows <- list(row)
+  d$physical <- list(p)
+  d$questions <- list(q)
+  d <- p2_decisions_seal_rows(d)
+
+  got <- p2_decisions_map(d, jev = TRUE)
+  expect_true(got$cut_complete)
+  expect_equal(nrow(got$model), 0L)
+  expect_identical(got$audit$questions$disposition, "invalid_confidence")
+  audit <- got$audit$questions$evidence[[1L]]
+  expect_identical(audit$winner_id, "001")
+  expect_identical(c(audit$p_first, audit$p_second, audit$p_left, audit$p_right), c(.8, .2, .2, .8))
+  expect_identical(audit$confidence_state, "omitted")
+  expect_identical(audit$confidence, NA_real_)
+
+  wrong_route <- d
+  wrong_route$rows[[1L]]$endpoint <- "decisions"
+  wrong_protocol <- d
+  wrong_protocol$physical[[1L]]$complete_response_evidence$protocol <- "openai-decisions-production-v1"
+  wrong_version <- d
+  wrong_version$questions[[1L]]$answer$choice_evidence$choice_evidence_version <- 2L
+  wrong_question <- d
+  wrong_question$questions[[1L]]$answer$key <- "other-question"
+  for (bad in list(wrong_route, wrong_protocol, wrong_version, wrong_question)) {
+    got <- p2_decisions_map(p2_decisions_seal_rows(bad), jev = TRUE)
+    expect_false(got$cut_complete)
+    expect_equal(nrow(got$model), 0L)
+    expect_identical(got$audit$questions$disposition,
+      if (identical(bad, wrong_route)) "identity_mismatch" else "malformed")
+  }
+  d$questions[[1L]]$answer$choice_evidence <- NULL
+  got <- p2_decisions_map(d, jev = TRUE)
+  expect_true(got$cut_complete)
+  expect_equal(nrow(got$model), 0L)
+  expect_identical(got$audit$questions$evidence[[1L]]$winner_id, NA_character_)
+  expect_identical(got$audit$questions$disposition, "invalid")
 })
 
 test_that("invalid Decisions outcomes need matching observation IDs for terminal coverage", {
