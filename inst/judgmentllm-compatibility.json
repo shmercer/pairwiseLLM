@@ -3,12 +3,20 @@
   "backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
-    "commit": "f86a497fa98721938450bde557329652596f1c08",
+    "commit": "f08effdd5a63d312ba125a074ec57838f6da207b",
     "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
-    "wheel_sha256": "40d068ea1010e771247c8b7bb0f4ac8624db8d7314698b18c6618489631dba59"
+    "wheel_sha256": "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"
   },
   "previous_backends": {
+    "batch_occurrence_crosswalk": {
+      "name": "judgmentllm",
+      "version": "0.1.0a3",
+      "commit": "f86a497fa98721938450bde557329652596f1c08",
+      "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+      "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+      "wheel_sha256": "40d068ea1010e771247c8b7bb0f4ac8624db8d7314698b18c6618489631dba59"
+    },
     "gemini_preparation": {
       "name": "judgmentllm",
       "version": "0.1.0a3",
@@ -46,6 +54,7 @@
     "live_provenance": 1,
     "live_occurrences": 1,
     "decisions_executable": 9,
+    "decisions_preparation": 1,
     "decisions_report": 2,
     "decisions_manifest": 2,
     "decisions_physical": 2,

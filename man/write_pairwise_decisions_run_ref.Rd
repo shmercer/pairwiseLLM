@@ -51,6 +51,9 @@ reference records their absolute locations and the seals for the
 executable manifest, configuration and schedule. Record the ID and
 executable seal from the original dispatch. Associating an interrupted
 launch also requires an independently recorded ID and seal.
+This writer produces a version-1 reference for local inspection and
+export. Paid start requires the version-2 reference issued by
+\code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}.
 
 Status only queries local state and verifies the saved commitments.
 Recovery also asks JudgmentLLM to export the sealed occurrence crosswalk,
@@ -67,7 +70,8 @@ outcomes. This interface supports grouped
 RunSpec V4 OpenAI Decisions with execution mode \code{live}.
 }
 \seealso{
-\code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}}, \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}
+\code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}, \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}},
+\code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}
 
 Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},

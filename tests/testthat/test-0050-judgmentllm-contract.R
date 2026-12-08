@@ -3,13 +3,16 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   expect_identical(pin$schema_version, 1L)
   expect_identical(pin$backend$name, "judgmentllm")
   expect_identical(pin$backend$version, "0.1.0a3")
-  expect_identical(pin$backend$commit, "f86a497fa98721938450bde557329652596f1c08")
+  expect_identical(pin$backend$commit, "f08effdd5a63d312ba125a074ec57838f6da207b")
   expect_identical(pin$backend$uv_lock_sha256,
                    "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469")
   expect_identical(pin$backend$wheel, "judgmentllm-0.1.0a3-py3-none-any.whl")
   expect_identical(pin$backend$wheel_sha256,
-                   "40d068ea1010e771247c8b7bb0f4ac8624db8d7314698b18c6618489631dba59")
+                   "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb")
   previous <- pin$backend
+  previous$commit <- "f86a497fa98721938450bde557329652596f1c08"
+  previous$wheel_sha256 <- "40d068ea1010e771247c8b7bb0f4ac8624db8d7314698b18c6618489631dba59"
+  expect_identical(pin$previous_backends$batch_occurrence_crosswalk, previous)
   previous$commit <- "b8ba0997b3e404c36ce9e85ba3a9cc72e5c208cd"
   previous$wheel_sha256 <- "e787fa404fb4536e5f9c592bf3847c4d5ba749f16a4d6906b9c0fc062d0b2571"
   expect_identical(pin$previous_backends$gemini_preparation, previous)
@@ -24,7 +27,7 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     batch_crosswalk = 1L, batch_crosswalk_file = 1L, batch_crosswalk_row = "batch-occurrence-link-v1",
     batch_audit = as.list(1:4), normalized_result = 1L,
     live_provenance = 1L, live_occurrences = 1L,
-    decisions_executable = 9L, decisions_report = 2L, decisions_manifest = 2L,
+    decisions_executable = 9L, decisions_preparation = 1L, decisions_report = 2L, decisions_manifest = 2L,
     decisions_physical = 2L, decisions_question = 1L, decisions_choice_evidence = 1L,
     decisions_grouped_report = 5L, decisions_grouped_manifest = 5L, decisions_occurrence = 1L))
 })

@@ -8,10 +8,8 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx2
-from judgmentllm.providers import openai_decisions
 
 
 class FixtureLoopPolicy(asyncio.DefaultEventLoopPolicy):
@@ -29,12 +27,6 @@ class FixtureLoopPolicy(asyncio.DefaultEventLoopPolicy):
 
 def reject_network(*args, **kwargs):
     raise AssertionError("Network access in Decisions fixture")
-
-
-def fixture_credentials(provider):
-    assert provider == "openai"
-    assert "OPENAI_API_KEY" not in os.environ
-    return SimpleNamespace(_api_key=lambda: "inert-sdk-placeholder")
 
 
 def capture_partial_cut(store, output, *options):
@@ -57,7 +49,7 @@ def respond(request):
     questions = body["questions"]
     mode = os.environ["PAIRWISE_DECISIONS_MODE"]
     receipts = Path(os.environ["PAIRWISE_DECISIONS_RECEIPTS"])
-    sched1 = mode in ("sched1", "sched1_partial", "sched1_interrupt")
+    sched1 = mode in ("sched1", "sched1_partial", "sched1_interrupt", "sched1_lost")
     if sched1:
         calls = len(receipts.read_text().splitlines()) if receipts.exists() else 0
         assert len(questions) == (2 - calls % 2)
@@ -83,6 +75,8 @@ def respond(request):
     answers = []
     with receipts.open("a") as handle:
         handle.write(f"{mode} {len(questions)}\n")
+    if mode == "sched1_lost":
+        os._exit(86)
     for question in questions:
         assert question["type"] == "choice"
         assert tuple(choice["value"] for choice in question["choices"]) == aliases
@@ -125,5 +119,15 @@ def respond(request):
 socket.getaddrinfo = reject_network
 socket.create_connection = reject_network
 asyncio.set_event_loop_policy(FixtureLoopPolicy())
-openai_decisions._resolve_credentials = fixture_credentials
 httpx2.AsyncHTTPTransport = lambda **kwargs: httpx2.MockTransport(respond)
+
+# Old ordinary-run tests use an inert credential supplied only inside the
+# synthetic fixture. The bound lane checks the actual launcher environment.
+if os.environ.get("PAIRWISE_DECISIONS_BOUND") == "1":
+    paid = sys.argv[1:3] == ["runs", "start"]
+    expected = "inert-bound-sdk-placeholder" if paid else None
+    if (os.environ.get("OPENAI_API_KEY") != expected or "ANTHROPIC_API_KEY" in os.environ
+            or "OPENAI_BASE_URL" in os.environ):
+        os._exit(87)
+else:
+    os.environ.setdefault("OPENAI_API_KEY", "inert-sdk-placeholder")

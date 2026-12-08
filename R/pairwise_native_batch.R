@@ -234,6 +234,7 @@ pairwise_read_native_batch_ref <- function(store) {
       !setequal(names(ref), c("kind", "schema_version", "backend", "run_id", "store", seals)) ||
       !pairwise_string(ref$kind) || !ref$kind %in% kinds || !identical(ref$schema_version, 1L) ||
       !(identical(ref$backend, pin$backend) ||
+        identical(ref$backend, pin$previous_backends$batch_occurrence_crosswalk) ||
         identical(ref$backend, pin$previous_backends$gemini_preparation) ||
         (ref$kind %in% kinds[c("openai", "anthropic")] &&
          identical(ref$backend, pin$previous_backends$anthropic_preparation)) ||
