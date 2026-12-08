@@ -23,7 +23,7 @@
 #'   ordered schedule before writing a version-3 reference. A missing or
 #'   conflicting proof or a recorded start request blocks publication.
 #'   Reference publication and start reservation share a per-run lock
-#'   in the original store and require the optional package filelock.
+#'   in the original store and require the optional package filelock (>= 1.0.2).
 #'   These operations are local and make no provider calls.
 #'
 #'   `start_pairwise_decisions_run()` can incur provider charges. Keep the
@@ -49,6 +49,7 @@
 #' @export
 prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file, reference,
                                           executable = NULL) {
+  require_backend_package("filelock", "1.0.2")
   config <- pairwise_path(config, "config")
   config <- pairwise_path_utf8(normalizePath(pairwise_os_path(config), winslash = "/", mustWork = TRUE))
   reference <- pairwise_path(reference, "reference")
@@ -60,7 +61,6 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
   intent$schedule_sha256 <- pairwise_decisions_file_sha(intent$schedule_file)
   pairwise_grouped_decisions_schedule(pairwise_read_decisions_schedule(intent$schedule_file))
   backend <- pairwisellm_backend(executable)
-  require_backend_package("filelock")
   intent_path <- paste0(reference, ".prepare.json")
   if (pairwise_decisions_record_exists(reference) || pairwise_decisions_record_exists(intent_path)) {
     pairwise_decisions_run_error("a new reference and preparation intent path")
@@ -87,8 +87,8 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
 #' @rdname prepare_pairwise_decisions_run
 #' @export
 recover_pairwise_decisions_preparation <- function(reference, executable = NULL) {
+  require_backend_package("fs")
   reference <- pairwise_path(reference, "reference")
-  backend <- pairwisellm_backend(executable)
   intent_path <- paste0(reference, ".prepare.json")
   if (pairwise_decisions_record_exists(reference)) {
     ref <- pairwise_decisions_read_run_ref(reference)
@@ -99,14 +99,17 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
         pairwise_decisions_run_error("the reference matching the saved preparation intent")
       }
     }
-    target <- pairwise_decisions_run_target(ref, backend)
+    target <- pairwise_decisions_run_target(ref, pairwisellm_backend(executable))
     if (is.null(target$status$data[["preparation"]])) {
       pairwise_decisions_run_error("the sealed bound preparation")
     }
     return(pairwise_decisions_run_recovery(ref, target))
   }
   intent <- pairwise_decisions_read_preparation_intent(intent_path)
-  if (identical(intent$schema_version, 1L)) {
+  historical <- identical(intent$schema_version, 1L)
+  if (!historical) require_backend_package("filelock", "1.0.2")
+  backend <- pairwisellm_backend(executable)
+  if (historical) {
     status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
     data <- status$data
     data$preparation <- NULL
@@ -160,6 +163,7 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
   if (!identical(ref$schema_version, 3L)) {
     pairwise_decisions_start_blocked("Paid start requires a current version-3 preparation reference.")
   }
+  require_backend_package("filelock", "1.0.2")
   backend <- pairwisellm_backend(executable)
   target <- pairwise_decisions_run_target(ref, backend)
   status <- target$status
@@ -217,7 +221,6 @@ pairwise_decisions_lock_start <- function(path) {
 }
 
 pairwise_decisions_write_unstarted <- function(ref, path) {
-  require_backend_package("filelock")
   lock_path <- paste0(pairwise_decisions_start_path(ref), ".lock")
   lock <- tryCatch(pairwise_decisions_lock_start(lock_path), error = function(e) NULL)
   if (is.null(lock)) {

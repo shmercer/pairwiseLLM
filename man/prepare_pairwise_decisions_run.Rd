@@ -56,7 +56,7 @@ the saved identity to prove the original seal, then verifies the full
 ordered schedule before writing a version-3 reference. A missing or
 conflicting proof or a recorded start request blocks publication.
 Reference publication and start reservation share a per-run lock
-in the original store and require the optional package filelock.
+in the original store and require the optional package filelock (>= 1.0.2).
 These operations are local and make no provider calls.
 
 \code{start_pairwise_decisions_run()} can incur provider charges. Keep the

@@ -40,7 +40,7 @@ See the recorded
 ## Local Linux replay
 
 Use x86-64 Linux with `libseccomp.so.2`, `C.UTF-8`, the R C toolchain,
-R 4.6.2 with the package imports and `filelock`, `fs`, `processx`, `testthat` and
+R 4.6.2 with the package imports and `filelock` (>= 1.0.2), `fs`, `processx`, `testthat` and
 `withr`, plus Bash, jq, and uv 0.13.6. Use a clean checkout of JudgmentLLM
 at the recorded commit and a credential-free account. With Python 3.11.18
 and the locked build and runtime wheels in uv's local cache, run the command

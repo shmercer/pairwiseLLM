@@ -182,3 +182,42 @@ test_that("control parsing rejects malformed common fields without exposing outp
     }
   }
 })
+
+test_that("grouped Decisions reject filelock 1.0.1 before launching or writing", {
+  skip_if_not_installed("fs")
+  skip_if_not_installed("filelock")
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  backend <- pairwiseLLM:::read_backend_pin()$backend
+  seal <- strrep("a", 64L)
+  config <- file.path(store, "config.json")
+  schedule <- file.path(store, "schedule.json")
+  reference <- file.path(store, "run.json")
+  pending <- file.path(store, "pending.json")
+  identity <- list(backend = backend, run_id = "001", store = store,
+                   schedule_file = schedule, schedule_sha256 = seal,
+                   preparation_identity = "synthetic")
+  write <- pairwiseLLM:::pairwise_write_decisions_record
+  write(reference, c(list(kind = "pairwise_grouped_decisions_run", schema_version = 3L,
+                          source_manifest_sha256 = seal, configuration_sha256 = seal), identity))
+  write(paste0(pending, ".prepare.json"),
+        c(list(kind = "pairwise_grouped_decisions_preparation", schema_version = 2L,
+               config = config, config_sha256 = seal), identity))
+  inventory <- function() tools::md5sum(list.files(store, all.files = TRUE, recursive = TRUE, full.names = TRUE))
+  before <- inventory()
+  version <- utils::packageVersion
+  testthat::local_mocked_bindings(packageVersion = function(pkg, ...) {
+    if (identical(pkg, "filelock")) package_version("1.0.1") else version(pkg, ...)
+  }, .package = "utils")
+  testthat::local_mocked_bindings(
+    run_backend_process = function(...) stop("The backend must not launch"),
+    pairwise_write_decisions_record = function(...) stop("No record may be written"),
+    .package = "pairwiseLLM")
+  for (action in list(
+    function() prepare_pairwise_decisions_run(config, "002", store, schedule, file.path(store, "new.json")),
+    function() recover_pairwise_decisions_preparation(pending),
+    function() start_pairwise_decisions_run(reference)
+  )) {
+    expect_error(action(), "filelock >= 1\\.0\\.2", class = "pairwisellm_backend_dependency_missing")
+  }
+  expect_identical(inventory(), before)
+})
