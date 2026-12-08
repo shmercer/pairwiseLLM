@@ -67,7 +67,8 @@ outcomes. This interface supports grouped
 RunSpec V4 OpenAI Decisions with execution mode \code{live}.
 }
 \seealso{
-\code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}}, \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}
+\code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}, \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}},
+\code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}
 
 Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},

@@ -32,7 +32,8 @@
 #'   Use [import_pairwise_decisions_results()] to verify and admit recorded
 #'   outcomes. This interface supports grouped
 #'   RunSpec V4 OpenAI Decisions with execution mode `live`.
-#' @seealso [write_pairwise_decisions_schedule()], [import_pairwise_decisions_results()]
+#' @seealso [prepare_pairwise_decisions_run()], [write_pairwise_decisions_schedule()],
+#'   [import_pairwise_decisions_results()]
 #' @family installed backend
 #' @export
 write_pairwise_decisions_run_ref <- function(run_id, store, source_manifest_sha256,
@@ -44,17 +45,17 @@ write_pairwise_decisions_run_ref <- function(run_id, store, source_manifest_sha2
                backend = read_backend_pin()$backend, run_id = run_id,
                store = pairwise_base_dir(store), source_manifest_sha256 = source_manifest_sha256,
                schedule_file = pairwise_path(schedule_file, "schedule_file"))
-  target <- pairwise_decisions_run_target(spec, executable)
+  target <- pairwise_decisions_run_target(spec, pairwisellm_backend(executable))
   spec$configuration_sha256 <- target$settings$configuration_sha256
   spec$schedule_sha256 <- target$source$schedule_sha256
-  pairwise_write_file(path, function(con) writeBin(charToRaw(pairwise_jsonl_line(spec)), con))
+  pairwise_write_decisions_record(path, spec)
 }
 
 #' @rdname write_pairwise_decisions_run_ref
 #' @export
 pairwise_decisions_status <- function(reference, executable = NULL) {
   ref <- pairwise_decisions_read_run_ref(reference)
-  target <- pairwise_decisions_run_target(ref, executable)
+  target <- pairwise_decisions_run_target(ref, pairwisellm_backend(executable))
   pairwise_decisions_run_status(ref, target)
 }
 
@@ -62,7 +63,12 @@ pairwise_decisions_status <- function(reference, executable = NULL) {
 #' @export
 recover_pairwise_decisions_run <- function(reference, executable = NULL) {
   ref <- pairwise_decisions_read_run_ref(reference)
-  target <- pairwise_decisions_run_target(ref, executable)
+  target <- pairwise_decisions_run_target(ref, pairwisellm_backend(executable))
+  c(list(status = pairwise_decisions_run_status(ref, target), pairs = target$pairs),
+    pairwise_decisions_run_cut(ref, target))
+}
+
+pairwise_decisions_run_cut <- function(ref, target) {
   schemas <- target$backend$schemas
   seal <- ref$source_manifest_sha256
   report <- pairwise_decisions_run_query(target$backend, ref, c("results", "provenance"),
@@ -73,8 +79,11 @@ recover_pairwise_decisions_run <- function(reference, executable = NULL) {
                                      ref$store, ref$schedule_file)
   occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
   schedule <- pairwise_bind_decisions_occurrences(target$schedule, occurrences, source, schemas, ref$run_id)
-  list(status = pairwise_decisions_run_status(ref, target), pairs = target$pairs,
-       occurrences = schedule$occurrences, provenance = cut$manifest)
+  list(occurrences = schedule$occurrences, provenance = cut$manifest)
+}
+
+pairwise_write_decisions_record <- function(path, record) {
+  pairwise_write_file(path, function(con) writeBin(charToRaw(pairwise_jsonl_line(record)), con))
 }
 
 pairwise_decisions_run_error <- function(part) {
@@ -98,6 +107,7 @@ pairwise_decisions_read_run_ref <- function(reference) {
   if (!backend_json_object(ref) || anyDuplicated(names(ref)) || !setequal(names(ref), fields) ||
       !identical(ref$kind, "pairwise_grouped_decisions_run") || !identical(ref$schema_version, 1L) ||
       !(identical(ref$backend, pin$backend) ||
+        identical(ref$backend, pin$previous_backends$batch_occurrence_crosswalk) ||
         identical(ref$backend, pin$previous_backends$gemini_preparation) ||
         identical(ref$backend, pin$previous_backends$openai_preparation) ||
         identical(ref$backend, pin$previous_backends$anthropic_preparation) ||
@@ -116,9 +126,8 @@ pairwise_decisions_run_query <- function(backend, ref, command, extra = characte
   pairwise_batch_query(backend, command, args, ref$run_id, pairwise_decisions_run_error)
 }
 
-pairwise_decisions_run_target <- function(ref, executable) {
-  backend <- pairwisellm_backend(executable)
-  status <- pairwise_decisions_run_query(backend, ref, c("runs", "status"))
+pairwise_decisions_run_target <- function(ref, backend,
+                                          status = pairwise_decisions_run_query(backend, ref, c("runs", "status"))) {
   paths <- status$artifacts
   if (!all(vapply(paths[c("store", "run_directory", "manifest")], pairwise_string, logical(1L))) ||
       !identical(pairwise_path(paths$store, "store"), ref$store)) {
@@ -135,6 +144,10 @@ pairwise_decisions_run_target <- function(ref, executable) {
   m <- pairwise_decisions_source_manifest(manifest, backend$schemas, ref$run_id, ref$source_manifest_sha256)
   data <- status$data
   decisions <- data[["decisions"]]
+  if (!is.null(data[["preparation"]]) &&
+      !identical(pairwise_decisions_preparation_seal(status, ref, backend), ref$source_manifest_sha256)) {
+    pairwise_decisions_run_error("the original preparation seal")
+  }
   if (is.null(status$run_status) || !identical(data[["task_kind"]], m$task_kind) ||
       !pairwise_batch_same(data, m$generation, c("provider", "endpoint", "model")) ||
       !identical(data[["capture"]], m$capture) || !backend_json_object(decisions) ||
@@ -154,12 +167,17 @@ pairwise_decisions_run_target <- function(ref, executable) {
   }
   list(backend = backend, directory = directory, status = status,
        settings = m[c("configuration_sha256", "generation", "execution", "capture", "allow_ties")],
-       pairs = pairs, schedule = schedule, source = source)
+       pairs = pairs, schedule = schedule, source = source, sources = m$sources)
 }
 
 pairwise_decisions_run_status <- function(ref, target) {
-  list(reference = ref, run_status = target$status$run_status,
-       settings = target$settings, data = target$status$data)
+  data <- target$status$data
+  status <- list(reference = ref, run_status = target$status$run_status,
+                 settings = target$settings, data = data)
+  if (!is.null(data[["preparation"]])) {
+    status$start_requested <- file.exists(pairwise_os_path(pairwise_decisions_start_path(ref)))
+  }
+  status
 }
 
 pairwise_read_decisions_schedule <- function(path) {

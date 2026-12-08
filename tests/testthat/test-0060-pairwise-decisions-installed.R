@@ -570,6 +570,9 @@ test_that("fresh R recovers the original grouped Decisions schedule after partia
     expect_identical(prior_status$reference, utils::modifyList(ref, list(backend = p4_pin)))
     expect_identical(prior_status$settings, evidence$status[[1L]]$settings)
   }
+  previous$wheel_sha256 <- strrep("0", 64L)
+  change_ref("backend", previous)
+  expect_error(pairwise_decisions_status(changed, executable), "saved reference")
   expect_error(write_pairwise_decisions_run_ref(partial$id, store, ref$source_manifest_sha256,
     saved$schedule_file, partial$path, executable), class = "pairwisellm_file_write_failed")
   expect_identical(jsonlite::read_json(partial$path), ref)
@@ -577,4 +580,158 @@ test_that("fresh R recovers the original grouped Decisions schedule after partia
   expect_error(recover_pairwise_decisions_run(partial$path, executable), "schedule commitment")
   expect_identical(readLines(partial$receipts), rep(c("sched1_partial 2", "sched1_partial 1"), 4L))
   expect_identical(readLines(interrupted$receipts), c("sched1_interrupt 2", "sched1_interrupt 1"))
+})
+
+test_that("bound grouped Decisions recover lost preparation and paid responses without another send", {
+  executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
+  skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
+  folder <- withr::local_tempdir()
+  fixture <- normalizePath(test_path("fixtures", "compare-decisions-350"))
+  inputs <- p2_sched1_inputs(folder, fixture)
+  store <- file.path(folder, "bound store")
+  dir.create(store)
+  saved <- write_pairwise_decisions_schedule(inputs$pairs, inputs$source, store,
+                                             file.path(folder, "schedule.json"))
+  config <- file.path(folder, "bound.json")
+  spec <- pairwise_spec("openai", "decisions", "gpt-6-luna", inputs$responses, inputs$criteria,
+    schema_version = 4L, capture = "minimal", pair_presentations = saved$pair_presentations,
+    execution = pairwise_execution(mode = "live", concurrency = 1L, explanations = FALSE,
+      request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
+  write_pairwise_spec(spec, config)
+
+  env <- pairwiseLLM:::backend_process_env
+  process <- pairwiseLLM:::run_backend_process
+  mode <- "sched1_partial"
+  receipts <- file.path(folder, "synthetic-receipts")
+  commands <- character()
+  drop_prepare <- TRUE
+  change_status <- NULL
+  testthat::local_mocked_bindings(
+    backend_process_env = function() c(env(), PYTHONPATH = fixture, PAIRWISE_DECISIONS_BOUND = "1",
+      PAIRWISE_DECISIONS_MODE = mode, PAIRWISE_DECISIONS_RECEIPTS = receipts),
+    run_backend_process = function(executable, args, ...) {
+      command <- paste(args[seq_len(min(2L, length(args)))], collapse = " ")
+      commands <<- c(commands, command)
+      result <- process(executable, args, ...)
+      if (drop_prepare && identical(command, "runs prepare")) result$stdout <- ""
+      if (!is.null(change_status) && identical(command, "runs status")) {
+        status <- jsonlite::parse_json(result$stdout)
+        status$data[[change_status[1L]]][[change_status[2L]]] <- 1L
+        result$stdout <- pairwiseLLM:::pairwise_jsonl_line(status)
+      }
+      result
+    }, .package = "pairwiseLLM")
+  withr::local_envvar(c(OPENAI_API_KEY = "inert-bound-sdk-placeholder",
+    ANTHROPIC_API_KEY = "inert-withheld-sentinel", OPENAI_BASE_URL = "https://withheld.invalid"))
+  prepare <- function(id, config_path = config, schedule = saved$schedule_file) {
+    prepare_pairwise_decisions_run(config_path, id, store, schedule,
+                                   file.path(folder, paste0(id, ".json")), executable)
+  }
+
+  # Start and recovery are independent from the R process that prepared the run.
+  script <- file.path(folder, "fresh.R")
+  writeLines(c(
+    "library(pairwiseLLM)",
+    "args <- commandArgs(TRUE)",
+    "stopifnot(Sys.getpid() != as.integer(args[4L]), Sys.getenv('OPENAI_API_KEY') == '')",
+    "recover <- if (args[1L] == 'prepare') recover_pairwise_decisions_preparation else recover_pairwise_decisions_run",
+    "saveRDS(recover(args[2L], args[3L]), args[5L])"
+  ), script)
+  fresh <- function(action, reference) {
+    result <- file.path(folder, "fresh.rds")
+    lib <- dirname(getNamespaceInfo(asNamespace("pairwiseLLM"), "path"))
+    processx::run(file.path(R.home("bin"), "Rscript"),
+      c("--vanilla", script, action, reference, executable, Sys.getpid(), result),
+      env = c("current", OPENAI_API_KEY = "",
+              R_LIBS = paste(c(lib, .libPaths()), collapse = .Platform$path.sep)), timeout = 120)
+    readRDS(result)
+  }
+  expect_error(prepare("lost-prepare"), class = "pairwisellm_decisions_prepare_response_lost")
+  ref <- file.path(folder, "lost-prepare.json")
+  expect_false(file.exists(ref))
+  expect_false(file.exists(receipts))
+  expect_true(file.exists(paste0(ref, ".prepare.json")))
+  expect_error(prepare("lost-prepare"), "unused run ID")
+  expect_equal(sum(commands == "runs prepare"), 1L)
+  intent_file <- paste0(ref, ".prepare.json")
+  original <- jsonlite::read_json(intent_file)
+  edited <- original
+  edited$config_sha256 <- strrep("0", 64L)
+  jsonlite::write_json(edited, intent_file, auto_unbox = TRUE)
+  expect_error(recover_pairwise_decisions_preparation(ref, executable), "configuration and schedule")
+  jsonlite::write_json(original, intent_file, auto_unbox = TRUE)
+  prepared <- fresh("prepare", ref)
+  expect_true(file.exists(ref))
+  expect_identical(prepared$status$run_status, "submitted")
+  expect_identical(prepared$status$data$submission_certainty,
+                   list(not_started = 0L, not_submitted = 0L, unknown = 0L, accepted = 0L))
+  expect_identical(prepared$status$data$decisions$known_invocations, 0L)
+  expect_identical(prepared$status$data$decisions$invocation_unknown, 0L)
+  expect_false(prepared$status$start_requested)
+  expect_identical(prepared$pairs[names(inputs$pairs)], inputs$pairs)
+  expect_length(prepared$occurrences, 12L)
+  expect_identical(prepared$provenance$result_high_water_mark, 0L)
+  expect_false(file.exists(receipts))
+  withr::with_envvar(c(OPENAI_API_KEY = ""),
+    expect_error(start_pairwise_decisions_run(ref, executable), class = "pairwisellm_decisions_missing_key"))
+  expect_false(pairwise_decisions_status(ref, executable)$start_requested)
+  for (field in list(c("submission_certainty", "unknown"), c("decisions", "invocation_unknown"),
+                     c("decisions", "known_invocations"))) {
+    # An ambiguous submission can still have a submitted registry status.
+    change_status <- field
+    expect_error(start_pairwise_decisions_run(ref, executable), class = "pairwisellm_decisions_start_blocked")
+  }
+  change_status <- NULL
+
+  started <- start_pairwise_decisions_run(ref, executable)
+  expect_identical(started$exit_status, 3L)
+  expect_identical(started$run_status, "partial")
+  expect_true(started$start_requested)
+  expect_identical(readLines(receipts), rep(c("sched1_partial 2", "sched1_partial 1"), 4L))
+  expect_identical(started$data$decisions$known_invocations, 8L)
+  partial <- fresh("run", ref)
+  expect_identical(partial$occurrences, prepared$occurrences)
+  expect_identical(partial$status$reference, prepared$status$reference)
+  expect_identical(partial$status$data$results, 12L)
+  copied_ref <- file.path(folder, "copy.json")
+  expect_true(file.copy(ref, copied_ref))
+  expect_error(start_pairwise_decisions_run(copied_ref, executable), "already requested")
+  audit <- import_pairwise_decisions_results(partial$pairs, started$reference$run_id, store,
+    started$reference$source_manifest_sha256, executable, schedule_file = saved$schedule_file)
+  expect_identical(audit$scientific$pair_uid, inputs$pairs$pair_uid)
+  expect_identical(audit$scientific$status, rep(c("choice_probability_mismatch", "accepted",
+                                                   "invalid_confidence"), 4L))
+
+  drop_prepare <- FALSE
+  receipts <- file.path(folder, "lost-start-receipts")
+  mode <- "sched1_lost"
+  before <- prepare("lost-start")
+  lost_ref <- file.path(folder, "lost-start.json")
+  expect_error(start_pairwise_decisions_run(lost_ref, executable), "paid start response is unavailable",
+               class = "pairwisellm_decisions_start_blocked")
+  expect_identical(readLines(receipts), "sched1_lost 2")
+  after <- fresh("run", lost_ref)
+  expect_identical(after$status$reference, before$status$reference)
+  expect_identical(after$pairs, before$pairs)
+  expect_identical(after$occurrences, before$occurrences)
+  expect_true(after$status$start_requested)
+  expect_true(after$status$data$recovery_required)
+  expect_identical(after$status$data$submission_certainty$unknown, 1L)
+  expect_identical(after$status$data$decisions$invocation_unknown, 1L)
+  expect_identical(after$status$data$results, 0L)
+  expect_error(start_pairwise_decisions_run(lost_ref, executable), "already requested")
+  expect_equal(sum(commands == "runs start"), 2L)
+  expect_identical(readLines(receipts), "sched1_lost 2")
+
+  bad_config <- file.path(folder, "singleton-config.json")
+  standalone <- jsonlite::read_json(config)
+  standalone$execution$request_grouping <- list(mode = "single")
+  jsonlite::write_json(standalone, bad_config, auto_unbox = TRUE)
+  expect_error(prepare("singleton", bad_config), class = "pairwisellm_backend_command_error")
+  expect_false(file.exists(file.path(folder, "singleton.json")))
+  # The unsupported prepare cannot produce a sealed reference.
+  expect_error(recover_pairwise_decisions_preparation(file.path(folder, "singleton.json"), executable))
+  unlink(c(config, inputs$responses, saved$pair_presentations))
+  expect_identical(fresh("run", lost_ref)$occurrences, before$occurrences)
+  expect_identical(readLines(receipts), "sched1_lost 2")
 })

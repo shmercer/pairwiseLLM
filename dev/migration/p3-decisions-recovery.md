@@ -1,4 +1,65 @@
-# P3 offline grouped Decisions recovery
+# P3 bound grouped OpenAI Decisions
+
+## Prepare and start the original schedule
+
+The installed [JudgmentLLM #174 contract][prepare] supports RunSpec V4
+`openai/decisions` live pairwise runs with explicit `pair_presentations` and
+auto grouping. Save the [grouped schedule](p2-decisions-import.md#import-contract),
+then write the spec using the returned presentation path and the requested
+auto-grouping controls.
+
+```r
+write_pairwise_spec(spec, "decisions-config.json")
+prepare_pairwise_decisions_run(
+  "decisions-config.json", "study-run-001", store, saved$schedule_file, "decisions-run.json"
+)
+
+# If the local preparation reply was lost, recover the seal in a fresh session.
+recover_pairwise_decisions_preparation("decisions-run.json")
+
+# Explicit paid operation, with OPENAI_API_KEY set for this R session.
+started <- start_pairwise_decisions_run("decisions-run.json")
+```
+
+Preparation records the requested run ID, original store, and config and
+schedule digests in `decisions-run.json.prepare.json` before the CLI call.
+Recovery uses that intent to check the status seal and the version-5 ordered
+occurrence bundle before publishing `decisions-run.json`. The bundle covers
+every original presentation, criterion, repetition and initial attempt.
+An absent or unsealed run cannot be started from the intent.
+
+The backend can report `submitted` when only the local preparation exists.
+Start also requires zero submission-certainty counts, zero known and unknown
+Decisions invocations, zero observed responses and a clean executor state.
+R verifies the seal and the original occurrence bundle again, then records
+one start request in the original store before invoking `runs start`.
+Only that invocation receives `OPENAI_API_KEY`. Keep the original config,
+inputs, store and R start record in place. The backend rechecks the original
+file bytes and store identity before credential lookup. Use the R start
+interface as the only start entry point for that store and run.
+
+After a partial or lost start reply, inspect `pairwise_decisions_status()`
+and call `recover_pairwise_decisions_run()` on the sealed reference. The
+status reports `start_requested` for bound runs along with the backend's
+submission certainty and Decisions invocation evidence. A recorded start
+is single-use even if a process stops before returning an envelope. Ambiguous
+sends remain unresolved. Recovering the schedule and audit uses local reads
+and immutable exports. Scientific admission still uses
+`import_pairwise_decisions_results()` on the original run.
+
+The [bundled pin][pin] identifies JudgmentLLM
+`f08effdd5a63d312ba125a074ec57838f6da207b`, tree
+`0a05e9a73da71fb4874772f71d0fd0394381ebde`, and wheel SHA-256
+`6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb`.
+Installed offline recovery also accepts the exact previous tuple
+`f86a497fa98721938450bde557329652596f1c08` for existing V1 references.
+The [read-only recovery contract below](#save-and-recover-a-run) also applies
+to those historical runs. This slice uses synthetic transport evidence.
+
+[prepare]: https://github.com/shmercer/judgmentLLM/blob/f08effdd5a63d312ba125a074ec57838f6da207b/docs/cli-spec.md#grouped-openai-decisions-preparation-and-start
+[pin]: ../../inst/judgmentllm-compatibility.json
+
+## Original read-only recovery slice
 
 This [#351 slice](https://github.com/shmercer/pairwiseLLM/issues/351) uses the
 [#365 grouped import contract](p2-decisions-import.md) at pairwiseLLM
@@ -7,7 +68,7 @@ RunSpec V4 live runs. It follows the [accepted lifecycle specification](specific
 and [P3 roadmap](roadmap.md#p3). The [study-route gate](https://github.com/shmercer/judgmentLLM/issues/113)
 requires its own provider qualification.
 
-## Save and recover a run
+### Save and recover a run
 
 Save the scientific schedule before dispatch and use its returned presentation
 file as the backend input. Keep the exact ID and executable manifest SHA-256
@@ -52,7 +113,7 @@ keeps the comparison history bound to one dispatch. JudgmentLLM owns the
 execution state and all provider-side recovery decisions. The R interface
 in this slice is limited to inspection and export.
 
-## Offline qualification
+### Original offline qualification
 
 The installed CLI reports `0.1.0a3`. Its wheel SHA-256 is
 `497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb`.

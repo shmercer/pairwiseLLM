@@ -18,11 +18,15 @@ backend_process_error <- function(message, class, ...) {
 # A transport failure exposes only a package diagnostic, never partial output.
 # The child receives a complete allowlisted environment.
 run_backend_process <- function(executable, args, timeout = 30, max_output_bytes = 1048576L,
-                                max_stdout_bytes = max_output_bytes) {
+                                max_stdout_bytes = max_output_bytes, openai_key = NULL) {
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
             is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0)
+  if (!is.null(openai_key)) {
+    stopifnot(identical(args[1:2], c("runs", "start")), pairwise_string(openai_key),
+              nzchar(openai_key))
+  }
   limits <- list(stdout = max_stdout_bytes, stderr = max_output_bytes)
   for (limit in limits) {
     stopifnot(is.numeric(limit), length(limit) == 1L, is.finite(limit),
@@ -69,10 +73,12 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     regular <- tryCatch(backend_file_is_executable(executable),
                         warning = function(w) FALSE, error = function(e) FALSE)
     if (!regular) launch_error()
+    env <- backend_process_env()
+    if (!is.null(openai_key)) env["OPENAI_API_KEY"] <- openai_key
     # Windows polling can decode buffered bytes before the first raw read.
     process <- tryCatch(
       suppressWarnings(processx::process$new(
-        command, args, env = backend_process_env(),
+        command, args, env = env,
         stdout = "|", stderr = "|", encoding = "binary",
         poll_connection = if (unix) TRUE else NULL,
         cleanup = TRUE, cleanup_tree = TRUE, windows_hide_window = TRUE

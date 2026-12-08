@@ -190,6 +190,7 @@ Collate:
     'pairwise_batch_crosswalk.R'
     'pairwise_batch_import.R'
     'pairwise_batch_research.R'
+    'pairwise_decisions_bound.R'
     'pairwise_decisions_import.R'
     'pairwise_decisions_run.R'
     'pairwise_decisions_schedule.R'
