@@ -18,6 +18,9 @@
 #'   executable manifest, configuration and schedule. Record the ID and
 #'   executable seal from the original dispatch. Associating an interrupted
 #'   launch also requires an independently recorded ID and seal.
+#'   This writer produces a version-1 reference for local inspection and
+#'   export. Paid start requires the version-2 reference issued by
+#'   [prepare_pairwise_decisions_run()].
 #'
 #'   Status only queries local state and verifies the saved commitments.
 #'   Recovery also asks JudgmentLLM to export the sealed occurrence crosswalk,
@@ -105,7 +108,8 @@ pairwise_decisions_read_run_ref <- function(reference) {
     wheel = "judgmentllm-0.1.0a3-py3-none-any.whl",
     wheel_sha256 = "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb")
   if (!backend_json_object(ref) || anyDuplicated(names(ref)) || !setequal(names(ref), fields) ||
-      !identical(ref$kind, "pairwise_grouped_decisions_run") || !identical(ref$schema_version, 1L) ||
+      !identical(ref$kind, "pairwise_grouped_decisions_run") ||
+      !(identical(ref$schema_version, 1L) || identical(ref$schema_version, 2L)) ||
       !(identical(ref$backend, pin$backend) ||
         identical(ref$backend, pin$previous_backends$batch_occurrence_crosswalk) ||
         identical(ref$backend, pin$previous_backends$gemini_preparation) ||

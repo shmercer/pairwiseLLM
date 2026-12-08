@@ -582,7 +582,7 @@ test_that("fresh R recovers the original grouped Decisions schedule after partia
   expect_identical(readLines(interrupted$receipts), c("sched1_interrupt 2", "sched1_interrupt 1"))
 })
 
-test_that("bound grouped Decisions recover lost preparation and paid responses without another send", {
+test_that("bound grouped Decisions require the original preparation reply and current start tuple", {
   executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
   skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
   folder <- withr::local_tempdir()
@@ -605,6 +605,7 @@ test_that("bound grouped Decisions recover lost preparation and paid responses w
   receipts <- file.path(folder, "synthetic-receipts")
   commands <- character()
   drop_prepare <- TRUE
+  dropped_seal <- NULL
   change_status <- NULL
   testthat::local_mocked_bindings(
     backend_process_env = function() c(env(), PYTHONPATH = fixture, PAIRWISE_DECISIONS_BOUND = "1",
@@ -613,7 +614,10 @@ test_that("bound grouped Decisions recover lost preparation and paid responses w
       command <- paste(args[seq_len(min(2L, length(args)))], collapse = " ")
       commands <<- c(commands, command)
       result <- process(executable, args, ...)
-      if (drop_prepare && identical(command, "runs prepare")) result$stdout <- ""
+      if (drop_prepare && identical(command, "runs prepare")) {
+        dropped_seal <<- jsonlite::parse_json(result$stdout)$data$preparation$source_manifest_sha256
+        result$stdout <- ""
+      }
       if (!is.null(change_status) && identical(command, "runs status")) {
         status <- jsonlite::parse_json(result$stdout)
         status$data[[change_status[1L]]][[change_status[2L]]] <- 1L
@@ -647,20 +651,73 @@ test_that("bound grouped Decisions recover lost preparation and paid responses w
     readRDS(result)
   }
   expect_error(prepare("lost-prepare"), class = "pairwisellm_decisions_prepare_response_lost")
-  ref <- file.path(folder, "lost-prepare.json")
-  expect_false(file.exists(ref))
+  lost_prepare_ref <- file.path(folder, "lost-prepare.json")
+  expect_false(file.exists(lost_prepare_ref))
   expect_false(file.exists(receipts))
-  expect_true(file.exists(paste0(ref, ".prepare.json")))
+  expect_true(file.exists(paste0(lost_prepare_ref, ".prepare.json")))
   expect_error(prepare("lost-prepare"), "unused run ID")
   expect_equal(sum(commands == "runs prepare"), 1L)
-  intent_file <- paste0(ref, ".prepare.json")
-  original <- jsonlite::read_json(intent_file)
-  edited <- original
-  edited$config_sha256 <- strrep("0", 64L)
-  jsonlite::write_json(edited, intent_file, auto_unbox = TRUE)
-  expect_error(recover_pairwise_decisions_preparation(ref, executable), "configuration and schedule")
-  jsonlite::write_json(original, intent_file, auto_unbox = TRUE)
-  prepared <- fresh("prepare", ref)
+
+  diagnostic <- fresh("prepare", lost_prepare_ref)
+  expect_identical(diagnostic$run_id, "lost-prepare")
+  expect_identical(diagnostic$store, normalizePath(store, winslash = "/"))
+  expect_identical(diagnostic$run_status, "submitted")
+  expect_false(diagnostic$original_preparation_verified)
+  expect_null(diagnostic$data$preparation)
+  expect_identical(diagnostic$data$decisions$known_invocations, 0L)
+  expect_null(diagnostic$reference)
+  expect_false(file.exists(lost_prepare_ref))
+
+  # Put a different store at the same pathname and keep the config and
+  # schedule unchanged. The replacement seals different response bytes.
+  original_store <- file.path(folder, "original store")
+  expect_true(file.rename(store, original_store))
+  dir.create(store)
+  missing <- expect_error(recover_pairwise_decisions_preparation(lost_prepare_ref, executable),
+                          class = "pairwisellm_backend_command_error")
+  expect_identical(missing$category, "not_found")
+  response_bytes <- readBin(inputs$responses, "raw", file.size(inputs$responses))
+  changed_responses <- charToRaw(sub("First synthetic essay.", "Changed synthetic essay.",
+                                    rawToChar(response_bytes), fixed = TRUE))
+  expect_false(identical(changed_responses, response_bytes))
+  writeBin(changed_responses, inputs$responses)
+  intent <- jsonlite::read_json(paste0(lost_prepare_ref, ".prepare.json"))
+  expect_identical(pairwiseLLM:::pairwise_decisions_file_sha(config), intent$config_sha256)
+  expect_identical(pairwiseLLM:::pairwise_decisions_file_sha(saved$schedule_file), intent$schedule_sha256)
+  replacement <- process(executable, c("runs", "prepare", "--run=lost-prepare", paste0("--store=", store),
+                                        paste0("--config=", config), "--json"))
+  expect_identical(replacement$status, 0L)
+  replacement <- pairwiseLLM:::parse_backend_control(replacement$stdout, "runs prepare")
+  replacement_seal <- replacement$data$preparation$source_manifest_sha256
+  expect_true(pairwiseLLM:::pairwise_sha256(dropped_seal))
+  expect_true(pairwiseLLM:::pairwise_sha256(replacement_seal))
+  expect_false(identical(replacement_seal, dropped_seal))
+  replacement_status <- fresh("prepare", lost_prepare_ref)
+  expect_identical(replacement_status$run_status, "submitted")
+  expect_false(replacement_status$original_preparation_verified)
+  expect_null(replacement_status$data$preparation)
+  expect_null(replacement_status$reference)
+  expect_false(file.exists(lost_prepare_ref))
+  expect_error(start_pairwise_decisions_run(lost_prepare_ref, executable))
+  manual_ref <- file.path(folder, "manual-v1.json")
+  write_pairwise_decisions_run_ref("lost-prepare", store, replacement_seal, saved$schedule_file,
+                                   manual_ref, executable)
+  expect_identical(pairwise_decisions_status(manual_ref, executable)$reference$schema_version, 1L)
+  before_start <- commands
+  expect_error(start_pairwise_decisions_run(manual_ref, executable), "original successful preparation reply",
+               class = "pairwisellm_decisions_start_blocked")
+  expect_identical(commands, before_start)
+  expect_length(list.files(store, pattern = "^pairwise-decisions-start-"), 0L)
+  expect_false(file.exists(receipts))
+  expect_true(file.rename(store, file.path(folder, "replacement store")))
+  expect_true(file.rename(original_store, store))
+  writeBin(response_bytes, inputs$responses)
+
+  drop_prepare <- FALSE
+  ref <- file.path(folder, "received-prepare.json")
+  prepared <- prepare("received-prepare")
+  expect_identical(prepared$status$reference$schema_version, 2L)
+  expect_identical(fresh("prepare", ref)$occurrences, prepared$occurrences)
   expect_true(file.exists(ref))
   expect_identical(prepared$status$run_status, "submitted")
   expect_identical(prepared$status$data$submission_certainty,
@@ -671,6 +728,18 @@ test_that("bound grouped Decisions recover lost preparation and paid responses w
   expect_identical(prepared$pairs[names(inputs$pairs)], inputs$pairs)
   expect_length(prepared$occurrences, 12L)
   expect_identical(prepared$provenance$result_high_water_mark, 0L)
+  expect_false(file.exists(receipts))
+  stale_ref <- file.path(folder, "stale-tuple.json")
+  stale <- prepared$status$reference
+  stale$backend <- pairwiseLLM:::read_backend_pin()$previous_backends$batch_occurrence_crosswalk
+  pairwiseLLM:::pairwise_write_decisions_record(stale_ref, stale)
+  expect_identical(pairwise_decisions_status(stale_ref, executable)$reference$backend, stale$backend)
+  expect_identical(fresh("run", stale_ref)$occurrences, prepared$occurrences)
+  before_start <- commands
+  expect_error(start_pairwise_decisions_run(stale_ref, executable), "current exact JudgmentLLM backend tuple",
+               class = "pairwisellm_decisions_start_blocked")
+  expect_identical(commands, before_start)
+  expect_length(list.files(store, pattern = "^pairwise-decisions-start-"), 0L)
   expect_false(file.exists(receipts))
   withr::with_envvar(c(OPENAI_API_KEY = ""),
     expect_error(start_pairwise_decisions_run(ref, executable), class = "pairwisellm_decisions_missing_key"))
@@ -702,7 +771,6 @@ test_that("bound grouped Decisions recover lost preparation and paid responses w
   expect_identical(audit$scientific$status, rep(c("choice_probability_mismatch", "accepted",
                                                    "invalid_confidence"), 4L))
 
-  drop_prepare <- FALSE
   receipts <- file.path(folder, "lost-start-receipts")
   mode <- "sched1_lost"
   before <- prepare("lost-start")

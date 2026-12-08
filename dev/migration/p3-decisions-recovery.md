@@ -14,23 +14,38 @@ prepare_pairwise_decisions_run(
   "decisions-config.json", "study-run-001", store, saved$schedule_file, "decisions-run.json"
 )
 
-# If the local preparation reply was lost, recover the seal in a fresh session.
-recover_pairwise_decisions_preparation("decisions-run.json")
-
 # Explicit paid operation, with OPENAI_API_KEY set for this R session.
 started <- start_pairwise_decisions_run("decisions-run.json")
 ```
 
 Preparation records the requested run ID, original store, and config and
 schedule digests in `decisions-run.json.prepare.json` before the CLI call.
-Recovery uses that intent to check the status seal and the version-5 ordered
-occurrence bundle before publishing `decisions-run.json`. The bundle covers
-every original presentation, criterion, repetition and initial attempt.
-An absent or unsealed run cannot be started from the intent.
+On success, R matches the seal from the original prepare reply to local
+status. It verifies the version-5 ordered occurrence bundle before publishing
+the version-2 `decisions-run.json` reference. The bundle covers every original
+presentation, criterion, repetition and initial attempt.
+
+If the prepare reply is lost, call
+`recover_pairwise_decisions_preparation("decisions-run.json")` for local
+diagnostics. With only the intent, the result has
+`original_preparation_verified = FALSE` and R leaves the reference unpublished.
+The reported status describes the run currently found at the saved pathname
+and ID. A replacement preparation can use those values and the same config
+and schedule while sealing different response bytes.
+
+To enable start after a lost prepare reply, the public backend contract must
+let R retain an identifier before dispatch and then verify that the backend
+durably bound it to the accepted preparation, the original store instance
+and the resulting seal. The current status response supplies the seal of the
+run it found. The store identity check at start validates the store for that
+seal. Neither operation associates a status-discovered seal with the lost
+invocation. [JudgmentLLM #174][bound-issue]
 
 The backend can report `submitted` when only the local preparation exists.
 Start also requires zero submission-certainty counts, zero known and unknown
 Decisions invocations, zero observed responses and a clean executor state.
+Paid start also requires the version-2 reference and the exact current
+backend tuple before credential lookup or recording the start request.
 R verifies the seal and the original occurrence bundle again, then records
 one start request in the original store before invoking `runs start`.
 Only that invocation receives `OPENAI_API_KEY`. Keep the original config,
@@ -53,10 +68,14 @@ The [bundled pin][pin] identifies JudgmentLLM
 `6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb`.
 Installed offline recovery also accepts the exact previous tuple
 `f86a497fa98721938450bde557329652596f1c08` for existing V1 references.
+All V1 references support local inspection and export only. The earlier
+V1 format did not distinguish a seal received in the prepare reply from
+one discovered by status.
 The [read-only recovery contract below](#save-and-recover-a-run) also applies
 to those historical runs. This slice uses synthetic transport evidence.
 
 [prepare]: https://github.com/shmercer/judgmentLLM/blob/f08effdd5a63d312ba125a074ec57838f6da207b/docs/cli-spec.md#grouped-openai-decisions-preparation-and-start
+[bound-issue]: https://github.com/shmercer/judgmentLLM/pull/174
 [pin]: ../../inst/judgmentllm-compatibility.json
 
 ## Original read-only recovery slice

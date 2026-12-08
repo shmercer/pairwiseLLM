@@ -11,20 +11,24 @@
 #'   `.prepare.json` appended.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @param timeout Maximum seconds to wait for the paid start command.
-#' @return Preparation and preparation recovery return the verified status,
-#'   pairs, occurrences and provenance, as in [recover_pairwise_decisions_run()].
+#' @return Successful preparation and recovery with an existing reference
+#'   return verified status, pairs, occurrences and provenance, as in
+#'   [recover_pairwise_decisions_run()]. Recovery with only an intent returns
+#'   local status diagnostics with `original_preparation_verified = FALSE`.
 #'   Start returns local status information with the CLI's `exit_status`,
 #'   including exit 3 for partial or held work.
-#' @details Preparation and recovery are local. If the preparation response
-#'   is lost, call `recover_pairwise_decisions_preparation()` with the intended
-#'   reference path. It looks up only the saved run ID and verifies the
-#'   original store, configuration bytes, schedule and ordered crosswalk
-#'   before publishing the seal. An unsealed or absent run cannot be started.
+#' @details Preparation and recovery are local. A successful preparation
+#'   reply supplies the original seal for the version-2 run reference.
+#'   If the reply is lost, `recover_pairwise_decisions_preparation()` queries
+#'   the saved run ID and store. The public status can describe a different
+#'   preparation at that location. The intent supports diagnostics only.
 #'
 #'   `start_pairwise_decisions_run()` can incur provider charges. Keep the
-#'   original config, input files and store in place. The installed CLI
-#'   rechecks their commitments before dispatch. Only the start process
-#'   receives `OPENAI_API_KEY` from the R process environment.
+#'   version-2 reference from the successful preparation and the original
+#'   config, input files and store. Start requires the current exact backend
+#'   tuple in the reference. The installed CLI rechecks the original file and
+#'   store commitments before dispatch. Only the start process receives
+#'   `OPENAI_API_KEY` from the R process environment.
 #'
 #'   A prepared run can show `"submitted"` with zero provider invocations.
 #'   Start requires clean local submission and invocation evidence. Before
@@ -97,7 +101,14 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
       !identical(intent$schedule_file, pairwise_path(intent$schedule_file, "schedule_file"))) {
     pairwise_decisions_run_error("the saved preparation intent")
   }
-  pairwise_decisions_complete_preparation(reference, intent, pairwisellm_backend(executable))
+  backend <- pairwisellm_backend(executable)
+  status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
+  data <- status$data
+  # Status identifies the run currently at this location. The intent has no
+  # proof tying its seal to the original preparation invocation.
+  data$preparation <- NULL
+  list(run_id = intent$run_id, store = intent$store, run_status = status$run_status,
+       original_preparation_verified = FALSE, data = data)
 }
 
 #' @rdname prepare_pairwise_decisions_run
@@ -107,6 +118,12 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
     pairwise_config_error("timeout", "supply a positive number of seconds")
   }
   ref <- pairwise_decisions_read_run_ref(reference)
+  if (!identical(ref$backend, read_backend_pin()$backend)) {
+    pairwise_decisions_start_blocked("Paid start requires the current exact JudgmentLLM backend tuple.")
+  }
+  if (!identical(ref$schema_version, 2L)) {
+    pairwise_decisions_start_blocked("Paid start requires the reference from the original successful preparation reply.")
+  }
   backend <- pairwisellm_backend(executable)
   target <- pairwise_decisions_run_target(ref, backend)
   status <- target$status
@@ -195,7 +212,8 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
       pairwise_decisions_start_blocked("The paid start response is unavailable.")
     }
     stop(errorCondition(
-      "The local preparation response is unavailable. Use recover_pairwise_decisions_preparation().",
+      paste("The local preparation response is unavailable.",
+            "Use recover_pairwise_decisions_preparation() for local diagnostics."),
       class = "pairwisellm_decisions_prepare_response_lost"
     ))
   }
@@ -217,13 +235,14 @@ pairwise_decisions_preparation_seal <- function(report, ref, backend) {
   preparation$source_manifest_sha256
 }
 
-pairwise_decisions_complete_preparation <- function(reference, intent, backend, seal = NULL) {
+pairwise_decisions_complete_preparation <- function(reference, intent, backend, seal) {
   status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
-  saved_seal <- pairwise_decisions_preparation_seal(status, intent, backend)
-  if (!is.null(seal) && !identical(seal, saved_seal)) pairwise_decisions_run_error("the original preparation seal")
-  ref <- list(kind = "pairwise_grouped_decisions_run", schema_version = 1L,
+  if (!identical(seal, pairwise_decisions_preparation_seal(status, intent, backend))) {
+    pairwise_decisions_run_error("the original preparation seal")
+  }
+  ref <- list(kind = "pairwise_grouped_decisions_run", schema_version = 2L,
     backend = intent$backend, run_id = intent$run_id, store = intent$store,
-    source_manifest_sha256 = saved_seal, schedule_file = intent$schedule_file)
+    source_manifest_sha256 = seal, schedule_file = intent$schedule_file)
   target <- pairwise_decisions_run_target(ref, backend, status)
   config <- Filter(function(x) identical(x[["role"]], "configuration"), target$sources)
   if (length(config) != 1L || !identical(config[[1L]][["raw_sha256"]], intent$config_sha256) ||

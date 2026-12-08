@@ -39,8 +39,10 @@ schedule. Preparation first saves an intent at this path with
 \item{timeout}{Maximum seconds to wait for the paid start command.}
 }
 \value{
-Preparation and preparation recovery return the verified status,
-pairs, occurrences and provenance, as in \code{\link[=recover_pairwise_decisions_run]{recover_pairwise_decisions_run()}}.
+Successful preparation and recovery with an existing reference
+return verified status, pairs, occurrences and provenance, as in
+\code{\link[=recover_pairwise_decisions_run]{recover_pairwise_decisions_run()}}. Recovery with only an intent returns
+local status diagnostics with \code{original_preparation_verified = FALSE}.
 Start returns local status information with the CLI's \code{exit_status},
 including exit 3 for partial or held work.
 }
@@ -48,16 +50,18 @@ including exit 3 for partial or held work.
 Prepare and start a bound grouped OpenAI Decisions run
 }
 \details{
-Preparation and recovery are local. If the preparation response
-is lost, call \code{recover_pairwise_decisions_preparation()} with the intended
-reference path. It looks up only the saved run ID and verifies the
-original store, configuration bytes, schedule and ordered crosswalk
-before publishing the seal. An unsealed or absent run cannot be started.
+Preparation and recovery are local. A successful preparation
+reply supplies the original seal for the version-2 run reference.
+If the reply is lost, \code{recover_pairwise_decisions_preparation()} queries
+the saved run ID and store. The public status can describe a different
+preparation at that location. The intent supports diagnostics only.
 
 \code{start_pairwise_decisions_run()} can incur provider charges. Keep the
-original config, input files and store in place. The installed CLI
-rechecks their commitments before dispatch. Only the start process
-receives \code{OPENAI_API_KEY} from the R process environment.
+version-2 reference from the successful preparation and the original
+config, input files and store. Start requires the current exact backend
+tuple in the reference. The installed CLI rechecks the original file and
+store commitments before dispatch. Only the start process receives
+\code{OPENAI_API_KEY} from the R process environment.
 
 A prepared run can show \code{"submitted"} with zero provider invocations.
 Start requires clean local submission and invocation evidence. Before
