@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* Collect an already admitted #39 OpenAI Responses native comparative Batch
+  from its original receipt with the separately pinned JudgmentLLM CLI.
+  Bounded waits return partial status for import against the saved schedule (#352).
 * Verify native Batch crosswalks from the installed CLI's public JSONL file
   during preparation, reopening and partial import (#368).
 * Prepare and reopen the #39 Gemini Developer native comparative Batch for

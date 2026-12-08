@@ -48,11 +48,13 @@ Prepare and inspect a native comparative Batch locally
 Preparation invokes the installed CLI's offline Batch prepare
 once and publishes \code{pairwise-batch.json} in the new store after verifying
 its seal and all scheduled members through the public file-backed crosswalk.
+OpenAI Responses retains the original RunSpec in the private store so
+JudgmentLLM can verify it during collection.
 If interrupted, retain the store and inspect the supplied run ID with the
 installed CLI's plain local Batch status.
 
 Gemini uses the offline V16 format for the local provenance export.
-The native comparative seal disables remote controls.
+See \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for receipt-backed OpenAI Responses collection.
 
 In a fresh R session, status uses the run ID and seal from the original R
 reference. The store receipt, sealed preparation and

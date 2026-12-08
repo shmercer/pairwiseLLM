@@ -23,8 +23,11 @@
 #' @md
 #' @export
 pairwisellm_backend <- function(executable = NULL) {
+  check_installed_backend(executable, read_backend_pin())
+}
+
+check_installed_backend <- function(executable, pin) {
   executable <- find_backend_executable(executable)
-  pin <- read_backend_pin()
   result <- run_backend_process(
     executable, "--version", timeout = 5, max_output_bytes = 4096L
   )

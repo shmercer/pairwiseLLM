@@ -348,6 +348,10 @@ import, and the remote-control rejections. See the
 [Anthropic](../../dev/migration/p4-anthropic-native-preparation.md) and
 [Gemini](../../dev/migration/p4-gemini-native-preparation.md) preparation records.
 
+Issue #352 reserves 0065 for [receipt-backed OpenAI Responses collection](../../dev/migration/p4-openai-native-collection.md).
+Its opt-in installed case uses the pinned upstream private fixture for the
+synthetic accepted job and checks partial import and recovery in fresh R processes.
+
 Issue #368 extends 0056 and 0061 with ordinary file-backed crosswalk checks.
 0062 is the [opt-in scale fixture](../../dev/migration/p2-batch-import.md#file-backed-verification-368)
 for reopening and importing a native Batch run whose crosswalk exceeds 8 MiB.
