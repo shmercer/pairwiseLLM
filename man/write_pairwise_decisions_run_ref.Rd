@@ -52,8 +52,8 @@ executable manifest, configuration and schedule. Record the ID and
 executable seal from the original dispatch. Associating an interrupted
 launch also requires an independently recorded ID and seal.
 This writer produces a version-1 reference for local inspection and
-export. Paid start requires the version-2 reference issued by
-\code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}.
+export. Paid start requires the current version-3 reference from
+\code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}} or its proven preparation recovery.
 
 Status only queries local state and verifies the saved commitments.
 Recovery also asks JudgmentLLM to export the sealed occurrence crosswalk,

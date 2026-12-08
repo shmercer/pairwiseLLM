@@ -19,8 +19,8 @@
 #'   executable seal from the original dispatch. Associating an interrupted
 #'   launch also requires an independently recorded ID and seal.
 #'   This writer produces a version-1 reference for local inspection and
-#'   export. Paid start requires the version-2 reference issued by
-#'   [prepare_pairwise_decisions_run()].
+#'   export. Paid start requires the current version-3 reference from
+#'   [prepare_pairwise_decisions_run()] or its proven preparation recovery.
 #'
 #'   Status only queries local state and verifies the saved commitments.
 #'   Recovery also asks JudgmentLLM to export the sealed occurrence crosswalk,
@@ -67,6 +67,10 @@ pairwise_decisions_status <- function(reference, executable = NULL) {
 recover_pairwise_decisions_run <- function(reference, executable = NULL) {
   ref <- pairwise_decisions_read_run_ref(reference)
   target <- pairwise_decisions_run_target(ref, pairwisellm_backend(executable))
+  pairwise_decisions_run_recovery(ref, target)
+}
+
+pairwise_decisions_run_recovery <- function(ref, target) {
   c(list(status = pairwise_decisions_run_status(ref, target), pairs = target$pairs),
     pairwise_decisions_run_cut(ref, target))
 }
@@ -101,16 +105,21 @@ pairwise_decisions_read_run_ref <- function(reference) {
   fields <- c("kind", "schema_version", "backend", "run_id", "store", "source_manifest_sha256",
               "schedule_file", "configuration_sha256", "schedule_sha256")
   pin <- read_backend_pin()
-  # V1 references written before the P4 pin update use the same Decisions wire.
+  # Historical references use the same local Decisions status and audit wire.
   previous <- list(name = "judgmentllm", version = "0.1.0a3",
     commit = "967caa7602bd1c8bb1f4e5bc8c4489a5b8914f9a",
     uv_lock_sha256 = "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
     wheel = "judgmentllm-0.1.0a3-py3-none-any.whl",
     wheel_sha256 = "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb")
-  if (!backend_json_object(ref) || anyDuplicated(names(ref)) || !setequal(names(ref), fields) ||
+  version <- if (backend_json_object(ref)) ref[["schema_version"]]
+  if (identical(version, 3L)) fields <- c(fields, "preparation_identity")
+  if (!backend_json_object(ref) || !setequal(names(ref), fields) ||
       !identical(ref$kind, "pairwise_grouped_decisions_run") ||
-      !(identical(ref$schema_version, 1L) || identical(ref$schema_version, 2L)) ||
+      !is.integer(version) || length(version) != 1L || !version %in% 1:3 ||
+      (identical(version, 3L) &&
+       (!identical(ref$backend, pin$backend) || !pairwise_id(ref$preparation_identity))) ||
       !(identical(ref$backend, pin$backend) ||
+        identical(ref$backend, pin$previous_backends$grouped_decisions_preparation) ||
         identical(ref$backend, pin$previous_backends$batch_occurrence_crosswalk) ||
         identical(ref$backend, pin$previous_backends$gemini_preparation) ||
         identical(ref$backend, pin$previous_backends$openai_preparation) ||
@@ -152,6 +161,11 @@ pairwise_decisions_run_target <- function(ref, backend,
       !identical(pairwise_decisions_preparation_seal(status, ref, backend), ref$source_manifest_sha256)) {
     pairwise_decisions_run_error("the original preparation seal")
   }
+  if (!is.null(ref[["preparation_identity"]]) &&
+      (is.null(data[["preparation"]]) ||
+       !identical(m[["preparation_identity"]], ref$preparation_identity))) {
+    pairwise_decisions_run_error("the sealed preparation identity")
+  }
   if (is.null(status$run_status) || !identical(data[["task_kind"]], m$task_kind) ||
       !pairwise_batch_same(data, m$generation, c("provider", "endpoint", "model")) ||
       !identical(data[["capture"]], m$capture) || !backend_json_object(decisions) ||
@@ -179,7 +193,7 @@ pairwise_decisions_run_status <- function(ref, target) {
   status <- list(reference = ref, run_status = target$status$run_status,
                  settings = target$settings, data = data)
   if (!is.null(data[["preparation"]])) {
-    status$start_requested <- file.exists(pairwise_os_path(pairwise_decisions_start_path(ref)))
+    status$start_requested <- pairwise_decisions_start_requested(ref)
   }
   status
 }

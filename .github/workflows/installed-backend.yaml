@@ -14,7 +14,7 @@ jobs:
     name: Linux installed backend (advisory)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -51,7 +51,7 @@ jobs:
         with:
           working-directory: pairwisellm
           dependencies: 'c("Depends", "Imports", "LinkingTo")'
-          extra-packages: any::fs, any::processx, any::testthat, any::withr
+          extra-packages: any::filelock, any::fs, any::processx, any::testthat, any::withr
           install-pandoc: false
           install-quarto: false
           cache: false

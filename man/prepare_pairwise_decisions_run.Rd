@@ -31,18 +31,17 @@ live comparisons with explicit \code{pair_presentations} and auto grouping.}
 The config must use the corresponding bound presentation file.}
 
 \item{reference}{Path for the new sealed run reference. Keep it with the
-schedule. Preparation first saves an intent at this path with
-\code{.prepare.json} appended.}
+schedule and the intent saved at this path with \code{.prepare.json} appended.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
 \item{timeout}{Maximum seconds to wait for the paid start command.}
 }
 \value{
-Successful preparation and recovery with an existing reference
-return verified status, pairs, occurrences and provenance, as in
-\code{\link[=recover_pairwise_decisions_run]{recover_pairwise_decisions_run()}}. Recovery with only an intent returns
-local status diagnostics with \code{original_preparation_verified = FALSE}.
+Successful preparation and recovery return verified status, pairs,
+occurrences and provenance, as in \code{\link[=recover_pairwise_decisions_run]{recover_pairwise_decisions_run()}}.
+A pre-proof intent with no reference returns local status diagnostics
+with \code{original_preparation_verified = FALSE}.
 Start returns local status information with the CLI's \code{exit_status},
 including exit 3 for partial or held work.
 }
@@ -50,18 +49,22 @@ including exit 3 for partial or held work.
 Prepare and start a bound grouped OpenAI Decisions run
 }
 \details{
-Preparation and recovery are local. A successful preparation
-reply supplies the original seal for the version-2 run reference.
-If the reply is lost, \code{recover_pairwise_decisions_preparation()} queries
-the saved run ID and store. The public status can describe a different
-preparation at that location. The intent supports diagnostics only.
+Preparation saves a public JudgmentLLM identity before a single
+prepare call. If the reply is lost, call
+\code{recover_pairwise_decisions_preparation()} in a fresh R session. It uses
+the saved identity to prove the original seal, then verifies the full
+ordered schedule before writing a version-3 reference. A missing or
+conflicting proof or a recorded start request blocks publication.
+Reference publication and start reservation share a per-run lock
+in the original store and require the optional package filelock (>= 1.0.2).
+These operations are local and make no provider calls.
 
 \code{start_pairwise_decisions_run()} can incur provider charges. Keep the
-version-2 reference from the successful preparation and the original
-config, input files and store. Start requires the current exact backend
-tuple in the reference. The installed CLI rechecks the original file and
-store commitments before dispatch. Only the start process receives
-\code{OPENAI_API_KEY} from the R process environment.
+version-3 reference and the original config, input files and store.
+Start requires the current exact backend tuple in the reference.
+Versions 1 and 2 support local status, audit and export. The installed
+CLI rechecks the original file and store commitments before dispatch.
+Only the start process receives \code{OPENAI_API_KEY} from the R environment.
 
 A prepared run can show \code{"submitted"} with zero provider invocations.
 Start requires clean local submission and invocation evidence. Before

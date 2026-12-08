@@ -2,7 +2,7 @@
 
 ## Prepare and start the original schedule
 
-The installed [JudgmentLLM #174 contract][prepare] supports RunSpec V4
+The installed [JudgmentLLM bound preparation contract][prepare] supports RunSpec V4
 `openai/decisions` live pairwise runs with explicit `pair_presentations` and
 auto grouping. Save the [grouped schedule](p2-decisions-import.md#import-contract),
 then write the spec using the returned presentation path and the requested
@@ -18,36 +18,42 @@ prepare_pairwise_decisions_run(
 started <- start_pairwise_decisions_run("decisions-run.json")
 ```
 
-Preparation records the requested run ID, original store, and config and
-schedule digests in `decisions-run.json.prepare.json` before the CLI call.
-On success, R matches the seal from the original prepare reply to local
-status. It verifies the version-5 ordered occurrence bundle before publishing
-the version-2 `decisions-run.json` reference. The bundle covers every original
-presentation, criterion, repetition and initial attempt.
+Preparation obtains an opaque identity from JudgmentLLM's public
+`runs prepare-identity` command. R saves the identity, run ID, resolved store,
+original config path and digest, and schedule path and digest in the version-2
+`decisions-run.json.prepare.json` intent. It publishes the intent exclusively
+before passing the identity to one `runs prepare` call. On success, R checks the
+reply's seal against local status and the sealed manifest.
 
-If the prepare reply is lost, call
-`recover_pairwise_decisions_preparation("decisions-run.json")` for local
-diagnostics. With only the intent, the result has
-`original_preparation_verified = FALSE` and R leaves the reference unpublished.
-The reported status describes the run currently found at the saved pathname
-and ID. A replacement preparation can use those values and the same config
-and schedule while sealing different response bytes.
+If the reply is lost, keep the intent and call the recovery function in a
+fresh R session.
 
-To enable start after a lost prepare reply, the public backend contract must
-let R retain an identifier before dispatch and then verify that the backend
-durably bound it to the accepted preparation, the original store instance
-and the resulting seal. The current status response supplies the seal of the
-run it found. The store identity check at start validates the store for that
-seal. Neither operation associates a status-discovered seal with the lost
-invocation. [JudgmentLLM #174][bound-issue]
+```r
+recovered <- recover_pairwise_decisions_preparation("decisions-run.json")
+```
+
+R obtains the original seal from the [#178 preparation proof][proof] for the
+saved identity, run ID and store. It verifies that seal and the configuration
+and schedule commitments, then reads the version-5 occurrence bundle. The
+bundle must match every original presentation, criterion, repetition, reversal,
+and initial attempt. Both preparation paths publish the version-3 reference
+exclusively after those checks. Missing or conflicting proof, an unclean run
+or an existing R start record blocks publication. Keep the original intent
+and store for reconciliation. Use the saved run ID and store with the CLI's
+`runs status` to inspect local state. Preparation recovery makes zero sends and can
+verify the original run after the dispatch config and inputs have been removed.
 
 The backend can report `submitted` when only the local preparation exists.
 Start also requires zero submission-certainty counts, zero known and unknown
 Decisions invocations, zero observed responses and a clean executor state.
-Paid start also requires the version-2 reference and the exact current
+Paid start also requires the version-3 reference and the exact current
 backend tuple before credential lookup or recording the start request.
 R verifies the seal and the original occurrence bundle again, then records
 one start request in the original store before invoking `runs start`.
+The final claim check and write share a per-store, per-run `filelock` with
+reference publication. Keep the lock file in the store. A claim that wins
+the lock blocks subsequent publication, including a recovery that has already
+verified the proof and schedule. The lock is released before CLI start.
 Only that invocation receives `OPENAI_API_KEY`. Keep the original config,
 inputs, store and R start record in place. The backend rechecks the original
 file bytes and store identity before credential lookup. Use the R start
@@ -62,20 +68,40 @@ sends remain unresolved. Recovering the schedule and audit uses local reads
 and immutable exports. Scientific admission still uses
 `import_pairwise_decisions_results()` on the original run.
 
-The [bundled pin][pin] identifies JudgmentLLM
-`f08effdd5a63d312ba125a074ec57838f6da207b`, tree
-`0a05e9a73da71fb4874772f71d0fd0394381ebde`, and wheel SHA-256
-`6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb`.
-Installed offline recovery also accepts the exact previous tuple
-`f86a497fa98721938450bde557329652596f1c08` for existing V1 references.
-All V1 references support local inspection and export only. The earlier
-V1 format did not distinguish a seal received in the prepare reply from
-one discovered by status.
-The [read-only recovery contract below](#save-and-recover-a-run) also applies
-to those historical runs. This slice uses synthetic transport evidence.
+## Historical references and intents
 
-[prepare]: https://github.com/shmercer/judgmentLLM/blob/f08effdd5a63d312ba125a074ec57838f6da207b/docs/cli-spec.md#grouped-openai-decisions-preparation-and-start
-[bound-issue]: https://github.com/shmercer/judgmentLLM/pull/174
+The [bundled pin][pin] identifies JudgmentLLM
+`59c59af275d3cb640170f955e964de6ba11d3de2`, tree
+`12d650d8c8df0523ceeb90cacce894ef072f9a88`, and wheel SHA-256
+`10027f04bd6213d90d89839a9ed7d1a78f808fb3dee7feae9202b7f032dfb759`.
+Version-1 and version-2 references from the exact [#374 pin][pin]
+(`f08effdd5a63d312ba125a074ec57838f6da207b`) remain valid for local status,
+audited recovery and export. Paid start requires the current version-3
+format. Earlier supported V1 references retain the same read-only contract.
+
+The version-1 intent from #374 supports status diagnostics only. With just
+that intent, `recover_pairwise_decisions_preparation()` reports local status
+with `original_preparation_verified = FALSE` and leaves the reference path
+empty. The status describes the run currently found at that pathname and ID.
+The pre-proof intent contains no preparation identity.
+
+The proof uses filesystem object identity and the committed local seal.
+Its guarantees rely on a trusted writer and filesystem and have
+[documented rollback limits][proof-limits]. The backend's version string checks
+CLI compatibility. Verify the installed wheel against the bundled digest
+separately. The study route still requires its own provider qualification.
+
+The installed `0060` regression discards the real prepare reply and checks
+all 12 original repeated and reversed SCHED1 occurrences in a fresh R process
+with zero sends. It exercises incompatible proof envelopes, a conflicting
+same-path store, and start records before and during recovery. To check the
+historical cases with the exact outgoing wheel, set
+`PAIRWISELLM_TEST_PRE_PROOF_JUDGMENTLLM` to its installed console path alongside
+`PAIRWISELLM_TEST_JUDGMENTLLM` for the current console.
+
+[prepare]: https://github.com/shmercer/judgmentLLM/blob/59c59af275d3cb640170f955e964de6ba11d3de2/docs/cli-spec.md#grouped-openai-decisions-preparation-and-start
+[proof]: https://github.com/shmercer/judgmentLLM/blob/59c59af275d3cb640170f955e964de6ba11d3de2/docs/cli-spec.md#recovering-a-lost-prepare-reply
+[proof-limits]: https://github.com/shmercer/judgmentLLM/blob/59c59af275d3cb640170f955e964de6ba11d3de2/docs/data-contracts.md#grouped-decisions-preparation-proof-v1
 [pin]: ../../inst/judgmentllm-compatibility.json
 
 ## Original read-only recovery slice

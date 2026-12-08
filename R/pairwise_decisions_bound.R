@@ -7,28 +7,31 @@
 #' @param schedule_file Original schedule from [write_pairwise_decisions_schedule()].
 #'   The config must use the corresponding bound presentation file.
 #' @param reference Path for the new sealed run reference. Keep it with the
-#'   schedule. Preparation first saves an intent at this path with
-#'   `.prepare.json` appended.
+#'   schedule and the intent saved at this path with `.prepare.json` appended.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @param timeout Maximum seconds to wait for the paid start command.
-#' @return Successful preparation and recovery with an existing reference
-#'   return verified status, pairs, occurrences and provenance, as in
-#'   [recover_pairwise_decisions_run()]. Recovery with only an intent returns
-#'   local status diagnostics with `original_preparation_verified = FALSE`.
+#' @return Successful preparation and recovery return verified status, pairs,
+#'   occurrences and provenance, as in [recover_pairwise_decisions_run()].
+#'   A pre-proof intent with no reference returns local status diagnostics
+#'   with `original_preparation_verified = FALSE`.
 #'   Start returns local status information with the CLI's `exit_status`,
 #'   including exit 3 for partial or held work.
-#' @details Preparation and recovery are local. A successful preparation
-#'   reply supplies the original seal for the version-2 run reference.
-#'   If the reply is lost, `recover_pairwise_decisions_preparation()` queries
-#'   the saved run ID and store. The public status can describe a different
-#'   preparation at that location. The intent supports diagnostics only.
+#' @details Preparation saves a public JudgmentLLM identity before a single
+#'   prepare call. If the reply is lost, call
+#'   `recover_pairwise_decisions_preparation()` in a fresh R session. It uses
+#'   the saved identity to prove the original seal, then verifies the full
+#'   ordered schedule before writing a version-3 reference. A missing or
+#'   conflicting proof or a recorded start request blocks publication.
+#'   Reference publication and start reservation share a per-run lock
+#'   in the original store and require the optional package filelock (>= 1.0.2).
+#'   These operations are local and make no provider calls.
 #'
 #'   `start_pairwise_decisions_run()` can incur provider charges. Keep the
-#'   version-2 reference from the successful preparation and the original
-#'   config, input files and store. Start requires the current exact backend
-#'   tuple in the reference. The installed CLI rechecks the original file and
-#'   store commitments before dispatch. Only the start process receives
-#'   `OPENAI_API_KEY` from the R process environment.
+#'   version-3 reference and the original config, input files and store.
+#'   Start requires the current exact backend tuple in the reference.
+#'   Versions 1 and 2 support local status, audit and export. The installed
+#'   CLI rechecks the original file and store commitments before dispatch.
+#'   Only the start process receives `OPENAI_API_KEY` from the R environment.
 #'
 #'   A prepared run can show `"submitted"` with zero provider invocations.
 #'   Start requires clean local submission and invocation evidence. Before
@@ -46,29 +49,33 @@
 #' @export
 prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file, reference,
                                           executable = NULL) {
+  require_backend_package("filelock", "1.0.2")
   config <- pairwise_path(config, "config")
   config <- pairwise_path_utf8(normalizePath(pairwise_os_path(config), winslash = "/", mustWork = TRUE))
   reference <- pairwise_path(reference, "reference")
-  intent <- list(kind = "pairwise_grouped_decisions_preparation", schema_version = 1L,
+  intent <- list(kind = "pairwise_grouped_decisions_preparation", schema_version = 2L,
     backend = read_backend_pin()$backend, run_id = pairwise_value(run_id, "id", "run_id"),
     store = pairwise_base_dir(store), config = config,
     config_sha256 = pairwise_decisions_file_sha(config),
     schedule_file = pairwise_path(schedule_file, "schedule_file"))
   intent$schedule_sha256 <- pairwise_decisions_file_sha(intent$schedule_file)
   pairwise_grouped_decisions_schedule(pairwise_read_decisions_schedule(intent$schedule_file))
-  if (file.exists(pairwise_os_path(reference))) pairwise_decisions_run_error("a new reference path")
-
   backend <- pairwisellm_backend(executable)
-  existing <- tryCatch(
-    pairwise_decisions_run_query(backend, intent, c("runs", "status")),
-    pairwisellm_backend_command_error = function(e) {
-      if (identical(e$category, "not_found")) return(NULL)
-      stop(e)
-    }
-  )
-  if (!is.null(existing)) pairwise_decisions_run_error("an unused run ID")
-  pairwise_write_decisions_record(paste0(reference, ".prepare.json"), intent)
-  launch <- pairwise_decisions_launch(backend, intent, "prepare", paste0("--config=", config))
+  intent_path <- paste0(reference, ".prepare.json")
+  if (pairwise_decisions_record_exists(reference) || pairwise_decisions_record_exists(intent_path)) {
+    pairwise_decisions_run_error("a new reference and preparation intent path")
+  }
+  pairwise_decisions_require_no_start(intent)
+  identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"))
+  if (!identical(identity$artifacts[["store"]], intent$store) ||
+      !identical(identity$data[["preparation_identity_version"]], backend$schemas$decisions_preparation_identity) ||
+      !pairwise_id(identity$data[["preparation_identity"]])) {
+    pairwise_decisions_run_error("the pre-prepare identity")
+  }
+  intent$preparation_identity <- identity$data$preparation_identity
+  pairwise_write_decisions_record(intent_path, intent)
+  launch <- pairwise_decisions_launch(backend, intent, "prepare",
+    c(paste0("--config=", config), paste0("--preparation-identity=", intent$preparation_identity)))
   if (!identical(launch$exit_status, 0L) || !identical(launch$report$status, "ok") ||
       !is.null(launch$report$error)) {
     pairwise_backend_command_error("runs prepare", launch$exit_status, launch$report$error$category)
@@ -80,20 +87,59 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
 #' @rdname prepare_pairwise_decisions_run
 #' @export
 recover_pairwise_decisions_preparation <- function(reference, executable = NULL) {
+  require_backend_package("fs")
   reference <- pairwise_path(reference, "reference")
-  if (file.exists(pairwise_os_path(reference))) {
-    recovered <- recover_pairwise_decisions_run(reference, executable)
-    if (is.null(recovered$status$data[["preparation"]])) {
+  intent_path <- paste0(reference, ".prepare.json")
+  if (pairwise_decisions_record_exists(reference)) {
+    ref <- pairwise_decisions_read_run_ref(reference)
+    if (pairwise_decisions_record_exists(intent_path)) {
+      intent <- pairwise_decisions_read_preparation_intent(intent_path)
+      fields <- c("backend", "run_id", "store", "schedule_file", "schedule_sha256", "preparation_identity")
+      if (!pairwise_batch_same(ref, intent, fields)) {
+        pairwise_decisions_run_error("the reference matching the saved preparation intent")
+      }
+    }
+    target <- pairwise_decisions_run_target(ref, pairwisellm_backend(executable))
+    if (is.null(target$status$data[["preparation"]])) {
       pairwise_decisions_run_error("the sealed bound preparation")
     }
-    return(recovered)
+    return(pairwise_decisions_run_recovery(ref, target))
   }
-  intent <- pairwise_decisions_read_manifest(paste0(reference, ".prepare.json"))
+  intent <- pairwise_decisions_read_preparation_intent(intent_path)
+  historical <- identical(intent$schema_version, 1L)
+  if (!historical) require_backend_package("filelock", "1.0.2")
+  backend <- pairwisellm_backend(executable)
+  if (historical) {
+    status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
+    data <- status$data
+    data$preparation <- NULL
+    return(list(run_id = intent$run_id, store = intent$store, run_status = status$run_status,
+                original_preparation_verified = FALSE, data = data))
+  }
+  pairwise_decisions_require_no_start(intent)
+  proof <- pairwise_decisions_run_query(backend, intent, c("runs", "preparation-proof"),
+    paste0("--preparation-identity=", intent$preparation_identity))
+  if (!identical(proof$artifacts[["store"]], intent$store) ||
+      !identical(proof$data[["preparation_proof_version"]], backend$schemas$decisions_preparation_proof) ||
+      !identical(proof$data[["preparation_identity"]], intent$preparation_identity) ||
+      !pairwise_sha256(proof$data[["source_manifest_sha256"]])) {
+    pairwise_decisions_run_error("the original preparation proof")
+  }
+  pairwise_decisions_complete_preparation(reference, intent, backend, proof$data$source_manifest_sha256)
+}
+
+pairwise_decisions_read_preparation_intent <- function(path) {
+  intent <- pairwise_decisions_read_manifest(path)
   fields <- c("kind", "schema_version", "backend", "run_id", "store", "config",
               "config_sha256", "schedule_file", "schedule_sha256")
+  pin <- read_backend_pin()
+  legacy <- backend_json_object(intent) && identical(intent[["schema_version"]], 1L)
+  if (!legacy) fields <- c(fields, "preparation_identity")
   if (!backend_json_object(intent) || !setequal(names(intent), fields) ||
       !identical(intent$kind, "pairwise_grouped_decisions_preparation") ||
-      !identical(intent$schema_version, 1L) || !identical(intent$backend, read_backend_pin()$backend) ||
+      (legacy && !identical(intent$backend, pin$previous_backends$grouped_decisions_preparation)) ||
+      (!legacy && (!identical(intent$schema_version, 2L) || !identical(intent$backend, pin$backend) ||
+                   !pairwise_id(intent$preparation_identity))) ||
       !pairwise_id(intent$run_id) || !pairwise_sha256(intent$config_sha256) ||
       !pairwise_sha256(intent$schedule_sha256) ||
       !identical(intent$store, pairwise_base_dir(intent$store)) ||
@@ -101,14 +147,7 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
       !identical(intent$schedule_file, pairwise_path(intent$schedule_file, "schedule_file"))) {
     pairwise_decisions_run_error("the saved preparation intent")
   }
-  backend <- pairwisellm_backend(executable)
-  status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
-  data <- status$data
-  # Status identifies the run currently at this location. The intent has no
-  # proof tying its seal to the original preparation invocation.
-  data$preparation <- NULL
-  list(run_id = intent$run_id, store = intent$store, run_status = status$run_status,
-       original_preparation_verified = FALSE, data = data)
+  intent
 }
 
 #' @rdname prepare_pairwise_decisions_run
@@ -121,16 +160,14 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
   if (!identical(ref$backend, read_backend_pin()$backend)) {
     pairwise_decisions_start_blocked("Paid start requires the current exact JudgmentLLM backend tuple.")
   }
-  if (!identical(ref$schema_version, 2L)) {
-    pairwise_decisions_start_blocked("Paid start requires the reference from the original successful preparation reply.")
+  if (!identical(ref$schema_version, 3L)) {
+    pairwise_decisions_start_blocked("Paid start requires a current version-3 preparation reference.")
   }
+  require_backend_package("filelock", "1.0.2")
   backend <- pairwisellm_backend(executable)
   target <- pairwise_decisions_run_target(ref, backend)
   status <- target$status
-  claim <- pairwise_decisions_start_path(ref)
-  if (file.exists(pairwise_os_path(claim))) {
-    pairwise_decisions_start_blocked("A start was already requested for this run.")
-  }
+  pairwise_decisions_require_no_start(ref)
   if (is.null(status$data[["preparation"]]) || !pairwise_decisions_unstarted(target)) {
     pairwise_decisions_start_blocked("The original preparation has no verified clean start state.")
   }
@@ -142,7 +179,7 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
                         class = "pairwisellm_decisions_missing_key"))
   }
   # The same store/run always uses one claim, even with a copied reference.
-  tryCatch(pairwise_write_decisions_record(claim, ref),
+  tryCatch(pairwise_decisions_write_unstarted(ref, pairwise_decisions_start_path(ref)),
     pairwisellm_file_write_failed = function(e) {
       pairwise_decisions_start_blocked("Could not reserve the single start for this run.")
     })
@@ -166,6 +203,47 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
 pairwise_decisions_start_path <- function(ref) {
   id <- paste0(openssl::sha256(charToRaw(enc2utf8(ref$run_id))))
   paste0(sub("/$", "", ref$store), "/pairwise-decisions-start-", id, ".json")
+}
+
+pairwise_decisions_lock_start <- function(path) {
+  # filelock normalizes and UTF-8 encodes its path. On POSIX, use a UTF-8
+  # character locale for that conversion when path bytes require it.
+  if (.Platform$OS.type == "unix" && !l10n_info()[["UTF-8"]] &&
+      any(charToRaw(enc2utf8(path)) > as.raw(127L))) {
+    locale <- Sys.getlocale("LC_CTYPE")
+    on.exit(Sys.setlocale("LC_CTYPE", locale))
+    for (candidate in c("C.UTF-8", "en_US.UTF-8")) {
+      suppressWarnings(Sys.setlocale("LC_CTYPE", candidate))
+      if (l10n_info()[["UTF-8"]]) break
+    }
+  }
+  filelock::lock(path, exclusive = TRUE, timeout = 10000L)
+}
+
+pairwise_decisions_write_unstarted <- function(ref, path) {
+  lock_path <- paste0(pairwise_decisions_start_path(ref), ".lock")
+  lock <- tryCatch(pairwise_decisions_lock_start(lock_path), error = function(e) NULL)
+  if (is.null(lock)) {
+    pairwise_decisions_start_blocked("Could not acquire the publication and start lock for this run.")
+  }
+  # Keep the lock file in place so every process locks the same object.
+  on.exit(filelock::unlock(lock))
+  pairwise_decisions_require_no_start(ref)
+  pairwise_write_decisions_record(path, ref)
+}
+
+pairwise_decisions_record_exists <- function(path) {
+  !is.na(backend_file_type(pairwise_os_path(path)))
+}
+
+pairwise_decisions_start_requested <- function(ref) {
+  pairwise_decisions_record_exists(pairwise_decisions_start_path(ref))
+}
+
+pairwise_decisions_require_no_start <- function(ref) {
+  if (pairwise_decisions_start_requested(ref)) {
+    pairwise_decisions_start_blocked("A start was already requested for this run.")
+  }
 }
 
 pairwise_decisions_start_blocked <- function(reason, exit_status = NULL, category = NULL) {
@@ -213,7 +291,7 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
     }
     stop(errorCondition(
       paste("The local preparation response is unavailable.",
-            "Use recover_pairwise_decisions_preparation() for local diagnostics."),
+            "Use recover_pairwise_decisions_preparation() with the saved intent."),
       class = "pairwisellm_decisions_prepare_response_lost"
     ))
   }
@@ -236,14 +314,19 @@ pairwise_decisions_preparation_seal <- function(report, ref, backend) {
 }
 
 pairwise_decisions_complete_preparation <- function(reference, intent, backend, seal) {
+  pairwise_decisions_require_no_start(intent)
   status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
   if (!identical(seal, pairwise_decisions_preparation_seal(status, intent, backend))) {
     pairwise_decisions_run_error("the original preparation seal")
   }
-  ref <- list(kind = "pairwise_grouped_decisions_run", schema_version = 2L,
+  ref <- list(kind = "pairwise_grouped_decisions_run", schema_version = 3L,
     backend = intent$backend, run_id = intent$run_id, store = intent$store,
-    source_manifest_sha256 = seal, schedule_file = intent$schedule_file)
+    source_manifest_sha256 = seal, schedule_file = intent$schedule_file,
+    preparation_identity = intent$preparation_identity)
   target <- pairwise_decisions_run_target(ref, backend, status)
+  if (!pairwise_decisions_unstarted(target)) {
+    pairwise_decisions_start_blocked("The original preparation has no verified clean start state.")
+  }
   config <- Filter(function(x) identical(x[["role"]], "configuration"), target$sources)
   if (length(config) != 1L || !identical(config[[1L]][["raw_sha256"]], intent$config_sha256) ||
       !identical(config[[1L]][["original_location"]], intent$config) ||
@@ -253,7 +336,7 @@ pairwise_decisions_complete_preparation <- function(reference, intent, backend, 
   }
   ref$configuration_sha256 <- target$settings$configuration_sha256
   ref$schedule_sha256 <- target$source$schedule_sha256
-  cut <- pairwise_decisions_run_cut(ref, target)
-  pairwise_write_decisions_record(reference, ref)
-  c(list(status = pairwise_decisions_run_status(ref, target), pairs = target$pairs), cut)
+  recovery <- pairwise_decisions_run_recovery(ref, target)
+  pairwise_decisions_write_unstarted(ref, reference)
+  recovery
 }

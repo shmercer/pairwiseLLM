@@ -3,13 +3,16 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   expect_identical(pin$schema_version, 1L)
   expect_identical(pin$backend$name, "judgmentllm")
   expect_identical(pin$backend$version, "0.1.0a3")
-  expect_identical(pin$backend$commit, "f08effdd5a63d312ba125a074ec57838f6da207b")
+  expect_identical(pin$backend$commit, "59c59af275d3cb640170f955e964de6ba11d3de2")
   expect_identical(pin$backend$uv_lock_sha256,
                    "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469")
   expect_identical(pin$backend$wheel, "judgmentllm-0.1.0a3-py3-none-any.whl")
   expect_identical(pin$backend$wheel_sha256,
-                   "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb")
+                   "10027f04bd6213d90d89839a9ed7d1a78f808fb3dee7feae9202b7f032dfb759")
   previous <- pin$backend
+  previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
+  previous$wheel_sha256 <- "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"
+  expect_identical(pin$previous_backends$grouped_decisions_preparation, previous)
   previous$commit <- "f86a497fa98721938450bde557329652596f1c08"
   previous$wheel_sha256 <- "40d068ea1010e771247c8b7bb0f4ac8624db8d7314698b18c6618489631dba59"
   expect_identical(pin$previous_backends$batch_occurrence_crosswalk, previous)
@@ -27,7 +30,9 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     batch_crosswalk = 1L, batch_crosswalk_file = 1L, batch_crosswalk_row = "batch-occurrence-link-v1",
     batch_audit = as.list(1:4), normalized_result = 1L,
     live_provenance = 1L, live_occurrences = 1L,
-    decisions_executable = 9L, decisions_preparation = 1L, decisions_report = 2L, decisions_manifest = 2L,
+    decisions_executable = 9L, decisions_preparation = 1L,
+    decisions_preparation_identity = 1L, decisions_preparation_proof = 1L,
+    decisions_report = 2L, decisions_manifest = 2L,
     decisions_physical = 2L, decisions_question = 1L, decisions_choice_evidence = 1L,
     decisions_grouped_report = 5L, decisions_grouped_manifest = 5L, decisions_occurrence = 1L))
 })
@@ -176,4 +181,43 @@ test_that("control parsing rejects malformed common fields without exposing outp
       expect_identical(conditionMessage(error), "JudgmentLLM returned an invalid control response.")
     }
   }
+})
+
+test_that("grouped Decisions reject filelock 1.0.1 before launching or writing", {
+  skip_if_not_installed("fs")
+  skip_if_not_installed("filelock")
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  backend <- pairwiseLLM:::read_backend_pin()$backend
+  seal <- strrep("a", 64L)
+  config <- file.path(store, "config.json")
+  schedule <- file.path(store, "schedule.json")
+  reference <- file.path(store, "run.json")
+  pending <- file.path(store, "pending.json")
+  identity <- list(backend = backend, run_id = "001", store = store,
+                   schedule_file = schedule, schedule_sha256 = seal,
+                   preparation_identity = "synthetic")
+  write <- pairwiseLLM:::pairwise_write_decisions_record
+  write(reference, c(list(kind = "pairwise_grouped_decisions_run", schema_version = 3L,
+                          source_manifest_sha256 = seal, configuration_sha256 = seal), identity))
+  write(paste0(pending, ".prepare.json"),
+        c(list(kind = "pairwise_grouped_decisions_preparation", schema_version = 2L,
+               config = config, config_sha256 = seal), identity))
+  inventory <- function() tools::md5sum(list.files(store, all.files = TRUE, recursive = TRUE, full.names = TRUE))
+  before <- inventory()
+  version <- utils::packageVersion
+  testthat::local_mocked_bindings(packageVersion = function(pkg, ...) {
+    if (identical(pkg, "filelock")) package_version("1.0.1") else version(pkg, ...)
+  }, .package = "utils")
+  testthat::local_mocked_bindings(
+    run_backend_process = function(...) stop("The backend must not launch"),
+    pairwise_write_decisions_record = function(...) stop("No record may be written"),
+    .package = "pairwiseLLM")
+  for (action in list(
+    function() prepare_pairwise_decisions_run(config, "002", store, schedule, file.path(store, "new.json")),
+    function() recover_pairwise_decisions_preparation(pending),
+    function() start_pairwise_decisions_run(reference)
+  )) {
+    expect_error(action(), "filelock >= 1\\.0\\.2", class = "pairwisellm_backend_dependency_missing")
+  }
+  expect_identical(inventory(), before)
 })
