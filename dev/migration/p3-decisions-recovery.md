@@ -50,6 +50,10 @@ Paid start also requires the version-3 reference and the exact current
 backend tuple before credential lookup or recording the start request.
 R verifies the seal and the original occurrence bundle again, then records
 one start request in the original store before invoking `runs start`.
+The final claim check and write share a per-store, per-run `filelock` with
+reference publication. Keep the lock file in the store. A claim that wins
+the lock blocks subsequent publication, including a recovery that has already
+verified the proof and schedule. The lock is released before CLI start.
 Only that invocation receives `OPENAI_API_KEY`. Keep the original config,
 inputs, store and R start record in place. The backend rechecks the original
 file bytes and store identity before credential lookup. Use the R start

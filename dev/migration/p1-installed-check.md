@@ -40,7 +40,7 @@ See the recorded
 ## Local Linux replay
 
 Use x86-64 Linux with `libseccomp.so.2`, `C.UTF-8`, the R C toolchain,
-R 4.6.2 with the package imports and `fs`, `processx`, `testthat` and
+R 4.6.2 with the package imports and `filelock`, `fs`, `processx`, `testthat` and
 `withr`, plus Bash, jq, and uv 0.13.6. Use a clean checkout of JudgmentLLM
 at the recorded commit and a credential-free account. With Python 3.11.18
 and the locked build and runtime wheels in uv's local cache, run the command
@@ -53,7 +53,7 @@ UV_OFFLINE=1 bash .github/scripts/check-installed-backend.sh /path/to/pinned/jud
 Provide any separate R dependency library through `R_LIBS_USER`,
 `R_LIBS_SITE` or `R_LIBS`. The script makes its own temporary work,
 installation and test directories. The hosted job resolves R dependencies
-from `DESCRIPTION` with the four focused test dependencies above.
+from `DESCRIPTION` with the five focused test dependencies above.
 
 The hosted lane targets GitHub's Ubuntu 24.04 x86-64 runner. The socket filter
 and descendant-cleanup assertion use Linux facilities. Installed macOS,

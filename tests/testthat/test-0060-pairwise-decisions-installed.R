@@ -582,10 +582,10 @@ test_that("fresh R recovers the original grouped Decisions schedule after partia
   expect_identical(readLines(interrupted$receipts), c("sched1_interrupt 2", "sched1_interrupt 1"))
 })
 
-p3_bound_fixture <- function(folder, fixture) {
+p3_bound_fixture <- function(folder, fixture, store_name = "bound store") {
   inputs <- p2_sched1_inputs(folder, fixture)
-  store <- file.path(folder, "bound store")
-  dir.create(store)
+  store <- file.path(folder, store_name)
+  dir.create(pairwiseLLM:::pairwise_os_path(store))
   saved <- write_pairwise_decisions_schedule(inputs$pairs, inputs$source, store,
                                              file.path(folder, "schedule.json"))
   config <- file.path(folder, "bound.json")
@@ -1016,4 +1016,140 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   writeLines(encode(conflict), ref, useBytes = TRUE)
   expect_error(recover(), "reference matching the saved preparation intent")
   expect_identical(jsonlite::read_json(ref), conflict)
+})
+
+test_that("preparation publication and a start claim serialize for the same store and run", {
+  executable <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM")
+  skip_if(!nzchar(executable), "Run the opt-in installed JudgmentLLM check.")
+  folder <- withr::local_tempdir()
+  script <- file.path(folder, "claim-order.R")
+  child <- function() {
+    library(pairwiseLLM)
+    args <- commandArgs(TRUE)
+    operation <- args[1L]
+    reference <- args[2L]
+    executable <- args[3L]
+    sync <- args[4L]
+    leader <- identical(args[5L], "leader")
+    process <- pairwiseLLM:::run_backend_process
+    write <- pairwiseLLM:::pairwise_write_decisions_record
+    lock <- filelock::lock
+    testthat::local_mocked_bindings(
+      lock = function(path, ...) {
+        if (!leader) {
+          # Establish contention at the actual lock call after local verification.
+          stopifnot(is.null(lock(path, timeout = 0L)))
+          file.create(file.path(sync, "contended"))
+        }
+        lock(path, ...)
+      }, .package = "filelock")
+    testthat::local_mocked_bindings(
+      run_backend_process = function(executable, args, ...) {
+        stopifnot(paste(head(args, 2L), collapse = " ") %in%
+                    c("--version", "runs preparation-proof", "runs status", "results provenance"))
+        process(executable, args, ...)
+      },
+      pairwise_write_decisions_record = function(path, record) {
+        if (leader) {
+          lock_file <- paste0(pairwiseLLM:::pairwise_decisions_start_path(record), ".lock")
+          lock_file <- pairwiseLLM:::pairwise_os_path(lock_file)
+          stopifnot(file.exists(lock_file))
+          file.create(file.path(sync, "holding"))
+          deadline <- proc.time()[["elapsed"]] + 45
+          while (!file.exists(file.path(sync, "release"))) {
+            if (proc.time()[["elapsed"]] >= deadline) stop("Timed out waiting for the test to release the writer")
+            Sys.sleep(0.01)
+          }
+        }
+        write(path, record)
+      },
+      pairwise_decisions_launch = function(backend, ref, operation, extra, timeout, key) {
+        stopifnot(identical(operation, "start"), identical(key, "inert-start-claim"),
+                  pairwiseLLM:::pairwise_decisions_start_requested(ref))
+        writeLines(operation, file.path(sync, "start-boundary"))
+        stop(errorCondition("Synthetic start intercepted at the launch boundary.",
+                            class = "synthetic_start_intercepted"))
+      }, .package = "pairwiseLLM")
+    call <- if (operation == "start") start_pairwise_decisions_run else recover_pairwise_decisions_preparation
+    result <- tryCatch(call(reference, executable), error = function(e) {
+      message(conditionMessage(e))
+      list(error = class(e)[1L], message = conditionMessage(e))
+    })
+    saveRDS(result, file.path(sync, paste0(operation, ".rds")))
+  }
+  writeLines(c("local(", deparse(body(child)), ")"), script)
+  lib <- dirname(getNamespaceInfo(asNamespace("pairwiseLLM"), "path"))
+  locale <- Sys.getlocale("LC_CTYPE")
+  wait_for <- function(path, process) {
+    deadline <- proc.time()[["elapsed"]] + 45
+    while (!file.exists(path) && process$is_alive() && proc.time()[["elapsed"]] < deadline) {
+      Sys.sleep(0.01)
+    }
+    if (!file.exists(path)) stop("Missing synchronization record ", basename(path), ". ",
+                                paste(readLines(process$get_error_file()), collapse = "\n"))
+  }
+
+  for (first in c("recover", "start")) {
+    sync <- file.path(folder, first)
+    dir.create(sync)
+    store_name <- if (first == "recover") "bound store" else "bound caf\u00e9"
+    bound <- p3_bound_fixture(sync, normalizePath(test_path("fixtures", "compare-decisions-350")), store_name)
+    original <- file.path(sync, "prepared.json")
+    start_ref <- file.path(sync, "start.json")
+    recover_ref <- file.path(sync, "recover.json")
+    later_ref <- file.path(sync, "later.json")
+    prepared <- prepare_pairwise_decisions_run(bound$config, "001", bound$store,
+                                               bound$saved$schedule_file, original, executable)
+    ref <- prepared$status$reference
+    marker <- pairwiseLLM:::pairwise_decisions_start_path(ref)
+    marker_file <- pairwiseLLM:::pairwise_os_path(marker)
+    for (path in c(start_ref, recover_ref, later_ref)) {
+      expect_true(file.copy(paste0(original, ".prepare.json"), paste0(path, ".prepare.json")))
+    }
+    # Sequential publication supplies the reference used for start.
+    expect_identical(recover_pairwise_decisions_preparation(start_ref, executable)$occurrences,
+                     prepared$occurrences)
+    expect_identical(Sys.getlocale("LC_CTYPE"), locale)
+    expect_false(file.exists(marker_file))
+
+    worker <- function(operation, order) {
+      path <- if (operation == "start") start_ref else recover_ref
+      processx::process$new(file.path(R.home("bin"), "Rscript"),
+        c("--vanilla", script, operation, path, executable, sync, order),
+        env = c("current", OPENAI_API_KEY = if (operation == "start") "inert-start-claim" else "",
+                R_LIBS = paste(c(lib, .libPaths()), collapse = .Platform$path.sep)),
+        stderr = file.path(sync, paste0(operation, ".log")), cleanup_tree = TRUE)
+    }
+    leader <- worker(first, "leader")
+    withr::defer(leader$kill_tree())
+    wait_for(file.path(sync, "holding"), leader)
+    second <- if (first == "start") "recover" else "start"
+    follower <- worker(second, "follower")
+    withr::defer(follower$kill_tree())
+    wait_for(file.path(sync, "contended"), follower)
+    expect_false(file.exists(marker_file))
+    expect_false(file.exists(recover_ref))
+    expect_true(file.create(file.path(sync, "release")))
+    for (process in list(leader, follower)) {
+      process$wait(timeout = 30000L)
+      expect_identical(process$get_exit_status(), 0L, info = readLines(process$get_error_file()))
+    }
+    start <- readRDS(file.path(sync, "start.rds"))
+    recovery <- readRDS(file.path(sync, "recover.rds"))
+    expect_identical(start$error, "synthetic_start_intercepted")
+    expect_identical(readLines(file.path(sync, "start-boundary")), "start")
+    expect_identical(jsonlite::read_json(marker_file), ref)
+    if (first == "recover") {
+      expect_true(file.exists(recover_ref))
+      expect_identical(recovery$occurrences, prepared$occurrences)
+      expect_identical(recovery$status$reference, ref)
+    } else {
+      expect_identical(recovery$error, "pairwisellm_decisions_start_blocked")
+      expect_match(recovery$message, "already requested")
+      expect_false(file.exists(recover_ref))
+    }
+    expect_error(recover_pairwise_decisions_preparation(later_ref, executable), "already requested")
+    expect_false(file.exists(later_ref))
+    expect_identical(pairwise_decisions_status(start_ref, executable)$data$decisions$known_invocations, 0L)
+  }
 })

@@ -555,3 +555,31 @@ test_that("the retained reference rejects same-path replacements with the same s
     expect_identical(imported$crosswalk, prepared$crosswalk)
   }
 })
+
+test_that("native Batch references from the outgoing grouped Decisions pin reopen locally", {
+  executable <- p2_console()
+  previous <- Sys.getenv("PAIRWISELLM_TEST_PRE_PROOF_JUDGMENTLLM", executable)
+  pin <- pairwiseLLM:::read_backend_pin()
+  pin$backend <- pin$previous_backends$grouped_decisions_preparation
+  for (model in c("gpt-6-luna", "claude-haiku-5-5", "gemini-3.5-flash-lite")) {
+    folder <- withr::local_tempdir()
+    study <- p4_study_spec(folder, model)
+    store <- file.path(folder, "outgoing store")
+    original <- with_mocked_bindings(
+      prepare_pairwise_batch(study$spec, study$pairs, "001", store, previous),
+      read_backend_pin = function() pin, .package = "pairwiseLLM")
+    ref <- original$reference
+    expect_identical(ref$backend, pin$backend)
+    expect_identical(unlink(study$paths), 0L)
+    before <- p4_store_snapshot(store)
+    reopened <- pairwise_batch_status(ref, executable)
+    expect_identical(reopened, original)
+    expect_identical(reopened$data$batch$accepted_jobs, 0L)
+    expect_identical(p4_store_snapshot(store), before)
+    imported <- import_pairwise_batch_results(study$pairs, ref$run_id, ref$store,
+                                               ref$source_manifest_sha256, executable)
+    expect_identical(imported$crosswalk, original$crosswalk)
+    expect_identical(imported$scientific$pair_uid, study$pairs$pair_uid)
+    expect_equal(nrow(imported$model), 0L)
+  }
+})

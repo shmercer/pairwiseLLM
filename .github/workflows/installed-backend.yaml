@@ -51,7 +51,7 @@ jobs:
         with:
           working-directory: pairwisellm
           dependencies: 'c("Depends", "Imports", "LinkingTo")'
-          extra-packages: any::fs, any::processx, any::testthat, any::withr
+          extra-packages: any::filelock, any::fs, any::processx, any::testthat, any::withr
           install-pandoc: false
           install-quarto: false
           cache: false

@@ -22,6 +22,8 @@
 #'   the saved identity to prove the original seal, then verifies the full
 #'   ordered schedule before writing a version-3 reference. A missing or
 #'   conflicting proof or a recorded start request blocks publication.
+#'   Reference publication and start reservation share a per-run lock
+#'   in the original store and require the optional package filelock.
 #'   These operations are local and make no provider calls.
 #'
 #'   `start_pairwise_decisions_run()` can incur provider charges. Keep the
@@ -58,6 +60,7 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
   intent$schedule_sha256 <- pairwise_decisions_file_sha(intent$schedule_file)
   pairwise_grouped_decisions_schedule(pairwise_read_decisions_schedule(intent$schedule_file))
   backend <- pairwisellm_backend(executable)
+  require_backend_package("filelock")
   intent_path <- paste0(reference, ".prepare.json")
   if (pairwise_decisions_record_exists(reference) || pairwise_decisions_record_exists(intent_path)) {
     pairwise_decisions_run_error("a new reference and preparation intent path")
@@ -172,7 +175,7 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
                         class = "pairwisellm_decisions_missing_key"))
   }
   # The same store/run always uses one claim, even with a copied reference.
-  tryCatch(pairwise_write_decisions_record(pairwise_decisions_start_path(ref), ref),
+  tryCatch(pairwise_decisions_write_unstarted(ref, pairwise_decisions_start_path(ref)),
     pairwisellm_file_write_failed = function(e) {
       pairwise_decisions_start_blocked("Could not reserve the single start for this run.")
     })
@@ -196,6 +199,34 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
 pairwise_decisions_start_path <- function(ref) {
   id <- paste0(openssl::sha256(charToRaw(enc2utf8(ref$run_id))))
   paste0(sub("/$", "", ref$store), "/pairwise-decisions-start-", id, ".json")
+}
+
+pairwise_decisions_lock_start <- function(path) {
+  # filelock normalizes and UTF-8 encodes its path. On POSIX, use a UTF-8
+  # character locale for that conversion when path bytes require it.
+  if (.Platform$OS.type == "unix" && !l10n_info()[["UTF-8"]] &&
+      any(charToRaw(enc2utf8(path)) > as.raw(127L))) {
+    locale <- Sys.getlocale("LC_CTYPE")
+    on.exit(Sys.setlocale("LC_CTYPE", locale))
+    for (candidate in c("C.UTF-8", "en_US.UTF-8")) {
+      suppressWarnings(Sys.setlocale("LC_CTYPE", candidate))
+      if (l10n_info()[["UTF-8"]]) break
+    }
+  }
+  filelock::lock(path, exclusive = TRUE, timeout = 10000L)
+}
+
+pairwise_decisions_write_unstarted <- function(ref, path) {
+  require_backend_package("filelock")
+  lock_path <- paste0(pairwise_decisions_start_path(ref), ".lock")
+  lock <- tryCatch(pairwise_decisions_lock_start(lock_path), error = function(e) NULL)
+  if (is.null(lock)) {
+    pairwise_decisions_start_blocked("Could not acquire the publication and start lock for this run.")
+  }
+  # Keep the lock file in place so every process locks the same object.
+  on.exit(filelock::unlock(lock))
+  pairwise_decisions_require_no_start(ref)
+  pairwise_write_decisions_record(path, ref)
 }
 
 pairwise_decisions_record_exists <- function(path) {
@@ -303,7 +334,6 @@ pairwise_decisions_complete_preparation <- function(reference, intent, backend, 
   ref$configuration_sha256 <- target$settings$configuration_sha256
   ref$schedule_sha256 <- target$source$schedule_sha256
   recovery <- pairwise_decisions_run_recovery(ref, target)
-  pairwise_decisions_require_no_start(ref)
-  pairwise_write_decisions_record(reference, ref)
+  pairwise_decisions_write_unstarted(ref, reference)
   recovery
 }
