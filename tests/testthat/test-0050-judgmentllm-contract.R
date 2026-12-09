@@ -13,6 +13,10 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   collection$commit <- "399353f0a58e3f8369e161b0bdfaa342db313af6"
   collection$wheel_sha256 <- "e679fe7dbfebf57a67fe782f36ad16a54d61e69d320385152ee81d01ddaacb88"
   expect_identical(pin$openai_comparative_collection, collection)
+  ordinary <- collection
+  ordinary$commit <- "d4e55f6b772dc0530c172d1462fdabf0085c3ea3"
+  ordinary$wheel_sha256 <- "30745f33b41556cd69486efef6c737d76ca0bb9c9514be36f64d2b84c6d8aace"
+  expect_identical(pin$openai_comparative_ordinary, ordinary)
   previous <- pin$backend
   previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
   previous$wheel_sha256 <- "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"

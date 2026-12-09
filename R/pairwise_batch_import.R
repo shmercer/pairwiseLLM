@@ -13,6 +13,9 @@
 #'   Set to `FALSE` to omit the audit view and retain only audit fields needed
 #'   for scientific admission during import. An export still saves every
 #'   committed companion byte.
+#' @param backend_pin Use `"openai_comparative_ordinary"` with the #191 console
+#'   to import an ordinary GPT-6 Luna comparative Batch. The default selects
+#'   the main backend in the package compatibility record.
 #' @return A versioned list with `provenance`, the verified `crosswalk` for the
 #'   cut, `audit` records (results, members, jobs and controls), a `scientific`
 #'   data frame in schedule order, and `model` rows suitable for [build_bt_data()].
@@ -43,7 +46,9 @@
 #' @family installed backend
 #' @export
 import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_sha256,
-                                          executable = NULL, research_dir = NULL, include_audit = TRUE) {
+                                          executable = NULL, research_dir = NULL, include_audit = TRUE,
+                                          backend_pin = c("default", "openai_comparative_ordinary")) {
+  backend_pin <- match.arg(backend_pin)
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
   run_id <- pairwise_value(run_id, "id", "run_id")
@@ -51,24 +56,37 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   if (!pairwise_sha256(source_manifest_sha256)) {
     pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the sealed preparation")
   }
-  backend <- pairwisellm_backend(executable)
+  pin <- read_backend_pin()
+  ordinary <- identical(backend_pin, "openai_comparative_ordinary")
+  backend <- if (ordinary) {
+    pin$backend <- pin$openai_comparative_ordinary
+    check_installed_backend(executable, pin)
+  } else {
+    pairwisellm_backend(executable)
+  }
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
 
   # Publish the audit cut first, then request the membership of that cut.
   report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
   bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
   source <- pairwise_batch_source_manifest(bundle$run_directory, run_id, source_manifest_sha256)
+  native <- identical(source$manifest[["native_comparative"]], TRUE)
+  if (ordinary && !native) pairwise_native_batch_error("the ordinary native Batch manifest")
   schedule_sha <- pairwise_batch_verify_schedule(source$manifest, schedule)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, bundle$run_directory,
                                              source_manifest_sha256, bundle$manifest)
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk,
                                source_manifest_sha256)
-  if (identical(source$manifest[["native_comparative"]], TRUE)) {
+  if (native) {
     ref <- pairwise_read_native_batch_ref(store)
     if (!identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256) ||
         !identical(ref$schedule_sha256, schedule_sha)) pairwise_native_batch_error("the import reference")
     pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
     pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
+    if (ordinary) {
+      pairwise_require_ordinary_batch(ref)
+      pairwise_verify_ordinary_batch_route(source$manifest)
+    }
   }
   research_path <- NULL
   if (!is.null(research_dir)) {
@@ -96,7 +114,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   out <- pairwise_batch_map(pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
                             backend$schemas$normalized_result, conflicted)
   provenance <- list(
-    backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
+    backend_version = backend$version, compatibility_pin = pin$backend,
     store = store, run_id = run_id, run_status = report$run_status,
     schedule_sha256 = schedule_sha,
     crosswalk_version = crosswalk$crosswalk_version,

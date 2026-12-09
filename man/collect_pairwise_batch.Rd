@@ -10,7 +10,8 @@ collect_pairwise_batch(
   wait_seconds = NULL,
   poll_interval_seconds = 30,
   deadline_seconds = 30,
-  max_result_rows = 128L
+  max_result_rows = 128L,
+  credential = c("keyring", "ordinary")
 )
 }
 \arguments{
@@ -18,7 +19,8 @@ collect_pairwise_batch(
 retained outside the store with the original R schedule.}
 
 \item{executable}{Path to the installed JudgmentLLM console from the
-\code{openai_comparative_collection} wheel in the package compatibility record.}
+package compatibility record. Use \code{openai_comparative_ordinary} for
+ordinary collection and \code{openai_comparative_collection} for sealed collection.}
 
 \item{wait_seconds}{Optional finite overall wait in seconds, greater than
 zero and at most 86,400. With \code{NULL}, collect in one pass.}
@@ -29,6 +31,9 @@ overall wait. JudgmentLLM uses a minimum interval of 30 seconds.}
 \item{deadline_seconds}{Positive time limit per pass in seconds, at most 30.}
 
 \item{max_result_rows}{Maximum result rows per pass, an integer from 1 to 128.}
+
+\item{credential}{Use \code{"keyring"} (the default) for historical sealed jobs
+or \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
 }
 \value{
 A list with the original \code{reference}, expected \code{collection_backend}
@@ -42,11 +47,13 @@ Collect an original OpenAI Responses comparative Batch job
 }
 \details{
 This invokes one installed \verb{batch collect} command with the original
-run ID, store and preparation seal. JudgmentLLM verifies the original
-accepted job and its receipts and owns the wait and provider reads. The
-route requires an already admitted native OpenAI Responses comparative
-job on an exact study model, its unchanged original source files and the
-original Linux Secret Service session.
+run ID and store. JudgmentLLM verifies the original accepted job and its
+receipts and owns the wait and provider reads. Keep the original source
+files in place. Historical jobs require the preparation seal and original
+Linux Secret Service session. Ordinary collection uses the original
+configured \code{OPENAI_API_KEY} and the single-shard Linux study route in
+\code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}. The key reaches only the collecting CLI child.
+JudgmentLLM refuses a replacement credential before remote reads.
 Verify the wheel digest when provisioning the executable, since other
 JudgmentLLM builds share its version string.
 
@@ -58,4 +65,8 @@ schedule to read a verified cut, including after a partial exit.
 }
 \seealso{
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
+
+Other native comparative Batch:
+\code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}
 }
+\concept{native comparative Batch}

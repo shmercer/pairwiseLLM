@@ -124,7 +124,8 @@ pairwise_backend_command_error <- function(command, status, category = NULL) {
     `templates preview` = " Check the occurrence ID, template and route with validate_pairwise().",
     ""
   )
-  context <- if (identical(command, "batch collect")) "collection" else "offline processing"
+  context <- switch(command, `batch collect` = "collection", `batch submit` = "submission",
+                    "offline processing")
   stop(errorCondition(
     sprintf("JudgmentLLM %s failed during %s.%s", command, context, hint),
     class = "pairwisellm_backend_command_error", command = command, exit_status = status, category = category

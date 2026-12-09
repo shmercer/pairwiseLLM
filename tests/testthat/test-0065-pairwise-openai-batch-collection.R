@@ -12,6 +12,168 @@ test_that("collection validates typed wait controls before invoking the backend"
                "original preparation reference", class = "pairwisellm_unverified_native_batch")
 })
 
+test_that("ordinary installed Luna Batch recovers a capped submission and collects with its original key", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
+  base_console <- p2_console()
+  console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY")
+  fixture <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY_FIXTURE")
+  skip_if(!nzchar(console) || !nzchar(fixture), "Supply the #191 installed console and fixture.")
+  skip_if(!nzchar(system.file("tests", package = "pairwiseLLM")) ||
+            isTRUE(getOption("pkgload.test")), "Requires installed pairwiseLLM with tests.")
+  python <- file.path(dirname(console), "python")
+  driver <- normalizePath(test_path("fixtures", "compare-batch-350", "openai-collection.py"))
+  original_key <- "synthetic-batch-key"
+  ordinary_pin <- pairwiseLLM:::read_backend_pin()$openai_comparative_ordinary
+  prepare <- function(disposition, cut = FALSE) {
+    folder <- withr::local_tempdir(pattern = "ordinary Batch caf\u00e9 ; ", .local_envir = parent.frame())
+    study <- p4_study_spec(folder)
+    pairs <- study$pairs[1:3, ]
+    unlink(study$spec$pairs)
+    write_pairwise_pairs(pairs, study$spec$pairs)
+    store <- file.path(folder, "store")
+    prepared <- prepare_pairwise_batch(study$spec, pairs, "001", store, base_console)
+    ref <- prepared$reference
+    saved <- file.path(folder, "original.rds")
+    saveRDS(list(pairs = pairs, reference = ref), saved)
+    env <- c(PATH = Sys.getenv("PATH"), HOME = folder, TMPDIR = tempdir(), LC_ALL = "C.UTF-8",
+             R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep))
+    drive <- function(action, ...) {
+      result <- processx::run(python, c("-IB", driver, action, fixture, folder, ...),
+                             env = env, timeout = 60000L, error_on_status = FALSE)
+      expect_identical(result$status, 0L, info = result$stderr)
+      result$stdout
+    }
+    drive("configure-ordinary", prepared$crosswalk[[2L]]$member_key,
+          prepared$crosswalk[[3L]]$member_key, disposition)
+    write_launcher <- function(name, checkpoint = "") {
+      launcher <- file.path(folder, name)
+      writeLines(c("#!/bin/sh",
+        'case "$1 $2" in',
+        '  "batch submit"|"batch collect") ;;',
+        '  *) [ -z "${OPENAI_API_KEY+x}" ] || exit 71 ;;',
+        'esac',
+        'for arg do',
+        '  case "$arg" in --openai-*|*synthetic-*-key*) exit 72 ;; esac',
+        'done',
+        '[ -z "${DBUS_SESSION_BUS_ADDRESS+x}${OPENAI_PROJECT+x}${ANTHROPIC_API_KEY+x}" ] || exit 73',
+        paste("exec env JUDGMENTLLM_TEST_OPENAI_STUDY=1",
+          paste0("JUDGMENTLLM_TEST_OPENAI_CUT=", shQuote(checkpoint)),
+          paste(shQuote(c(python, "-IB", fixture, "cli", folder, console)), collapse = " "), '"$@"')
+      ), launcher, useBytes = TRUE)
+      Sys.chmod(launcher, "0700")
+      launcher
+    }
+    launcher <- write_launcher("ordinary synthetic console")
+    interrupted <- if (cut) write_launcher("interrupt after receipt", "create_receipt")
+    fresh <- function(operation, key = NULL, executable = launcher, rows = 128L, wait = 0) {
+      output <- tempfile("ordinary-", tmpdir = folder)
+      result <- processx::run(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e",
+        paste0("args <- commandArgs(TRUE); library(pairwiseLLM); original <- readRDS(args[1L]); ",
+               "ref <- original$reference; console <- args[2L]; wait <- as.numeric(args[5L]); ",
+               "out <- tryCatch(switch(args[3L], submit = submit_pairwise_batch(ref, console), ",
+               "status = pairwise_batch_status(ref, console), ",
+               "collect = collect_pairwise_batch(ref, console, credential = 'ordinary', ",
+               "max_result_rows = as.integer(args[4L]), ",
+               "wait_seconds = if (wait > 0) wait)), error = identity); ",
+               "if (args[3L] == 'collect' && !inherits(out, 'error')) ",
+               "out$cut <- import_pairwise_batch_results(original$pairs, ref$run_id, ref$store, ",
+               "ref$source_manifest_sha256, console, backend_pin = 'openai_comparative_ordinary'); ",
+               "saveRDS(out, args[6L])"),
+        saved, executable, operation, as.character(rows), as.character(wait), output),
+        env = c(env, if (!is.null(key)) c(OPENAI_API_KEY = key),
+                DBUS_SESSION_BUS_ADDRESS = "unix:path=/synthetic-must-be-filtered",
+                OPENAI_PROJECT = "synthetic-project-must-be-filtered",
+                ANTHROPIC_API_KEY = "synthetic-other-provider-must-be-filtered"),
+        error_on_status = FALSE, timeout = 60000L)
+      expect_identical(result$status, 0L, info = result$stderr)
+      readRDS(output)
+    }
+    list(pairs = pairs, ref = ref, crosswalk = prepared$crosswalk, drive = drive,
+         fresh = fresh, interrupted = interrupted,
+         events = function() lapply(jsonlite::parse_json(drive("events")), unlist))
+  }
+  lookup <- c("LOOKUP", "openai")
+  sent <- list(lookup, c("POST", "/v1/files"), c("POST", "/v1/batches"))
+
+  accepted <- prepare("retain-receipt", cut = TRUE)
+  expect_identical(accepted$events(), list())
+  first <- accepted$fresh("submit", original_key, accepted$interrupted)
+  expect_s3_class(first, "pairwisellm_batch_submit_response_lost")
+  expect_identical(first$reference, accepted$ref)
+  expect_identical(accepted$events(), sent)
+  accepted$drive("read-only")
+  expect_identical(accepted$fresh("status")$data$batch$accepted_jobs, 0L)
+  expect_identical(accepted$events(), sent)
+  files <- list.files(accepted$ref$store, recursive = TRUE, full.names = TRUE)
+  receipts <- files[basename(dirname(files)) == "operations" & endsWith(files, ".json")]
+  expect_length(receipts, 2L)
+  hashes <- vapply(receipts, p2_manifest_sha, "")
+  expect_false(any(grepl("approval|budget", basename(files))))
+  uploaded <- jsonlite::parse_json(accepted$drive("ordinary-wire"))
+  expect_identical(names(uploaded), vapply(accepted$crosswalk, `[[`, "", "member_key"))
+  expect_identical(unname(unlist(uploaded)), rep(2048L, 3L))
+
+  recovered <- accepted$fresh("submit")
+  expect_identical(recovered$exit_status, 0L)
+  expect_identical(recovered$status, "ok")
+  expect_identical(recovered$reference, accepted$ref)
+  expect_identical(recovered$submission_backend, ordinary_pin)
+  expect_identical(recovered$data$batch$accepted_jobs, 1L)
+  receipt <- recovered$data$create_receipt
+  expect_identical(receipt$remote_id, "batch_1")
+  expect_identical(receipt$outcome, "accepted")
+  on_disk <- jsonlite::read_json(receipts[basename(receipts) == paste0(receipt$instance_id, ".json")])
+  expect_identical(receipt[sort(names(receipt))], on_disk[sort(names(on_disk))])
+  expect_identical(accepted$fresh("submit")$data$create_receipt, receipt)
+  expect_identical(accepted$events(), sent)
+  expect_identical(vapply(receipts, p2_manifest_sha, ""), hashes)
+
+  missing <- accepted$fresh("collect")
+  expect_s3_class(missing, "pairwisellm_batch_collection_missing_key")
+  expect_identical(accepted$events(), sent)
+  replacement <- accepted$fresh("collect", "synthetic-replacement-key")
+  expect_s3_class(replacement, "pairwisellm_backend_command_error")
+  expect_identical(replacement$exit_status, 2L)
+  expect_identical(replacement$category, "validation")
+  expect_identical(accepted$events(), c(sent, list(lookup)))
+
+  accepted$drive("settle")
+  partial <- accepted$fresh("collect", original_key, rows = 1L, wait = 1)
+  expect_identical(partial$exit_status, 3L)
+  expect_identical(partial$cut$scientific$status, c("missing", "missing", "accepted"))
+  settled <- accepted$fresh("collect", original_key, wait = 60)
+  expect_identical(settled$exit_status, 0L)
+  expect_identical(settled$collection_backend, ordinary_pin)
+  expect_identical(settled$reference, accepted$ref)
+  expect_identical(settled$cut$audit$jobs[[1L]]$remote_id, receipt$remote_id)
+  expect_identical(settled$cut$provenance$compatibility_pin, ordinary_pin)
+  expect_identical(settled$cut$crosswalk, accepted$crosswalk)
+  expect_identical(settled$cut$scientific[names(accepted$pairs)], tibble::as_tibble(accepted$pairs))
+  expect_identical(settled$cut$scientific$winner_id, c("001", "001", "002"))
+  expect_identical(settled$cut$scientific$winner_pos, c(1L, 2L, 2L))
+  expect_true(all(is.na(settled$cut$scientific[c("p_left", "p_right", "p_tie", "confidence")])))
+  expect_identical(settled$cut$model$pair_uid, accepted$pairs$pair_uid)
+  expect_identical(build_bt_data(settled$cut$model), p2_frozen_binary())
+  expect_identical(vapply(receipts, p2_manifest_sha, ""), hashes)
+  events <- accepted$events()
+  expect_identical(Filter(function(event) event[1L] == "POST", events), sent[-1L])
+  expect_true(any(vapply(events, identical, logical(1L), c("GET", "/v1/batches/batch_1"))))
+  accepted$drive("ordinary-privacy")
+
+  unknown <- prepare("lose-create-ack")
+  unclear <- unknown$fresh("submit", original_key)
+  expect_identical(unclear$exit_status, 3L)
+  expect_identical(unclear$status, "partial")
+  expect_identical(unclear$reference, unknown$ref)
+  expect_null(unclear$data$create_receipt)
+  expect_identical(unclear$data$batch$unresolved_operations, 1L)
+  expect_identical(unknown$events(), sent)
+  expect_identical(unknown$fresh("submit")$data, unclear$data)
+  expect_identical(unknown$fresh("submit", original_key)$data, unclear$data)
+  expect_identical(unknown$events(), sent)
+  unknown$drive("ordinary-privacy")
+})
+
 test_that("the installed CLI collects the original receipt and admits its winner-only cuts", {
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
   base_console <- p2_console()

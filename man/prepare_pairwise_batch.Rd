@@ -54,7 +54,8 @@ If interrupted, retain the store and inspect the supplied run ID with the
 installed CLI's plain local Batch status.
 
 Gemini uses the offline V16 format for the local provenance export.
-See \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for receipt-backed OpenAI Responses collection.
+See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
+ordinary Linux GPT-6 Luna study route and receipt-backed collection.
 
 In a fresh R session, status uses the run ID and seal from the original R
 reference. The store receipt, sealed preparation and
