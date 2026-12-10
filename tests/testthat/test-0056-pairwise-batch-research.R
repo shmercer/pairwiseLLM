@@ -50,7 +50,9 @@ test_that("crosswalk identity is checked across decoded pages", {
   schedule <- lapply(links, `[`, identity)
   links[[n]]$member_key <- links[[1L]]$member_key
   path <- file.path(pairwiseLLM:::pairwise_base_dir(withr::local_tempdir()), "rows")
-  writeLines(vapply(links, pairwiseLLM:::pairwise_encode_json, ""), path, useBytes = TRUE)
+  # The crosswalk wire format requires LF delimiters on every platform.
+  lines <- vapply(links, pairwiseLLM:::pairwise_jsonl_line, "")
+  writeBin(charToRaw(paste0(lines, collapse = "")), path)
   artifact <- list(sha256 = p2_manifest_sha(path), byte_length = file.size(path))
   fail <- function() stop("Could not read the crosswalk file")
   rows <- pairwiseLLM:::pairwise_read_batch_crosswalk(path, artifact, n, fail)
@@ -220,7 +222,7 @@ test_that("V2 replay preserves the frozen views, with or without full audit reco
   compact <- fixture$import(compact_path, include_audit = FALSE)
   expected <- imported
   expected$audit <- NULL
-  expected$research_export$path <- compact_path
+  expected$research_export$path <- pairwiseLLM:::pairwise_path(compact_path, "research_dir")
   expect_identical(compact, expected)
   expect_identical(p2_manifest_sha(file.path(compact_path, "controls.jsonl")),
                    p2_manifest_sha(file.path(destination, "controls.jsonl")))
@@ -592,10 +594,11 @@ test_that("the final manifest commits only a complete research export", {
   fixture <- p2_research_fixture(folder)
   write_file <- pairwiseLLM:::pairwise_write_file
   destination <- file.path(folder, "export")
+  manifest_path <- file.path(pairwiseLLM:::pairwise_path(destination, "research_dir"), "manifest.json")
   companions <- c("controls.jsonl", "jobs.jsonl", "members.jsonl", "results.jsonl", "scientific.rds")
   local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
     pairwise_write_file = function(path, write) {
-      if (identical(path, file.path(destination, "manifest.json"))) {
+      if (identical(path, manifest_path)) {
         expect_setequal(list.files(destination), companions)
         stop("Synthetic final publication failure")
       }
