@@ -36,9 +36,11 @@ Set to \code{FALSE} to omit the audit view and retain only audit fields needed
 for scientific admission during import. An export still saves every
 committed companion byte.}
 
-\item{backend_pin}{Use \code{"openai_comparative_ordinary"} with the #191 console
-to import an ordinary GPT-6 Luna comparative Batch. The default selects
-the main backend in the package compatibility record.}
+\item{backend_pin}{Use \code{"openai_comparative_ordinary"} with the reviewed
+ordinary Batch wheel to import an earlier ordinary GPT-6 Luna reference.
+Imports for references prepared with the ordinary pin select it by default.
+Both verify the selected console's installed build fingerprint. Other
+imports use the main backend by default.}
 }
 \value{
 A versioned list with \code{provenance}, the verified \code{crosswalk} for the

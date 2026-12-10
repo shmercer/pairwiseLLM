@@ -5,7 +5,14 @@
 \alias{pairwise_batch_status}
 \title{Prepare and inspect a native comparative Batch locally}
 \usage{
-prepare_pairwise_batch(spec, pairs, run_id, store, executable = NULL)
+prepare_pairwise_batch(
+  spec,
+  pairs,
+  run_id,
+  store,
+  executable = NULL,
+  backend_pin = c("default", "openai_comparative_ordinary")
+)
 
 pairwise_batch_status(reference, executable = NULL)
 }
@@ -32,6 +39,10 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
+\item{backend_pin}{Use \code{"openai_comparative_ordinary"} to prepare a
+single-shard Linux GPT-6 Luna run with the reviewed ordinary Batch
+wheel. The default uses the main offline preparation backend.}
+
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
 }
@@ -56,6 +67,8 @@ installed CLI's plain local Batch status.
 Gemini uses the offline V16 format for the local provenance export.
 See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
 ordinary Linux GPT-6 Luna study route and receipt-backed collection.
+Ordinary preparation and subsequent status on its saved reference
+verify the selected console's installed build fingerprint.
 
 In a fresh R session, status uses the run ID and seal from the original R
 reference. The store receipt, sealed preparation and

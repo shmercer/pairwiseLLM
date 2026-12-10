@@ -83,11 +83,11 @@ test_that("installed POSIX transport drains a virtual day and keeps other output
   }
 })
 
-test_that("installed #185 streams collection of the original ordinary receipt", {
+test_that("the verified ordinary console streams collection of the original receipt", {
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
-  console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_PROGRESS")
-  fixture <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_PROGRESS_FIXTURE")
-  skip_if(!nzchar(console) || !nzchar(fixture), "Supply the verified #185 console and fixture.")
+  console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY")
+  fixture <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY_FIXTURE")
+  skip_if(!nzchar(console) || !nzchar(fixture), "Supply the verified #193 console and fixture.")
   skip_if(!nzchar(system.file("tests", package = "pairwiseLLM")) ||
             isTRUE(getOption("pkgload.test")), "Requires installed pairwiseLLM with tests.")
   skip_if(!dir.exists("/proc/self"), "Requires Linux procfs for the child-process assertion.")
@@ -109,8 +109,8 @@ test_that("installed #185 streams collection of the original ordinary receipt", 
   pairs <- study$pairs[1:3, ]
   unlink(study$spec$pairs)
   write_pairwise_pairs(pairs, study$spec$pairs)
-  # Exercise the same #185 wheel for offline preparation and ordinary commands.
-  prepared <- prepare_pairwise_batch(study$spec, pairs, "001", file.path(folder, "store"), console)
+  prepared <- prepare_pairwise_batch(study$spec, pairs, "001", file.path(folder, "store"), console,
+                                     backend_pin = "openai_comparative_ordinary")
   ref <- prepared$reference
   drive("configure-ordinary", prepared$crosswalk[[2L]]$member_key,
         prepared$crosswalk[[3L]]$member_key, "retain-receipt")
@@ -226,7 +226,7 @@ test_that("installed #185 streams collection of the original ordinary receipt", 
   expect_length(polls, 1L)
   expect_true(any(startsWith(visible$messages, "Batch: Still collecting")))
   expect_true(any(startsWith(visible$messages, "Batch: Collection wait deadline reached")))
-  expect_identical(visible$result$collection_backend, read_backend_pin()$openai_comparative_progress)
+  expect_identical(visible$result$collection_backend, read_backend_pin()$openai_comparative_ordinary)
   expect_identical(visible$result$exit_status, 3L)
   expect_identical(visible$result$data$batch$missing_members, 3L)
   expect_identical(visible$result$reference, ref)

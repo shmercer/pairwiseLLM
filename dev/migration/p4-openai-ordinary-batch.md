@@ -1,21 +1,24 @@
 # P4 ordinary OpenAI Responses comparative Batch
 
-This [#352](https://github.com/shmercer/pairwiseLLM/issues/352) slice starts at
-pairwiseLLM `647b9bea05521f9efecd828b881d882b73900303`. It uses
-[JudgmentLLM #191](https://github.com/shmercer/judgmentllm/pull/191), merged at
-`d4e55f6b772dc0530c172d1462fdabf0085c3ea3` with tree
-`e897232789f948a296b1afbcaeb8a6594ab393ed`. The
-[compatibility record](../../inst/judgmentllm-compatibility.json) records the
-`openai_comparative_ordinary` wheel. Use that exact installed wheel for submit,
-receipt recovery, status after submission, collection and scientific import
-of ordinary runs. The main `backend` wheel can prepare the run offline. The
-consoles share version `0.1.0a3`. Verify the wheel digest before installing.
+The [compatibility record](../../inst/judgmentllm-compatibility.json) identifies
+one `openai_comparative_ordinary` wheel for preparation, status on new ordinary
+references, submission, receipt recovery, collection and scientific import.
+It is the reviewed [JudgmentLLM #193](https://github.com/shmercer/judgmentllm/pull/193)
+wheel built from `54808d8602ed41f2a84087224c6dc4eef18509d6`, whose changes
+landed in `3903c6c737f035c3f8d5c5f80d59c6536e5e1ab6`. Verify the recorded
+wheel SHA-256 before installing it in a trusted local environment.
+
+The ordinary route resolves one executable using the [existing discovery order](p1-installed-launcher.md).
+On that console, R checks the version and runs the local
+`installed-identity --json` command with a five-second timeout and 4 KiB cap
+per stream. The command reports a fingerprint derived from installed wheel
+metadata. Use artifact verification at installation to verify the wheel
+itself. A different build can report the same `0.1.0a3` version. If R refuses
+the build or cannot verify its identity, install the reviewed wheel and point
+`executable`, `options(pairwisellm.backend = ...)` or `PAIRWISELLM_BACKEND` at
+its console.
 
 ## Submit, recover and collect
-
-For interactive collection with JudgmentLLM #185, see the
-[POSIX progress guide](p4-openai-batch-progress.md). The example below
-uses the original #191 workflow.
 
 Follow the [native preparation example](p4-openai-native-preparation.md)
 for one GPT-6 Luna Responses shard on Linux. Use the #39 original criterion
@@ -23,6 +26,17 @@ and prompt files, independent forced choices, the strict winner-only schema,
 cache off and the explicit 2,048-token output cap. Save the reference and
 original R schedule together outside the store. Keep the store, RunSpec and
 sealed source files in their original locations.
+
+```r
+prepared <- prepare_pairwise_batch(
+  spec, pairs, "study-001", "private-store", executable = ordinary_console,
+  backend_pin = "openai_comparative_ordinary"
+)
+saveRDS(list(pairs = pairs, reference = prepared$reference), "study-001.rds")
+```
+
+Earlier supported preparations and accepted receipts can be reopened with
+the reviewed console using their original R reference, schedule and store.
 
 With `OPENAI_API_KEY` configured in the environment that invokes R, make one
 explicit call. This works in a noninteractive script. The key reaches only
@@ -48,14 +62,14 @@ JudgmentLLM verifies and projects a retained receipt without credential
 lookup or provider calls. If acceptance is unclear and the receipt is
 missing, exit 3 leaves the original send unresolved. Preserve the
 reference and store for reconciliation. See the
-[upstream submission and receipt recovery contract](https://github.com/shmercer/judgmentllm/blob/d4e55f6b772dc0530c172d1462fdabf0085c3ea3/docs/native-batch.md#ordinary-comparative-submission-and-recovery).
+[upstream submission and receipt recovery contract](https://github.com/shmercer/judgmentllm/blob/3903c6c737f035c3f8d5c5f80d59c6536e5e1ab6/docs/native-batch.md#ordinary-comparative-submission-and-recovery).
 
 To collect, configure the original `OPENAI_API_KEY` in the invoking
 environment and select the ordinary route explicitly. JudgmentLLM checks
 continuity before reading the original remote job. Set a bounded wait to
 poll that job. The default one-pass call collects sources already marked
-ready. Exit 3 can return a partial cut. Use the #191 console for the
-ordinary audit export and select its pin in the scientific importer.
+ready. Exit 3 can return a partial cut. Use the same console for the ordinary
+audit export and select its pin in the scientific importer.
 
 ```r
 collection <- collect_pairwise_batch(
@@ -80,18 +94,26 @@ explicit 2,048-token cap. The outputs are synthetic. Uncapped requests,
 other ordinary model and provider routes, other platforms, real credential
 and provider behavior, and full qualification are outside this evidence.
 
-To replay, build and install the three wheels named above and in the
-historical record, and install pairwiseLLM with tests. Use the
-[Linux socket filter and locked build recipe](p1-installed-check.md)
-with a task-specific `TMPDIR` and a clean environment. Set
-`PAIRWISELLM_TEST_JUDGMENTLLM` to the main console,
-`PAIRWISELLM_TEST_OPENAI_ORDINARY` to the #191 console, and
-`PAIRWISELLM_TEST_OPENAI_ORDINARY_FIXTURE` to
-`scripts/openai_batch_fixture.py` from the #191 archive. Set the two
-historical fixture variables as described in the historical record and
-run `testthat::test_package("pairwiseLLM", filter = "^0065-")`.
+For the focused installed identity check, install pairwiseLLM with tests
+and use the [Linux socket filter](p1-installed-check.md), a task-specific
+`TMPDIR` and a clean environment. Set `PAIRWISELLM_TEST_OPENAI_ORDINARY`
+to the verified #193 console and `PAIRWISELLM_TEST_OPENAI_ORDINARY_FIXTURE`
+to `scripts/openai_batch_fixture.py` from its reviewed source.
+Set `PAIRWISELLM_TEST_OPENAI_EARLIER` to the #191 console and
+`PAIRWISELLM_TEST_OPENAI_ALTERNATE` to the earlier identity-enabled review
+build with wheel SHA-256 `82583381caed86ad5ef94b183102ca1c37ec4dc8e4e123218cd503a76bee275`.
+Run `testthat::test_package("pairwiseLLM", filter = "^0067-")`.
+This fixture prepares with the verified console and reopens a V1 reference
+prepared on the earlier console. It uses the earlier reference for one
+synthetic create, fresh uncredentialed receipt recovery and collection.
+Both consoles read the settled evidence for the original, reversed and
+repeated comparisons.
 
-## Installed artifact evidence
+## Historical installed artifact evidence
+
+The original [JudgmentLLM #191](https://github.com/shmercer/judgmentllm/pull/191)
+wheel is recorded as `openai_comparative_ordinary_previous` with merge
+`d4e55f6b772dc0530c172d1462fdabf0085c3ea3`.
 
 The three builds used CPython 3.11.18, uv 0.13.6 and hashed build
 constraints exported from the locked development group. The `uv.lock`

@@ -5,7 +5,8 @@
 #' @param executable Path to the installed JudgmentLLM console from the
 #'   package compatibility record. Use `openai_comparative_ordinary` for
 #'   ordinary collection, `openai_comparative_collection` for sealed collection
-#'   or `openai_comparative_progress` for POSIX collection with progress.
+#'   or `openai_comparative_progress` for sealed POSIX collection with progress.
+#'   With `NULL`, use the discovery order in [pairwisellm_backend()].
 #' @param wait_seconds Optional finite overall wait in seconds, greater than
 #'   zero and at most 86,400. With `NULL`, collect in one pass.
 #' @param poll_interval_seconds Positive polling interval in seconds for an
@@ -18,7 +19,7 @@
 #'   in interactive POSIX R sessions with a capable console. Use `FALSE` for
 #'   quiet collection or `TRUE` to request progress in interactive R or in a
 #'   script. `TRUE` requires POSIX and a console advertising `--progress-jsonl`.
-#' @return A list with the original `reference`, expected `collection_backend`
+#' @return A list with the original `reference`, `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 means pending or incomplete work.
 #'   Exit 0 means the collection pass settled, including any terminal failures.
@@ -31,8 +32,9 @@
 #'   configured `OPENAI_API_KEY` and the single-shard Linux study route in
 #'   [submit_pairwise_batch()]. The key reaches only the collecting CLI child.
 #'   JudgmentLLM refuses a replacement credential before remote reads.
-#'   Verify the wheel digest when provisioning the executable, since other
-#'   JudgmentLLM builds share its version string.
+#'   Verify the wheel digest when provisioning the executable. Ordinary
+#'   collection checks the selected console's installed build fingerprint
+#'   in both quiet and progress modes.
 #'
 #'   A bounded wait polls the original job. A one-pass call collects ready
 #'   sources. Progress appears as R messages with elapsed time and available
@@ -76,7 +78,8 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   keyring <- identical(credential, "keyring")
   if (!keyring) pairwise_require_ordinary_batch(ref)
   pin$backend <- if (keyring) pin$openai_comparative_collection else pin$openai_comparative_ordinary
-  backend <- check_installed_backend(executable, pin)
+  backend <- if (keyring) check_installed_backend(executable, pin) else
+    pairwise_check_ordinary_batch_backend(executable, pin)
   stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   target <- pairwise_native_batch_target(ref, backend)
   if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest)
@@ -101,7 +104,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     stderr_callback = if (stream) pairwise_batch_progress_reader())
   report <- pairwise_native_batch_control(process, "batch collect", ref, target)
   list(reference = ref,
-       collection_backend = if (stream) pin$openai_comparative_progress else pin$backend,
+       collection_backend = if (keyring && stream) pin$openai_comparative_progress else pin$backend,
        exit_status = process$status,
        status = report$status, run_status = report$run_status, data = report$data)
 }
@@ -119,7 +122,7 @@ pairwise_batch_progress_enabled <- function(progress, executable) {
   if (isTRUE(progress)) {
     stop(errorCondition(
       paste("Batch progress requires POSIX and a JudgmentLLM console with --progress-jsonl.",
-            "Use the openai_comparative_progress wheel or set progress = FALSE."),
+            "Use the reviewed progress-capable wheel for the selected route or set progress = FALSE."),
       class = "pairwisellm_batch_progress_unavailable"
     ))
   }

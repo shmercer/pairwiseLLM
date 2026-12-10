@@ -19,6 +19,19 @@
   "openai_comparative_ordinary": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
+    "commit": "3903c6c737f035c3f8d5c5f80d59c6536e5e1ab6",
+    "tree": "d6c613c5feab4dc243921b8471abd3cc0b3e4541",
+    "reviewed_source_commit": "54808d8602ed41f2a84087224c6dc4eef18509d6",
+    "source_archive_sha256": "f3141b39be57a6c6af585cf2e387c47221345a2c06a83b5a03eeacfb2528572c",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "cce6759a4c453616818de7936e769443b1e4856b29735aae10dd6e6cdc8b30d9",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "47b8dbbf77ce34f53ebd889bb3891fc207135de4baa990813a39bcb401551b6b"
+  },
+  "openai_comparative_ordinary_previous": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
     "commit": "d4e55f6b772dc0530c172d1462fdabf0085c3ea3",
     "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",

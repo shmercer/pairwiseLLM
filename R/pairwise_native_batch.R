@@ -19,6 +19,9 @@
 #' @param reference The `reference` returned by the original
 #'   `prepare_pairwise_batch()`. Save it with the R schedule outside the store.
 #' @param executable Installed console path for [pairwisellm_backend()].
+#' @param backend_pin Use `"openai_comparative_ordinary"` to prepare a
+#'   single-shard Linux GPT-6 Luna run with the reviewed ordinary Batch
+#'   wheel. The default uses the main offline preparation backend.
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -34,6 +37,8 @@
 #'   Gemini uses the offline V16 format for the local provenance export.
 #'   See [submit_pairwise_batch()] and [collect_pairwise_batch()] for the
 #'   ordinary Linux GPT-6 Luna study route and receipt-backed collection.
+#'   Ordinary preparation and subsequent status on its saved reference
+#'   verify the selected console's installed build fingerprint.
 #'
 #'   In a fresh R session, status uses the run ID and seal from the original R
 #'   reference. The store receipt, sealed preparation and
@@ -50,7 +55,9 @@
 #' @seealso [write_pairwise_pairs()], [import_pairwise_batch_results()]
 #' @family installed backend
 #' @export
-prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL) {
+prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL,
+                                   backend_pin = c("default", "openai_comparative_ordinary")) {
+  ordinary <- identical(match.arg(backend_pin), "openai_comparative_ordinary")
   wire <- pairwise_spec_wire(spec)
   route <- pairwise_native_batch_check_spec(wire)
   run_id <- pairwise_value(run_id, "id", "run_id")
@@ -61,7 +68,16 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_config_error("pairs", "supply the exact schedule written to the spec's pair source")
   }
 
-  backend <- pairwisellm_backend(executable)
+  pin <- read_backend_pin()
+  backend <- if (ordinary) {
+    pairwise_require_ordinary_batch(list(kind = route$kind))
+    if (!identical(wire$model, "gpt-6-luna")) {
+      pairwise_config_error("spec", "use the GPT-6 Luna Responses model for ordinary comparative Batch")
+    }
+    pairwise_check_ordinary_batch_backend(executable, pin)
+  } else {
+    pairwisellm_backend(executable)
+  }
   store <- pairwise_path(store, "store")
   if (!dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
     pairwise_config_error("store", "supply a new directory in an existing parent")
@@ -87,6 +103,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   source <- pairwise_batch_source_manifest(directory, run_id)
   manifest <- source$manifest
   pairwise_verify_native_batch_manifest(manifest, route$kind)
+  if (ordinary) pairwise_verify_ordinary_batch_route(manifest)
   pairwise_verify_native_batch_status(prepared, manifest)
   if (!identical(prepared$data[["source_manifest_sha256"]], source$sha256) ||
       !identical(manifest$generation$model, wire$model) ||
@@ -102,7 +119,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
   ref <- list(kind = route$kind, schema_version = 1L,
-              backend = read_backend_pin()$backend, run_id = run_id, store = store,
+              backend = if (ordinary) pin$openai_comparative_ordinary else pin$backend,
+              run_id = run_id, store = store,
               source_manifest_sha256 = source$sha256, schedule_sha256 = schedule_sha,
               crosswalk_sha256 = pairwise_native_batch_initial_sha(crosswalk, manifest, schedule_sha))
   pairwise_write_file(file.path(store, "pairwise-batch.json"), function(con) {
@@ -116,7 +134,12 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
 #' @export
 pairwise_batch_status <- function(reference, executable = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
-  backend <- pairwisellm_backend(executable)
+  pin <- read_backend_pin()
+  backend <- if (identical(ref$backend, pin$openai_comparative_ordinary)) {
+    pairwise_check_ordinary_batch_backend(executable, pin)
+  } else {
+    pairwisellm_backend(executable)
+  }
   pairwise_native_batch_target(ref, backend)$status
 }
 
@@ -258,7 +281,8 @@ pairwise_read_native_batch_ref <- function(store) {
         (ref$kind %in% kinds[c("openai", "anthropic")] &&
          identical(ref$backend, pin$previous_backends$anthropic_preparation)) ||
         (identical(ref$kind, kinds[["openai"]]) &&
-         identical(ref$backend, pin$previous_backends$openai_preparation))) ||
+         (identical(ref$backend, pin$previous_backends$openai_preparation) ||
+          identical(ref$backend, pin$openai_comparative_ordinary)))) ||
       !pairwise_id(ref$run_id) ||
       !identical(ref$store, store) || !all(vapply(ref[seals], pairwise_sha256, logical(1L)))) {
     pairwise_native_batch_error("the saved reference")

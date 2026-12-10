@@ -73,5 +73,5 @@ and remote job ID, and verify the repeat and reversal in the frozen binary rows.
 The #181 wheel uses the historical approval, sender and upload/create
 receipts for this sealed route. The fixture establishes the offline
 collection contract for existing sealed receipts. See the
-[#191 ordinary route](p4-openai-ordinary-batch.md) for the separately pinned
+[ordinary route](p4-openai-ordinary-batch.md) for the separately pinned
 public submit and original-credential collector.

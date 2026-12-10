@@ -10,12 +10,12 @@ submit_pairwise_batch(reference, executable = NULL)
 \item{reference}{The original reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}},
 retained outside the store with the original R schedule.}
 
-\item{executable}{Path to the installed JudgmentLLM console from the
-\code{openai_comparative_ordinary} wheel in the package compatibility record.
-Verify the wheel digest when installing it.}
+\item{executable}{Installed console from the \code{openai_comparative_ordinary}
+wheel in the package compatibility record. With \code{NULL}, use the discovery
+order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}. Verify the wheel digest at installation.}
 }
 \value{
-A list with the original \code{reference}, expected \code{submission_backend}
+A list with the original \code{reference}, verified \code{submission_backend}
 pin, integer \code{exit_status}, \code{status} (\code{"ok"} or \code{"partial"}), \code{run_status},
 and public Batch status \code{data}. Success includes \code{data$create_receipt}
 for the original accepted job. Exit 3 preserves an unresolved outcome.
@@ -29,6 +29,9 @@ Linux for an original single-shard GPT-6 Luna Responses preparation.
 The #39 study preparation uses independent forced choices, native
 winner output, cache off and an explicit 2,048-token output cap. Keep
 the original store, RunSpec and source files in place for the first send.
+The selected console must report the reviewed installed build fingerprint.
+Use the same install for preparation, submission or recovery, collection
+and scientific import. Earlier supported references can be reopened directly.
 
 Set \code{OPENAI_API_KEY} in the invoking environment for the first send.
 The launcher passes it only to the submitting CLI child. This works in
