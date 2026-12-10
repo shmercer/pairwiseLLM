@@ -7,16 +7,20 @@ to one reviewable contract or lifecycle step, especially for native Batch and
 adaptive recovery.
 
 ```text
-P0 → P1 → P2 ┬→ P3 live/Decisions → P5 adaptive
-            └→ P4 native Batch ─────────────────┐
-                    P3 → P6 study/parity ←─────┘
-                          P5 + P6 → P7
+P0 → P1 → P2 → P3 live/Decisions + P4 native Batch
+                → P6 current nonadaptive study (individual cells as ready)
+                → P5 adaptive migration → remaining parity / P7
 ```
 
-P4 can prepare its offline contract while P3 is in progress. P6 can qualify
-individual study cells as their prerequisites pass. P5 gates P6 cells that
-use interrupted or adaptive research workflows. Optional parity work follows
-the study-critical routes.
+P3 and P4 can overlap where their contracts permit. The current study is
+nonadaptive: qualify individual P6 conditions when ready, including bounded
+imports, estimation compatibility, research export and replay in
+[#368](https://github.com/shmercer/pairwiseLLM/issues/368). Defer substantive
+P5 until current study-facing functionality and qualification are complete.
+P5 still gates broader adaptive parity and 2.0, not recovery of ordinary
+nonadaptive research runs. Preserve existing adaptive behavior and continue
+nonadaptive implementation while final allocation and maximum per-run sizes
+are open; establish those before final scale qualification.
 
 ## [P1](https://github.com/shmercer/pairwiseLLM/issues/349)
 
