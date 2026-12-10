@@ -13,10 +13,10 @@ from openai_batch_fixture import Service
 
 service = Service(root / "service.sqlite")
 
-if action == "admit":
+
+def configure(reverse, repeat):
     from judgmentllm.config import load_run_spec
 
-    console, seal, reverse, repeat = args
     store = root / "store"
     service.configure(store, load_run_spec(store / "pairwise-batch-config.json"))
     with service.connect() as db:
@@ -24,6 +24,16 @@ if action == "admit":
             ('{"winner_id":"essay_02"}', key) for key in (reverse, repeat)
         ])
     service.set("initial_status", "in_progress")
+    return store
+
+
+if action == "configure-ordinary":
+    reverse, repeat, disposition = args
+    configure(reverse, repeat)
+    service.set("lose_create_ack", disposition == "lose-create-ack")
+elif action == "admit":
+    console, seal, reverse, repeat = args
+    store = configure(reverse, repeat)
     service.set("keyring_case", "original")
     service.set("native_comparative_fixture", True)
     env = {"PATH": os.environ["PATH"], "HOME": str(root), "TMPDIR": str(root),
@@ -49,6 +59,25 @@ if action == "admit":
 elif action == "settle":
     with service.connect() as db:
         db.execute("UPDATE jobs SET body=json_set(body,'$.status','completed') WHERE id='batch_1'")
+elif action == "read-only":
+    service.set("comparative_read_only", True)
+elif action == "ordinary-wire":
+    with service.connect() as db:
+        ((upload,),) = db.execute("SELECT body FROM files WHERE purpose='batch'").fetchall()
+        assert db.execute("SELECT id FROM jobs").fetchall() == [("batch_1",)]
+    rows = [json.loads(line) for line in upload.splitlines()]
+    assert all(row["url"] == "/v1/responses" for row in rows)
+    assert all(row["body"]["model"] == "gpt-6-luna" for row in rows)
+    assert all(row["body"]["text"]["format"]["strict"] is True for row in rows)
+    print(json.dumps({row["custom_id"]: row["body"]["max_output_tokens"] for row in rows}))
+elif action == "ordinary-privacy":
+    from hashlib import sha256
+
+    for path in (root / "store").rglob("*"):
+        if path.is_file():
+            content = path.read_bytes()
+            for secret in (b"synthetic-batch-key", b"synthetic-replacement-key"):
+                assert secret not in content and sha256(secret).hexdigest().encode() not in content
 elif action == "events":
     assert not (root / "forbidden-io").exists()
     print(json.dumps([event for event in service.events() if event[0] != "KEYRING"]))

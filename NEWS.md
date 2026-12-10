@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* Submit and recover an ordinary single-shard #39 GPT-6 Luna Responses Batch
+  on Linux through JudgmentLLM #191. Collect the original job using its
+  configured credential and import results against the saved R schedule (#352).
 * Collect an already admitted #39 OpenAI Responses native comparative Batch
   from its original receipt with the separately pinned JudgmentLLM CLI.
   Bounded waits return partial status for import against the saved schedule (#352).

@@ -70,8 +70,8 @@ admission override, and simulates a lost create reply. Fresh R processes
 exercise pending, partial and settled cuts, check the immutable receipts
 and remote job ID, and verify the repeat and reversal in the frozen binary rows.
 
-Public comparative approval and submission are still gated upstream.
-Production use requires a reviewed admission path that produces the original
-approval, sender and upload/create receipts, plus authorized live qualification
-for this exact route and model. The fixture establishes the offline collection
-contract for existing receipts.
+The #181 wheel uses the historical approval, sender and upload/create
+receipts for this sealed route. The fixture establishes the offline
+collection contract for existing sealed receipts. See the
+[#191 ordinary route](p4-openai-ordinary-batch.md) for the separately pinned
+public submit and original-credential collector.

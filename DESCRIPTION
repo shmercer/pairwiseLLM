@@ -198,6 +198,7 @@ Collate:
     'pairwise_live_import.R'
     'pairwise_native_batch.R'
     'pairwise_native_batch_collect.R'
+    'pairwise_native_batch_submit.R'
     'pairwise_preflight.R'
     'pairwise_spec.R'
     'prompt_template.R'

@@ -70,6 +70,8 @@ state for every scheduled occurrence and an empty model table.
 Unsupported providers, endpoints, models, execution modes and output modes
 fail explicitly. See [original-receipt collection](p4-openai-native-collection.md)
 for the installed CLI's bounded wait and collection of an already admitted job.
+The [ordinary submit and collection workflow](p4-openai-ordinary-batch.md)
+uses the single-shard Linux GPT-6 Luna preparation with the #191 wheel.
 
 ## Offline evidence
 

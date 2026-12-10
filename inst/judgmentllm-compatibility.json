@@ -16,6 +16,14 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "e679fe7dbfebf57a67fe782f36ad16a54d61e69d320385152ee81d01ddaacb88"
   },
+  "openai_comparative_ordinary": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "d4e55f6b772dc0530c172d1462fdabf0085c3ea3",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "30745f33b41556cd69486efef6c737d76ca0bb9c9514be36f64d2b84c6d8aace"
+  },
   "previous_backends": {
     "grouped_decisions_preparation": {
       "name": "judgmentllm",
