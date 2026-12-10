@@ -51,6 +51,91 @@ test_that("the ordinary route rejects a multi-shard Terra preparation", {
                class = "pairwisellm_invalid_spec")
 })
 
+p4_check_readonly_result_cuts <- function(accepted, partial, settled, reader, ordinary) {
+  pairs <- accepted$pairs
+  ref <- accepted$ref
+  store <- ref$store
+  folder <- dirname(store)
+  snapshot <- function() {
+    paths <- list.files(store, all.files = TRUE, recursive = TRUE, include.dirs = TRUE,
+                        full.names = TRUE, no.. = TRUE)
+    setNames(vapply(paths, function(path) if (dir.exists(path)) "directory" else p2_manifest_sha(path), ""), paths)
+  }
+  before <- snapshot()
+  ledger <- accepted$events()
+  partial_id <- partial$provenance$manifest$bundle_id
+  settled_id <- settled$provenance$manifest$bundle_id
+  expect_false(identical(partial_id, settled_id))
+
+  separate <- file.path(folder, "independent crosswalks")
+  expect_true(dir.create(separate))
+  expect_error(verify_pairwise_batch_result_cut(ref, partial_id, reader, separate),
+               class = "pairwisellm_backend_command_error")
+  expect_length(list.files(separate, all.files = TRUE, no.. = TRUE), 0L)
+  expect_identical(snapshot(), before)
+  p2_cli(reader, c("batch", "crosswalk"), store, "--file", paste0("--bundle-id=", partial_id),
+         paste0("--destination=", separate))
+  expect_identical(snapshot(), before)
+
+  partial_ref <- verify_pairwise_batch_result_cut(ref, partial_id, reader, separate)
+  settled_ref <- verify_pairwise_batch_result_cut(ref, settled_id, reader)
+  expect_identical(settled_ref$reader$package_payload_sha256,
+                   read_backend_pin()$comparative_batch_result_reader$package_payload_sha256)
+  expect_identical(partial_ref$source_manifest_sha256, settled_ref$source_manifest_sha256)
+  expect_false(identical(partial_ref$audit_manifest_sha256, settled_ref$audit_manifest_sha256))
+  expect_identical(snapshot(), before)
+
+  saved <- file.path(folder, "saved partial.rds")
+  output <- file.path(folder, "reopened partial.rds")
+  research <- file.path(folder, "research replay")
+  saveRDS(list(pairs = pairs, reference = ref, result_cut = partial_ref), saved)
+  result <- processx::run(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e",
+    paste("args <- commandArgs(TRUE); library(pairwiseLLM); original <- readRDS(args[1L]);",
+          "cut <- do.call(import_pairwise_batch_results, c(original, research_dir = args[2L]));",
+          "saveRDS(cut, args[3L])"), saved, research, output),
+    env = c(PATH = Sys.getenv("PATH"), HOME = folder, TMPDIR = tempdir(), LC_ALL = "C.UTF-8",
+            PAIRWISELLM_BACKEND = reader, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)),
+    timeout = 60000L, error_on_status = FALSE)
+  expect_identical(result$status, 0L, info = result$stderr)
+  previous <- readRDS(output)
+  latest <- import_pairwise_batch_results(pairs, executable = reader, reference = ref, result_cut = settled_ref)
+  fields <- c("crosswalk", "audit", "scientific", "model")
+  expect_identical(previous[fields], partial[fields])
+  expect_identical(latest[fields], settled[fields])
+  expect_identical(previous$provenance$manifest, partial$provenance$manifest)
+  expect_identical(latest$provenance$manifest, settled$provenance$manifest)
+  expect_identical(latest$provenance$preparation_backend, ref$backend)
+  expect_null(previous$provenance$run_status)
+  expect_false(previous$provenance$scientific_complete)
+  expect_true(latest$provenance$scientific_complete)
+  expect_identical(previous$model$pair_uid, pairs$pair_uid[3L])
+  expect_identical(build_bt_data(latest$model), p2_frozen_binary())
+  replayed <- replay_pairwise_batch_results(research, previous$research_export$manifest_sha256)
+  expect_identical(replayed$scientific, previous$scientific)
+  expect_identical(replayed$provenance$result_cut, previous$provenance$result_cut)
+  expect_false(replayed$provenance$scientific_complete)
+
+  read <- function(schedule = pairs, preparation = ref, cut = partial_ref, executable = reader, ...) {
+    import_pairwise_batch_results(schedule, executable = executable, reference = preparation,
+                                  result_cut = cut, ...)
+  }
+  expect_error(read(schedule = pairs[c(2L, 1L, 3L), ]), "preparation schedule commitment")
+  expect_error(read(executable = ordinary), class = "pairwisellm_batch_backend_build_mismatch")
+  expect_error(read(research_dir = file.path(store, "research")), "outside the original execution store")
+  expect_error(read(cut = NULL), "saved result cut")
+  wrong <- partial_ref
+  wrong$bundle_id <- settled_id
+  expect_error(read(cut = wrong), class = "pairwisellm_backend_command_error")
+  wrong <- partial_ref
+  wrong$run_id <- "002"
+  expect_error(read(cut = wrong), "saved result cut")
+  wrong <- ref
+  wrong$source_manifest_sha256 <- strrep("b", 64L)
+  expect_error(read(preparation = wrong), "store receipt")
+  expect_identical(snapshot(), before)
+  expect_identical(accepted$events(), ledger)
+}
+
 p4_check_ordinary_batch <- function(model) {
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
   console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY")
@@ -202,6 +287,10 @@ p4_check_ordinary_batch <- function(model) {
   events <- accepted$events()
   expect_identical(Filter(function(event) event[1L] == "POST", events), sent[-1L])
   expect_true(any(vapply(events, identical, logical(1L), c("GET", "/v1/batches/batch_1"))))
+  reader <- Sys.getenv("PAIRWISELLM_TEST_BATCH_RESULT_READER")
+  if (identical(model, "gpt-6.1-terra") && nzchar(reader)) {
+    p4_check_readonly_result_cuts(accepted, partial$cut, settled$cut, reader, console)
+  }
   accepted$drive("ordinary-privacy")
 
   if (identical(model, "gpt-6-luna")) {

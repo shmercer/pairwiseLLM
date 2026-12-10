@@ -1,3 +1,18 @@
+test_that("saved result-cut import refuses mixed or incomplete identities before launch", {
+  local_mocked_bindings(run_backend_process = function(...) stop("unexpected backend launch"),
+                        .package = "pairwiseLLM")
+  pairs <- p2_schedule()
+  for (argument in c("run_id", "store", "source_manifest_sha256", "backend_pin")) {
+    args <- c(list(pairs = pairs, reference = list()), setNames(list(NULL), argument))
+    expect_error(do.call(import_pairwise_batch_results, args), "omit run_id",
+                 class = "pairwisellm_invalid_spec")
+  }
+  expect_error(import_pairwise_batch_results(pairs, result_cut = list()), "saved preparation reference",
+               class = "pairwisellm_invalid_spec")
+  expect_error(verify_pairwise_batch_result_cut(list(), strrep("a", 64L)),
+               "original preparation reference", class = "pairwisellm_unverified_native_batch")
+})
+
 test_that("attempt acceptance preserves the explicit winner, confidence and orientation", {
   input <- p2_synthetic_mapping()
   map <- pairwiseLLM:::pairwise_batch_map

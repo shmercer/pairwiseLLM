@@ -1,0 +1,89 @@
+#' @rdname import_pairwise_batch_results
+#' @export
+verify_pairwise_batch_result_cut <- function(reference, bundle_id, executable = NULL,
+                                             crosswalk_store = NULL) {
+  ref <- pairwise_verify_native_batch_reference(reference)
+  pairwise_open_batch_result_cut(ref, bundle_id, executable, crosswalk_store)$reference
+}
+
+pairwise_check_saved_batch_result_cut <- function(cut, ref) {
+  fields <- c("kind", "schema_version", "run_id", "store", "source_manifest_sha256",
+              "bundle_id", "audit_manifest_sha256", "reader", "crosswalk_store")
+  if (!is.list(cut) || !backend_json_object(cut) || !setequal(names(cut), fields) ||
+      !identical(cut$kind, "pairwise_batch_result_cut") || !identical(cut$schema_version, 1L) ||
+      !pairwise_batch_same(cut, ref, c("run_id", "store", "source_manifest_sha256")) ||
+      !pairwise_sha256(cut$bundle_id) || !pairwise_sha256(cut$audit_manifest_sha256) ||
+      !(is.null(cut$crosswalk_store) || pairwise_string(cut$crosswalk_store))) {
+    pairwise_batch_import_error("saved result cut against the original preparation reference")
+  }
+}
+
+pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk_store,
+                                           saved = NULL) {
+  fail <- function() pairwise_batch_import_error("verified result cut")
+  if (!pairwise_sha256(bundle_id)) {
+    pairwise_config_error("bundle_id", "supply the ID of an already published Batch audit")
+  }
+  pairwise_batch_outside_store(pairwise_base_dir(tempdir()), ref$store, "tempdir")
+  if (!is.null(crosswalk_store)) crosswalk_store <- pairwise_base_dir(crosswalk_store)
+
+  pin <- read_backend_pin()
+  role <- "comparative_batch_result_reader"
+  expected <- pin[[role]]
+  checked <- pairwise_check_batch_backend_identity(executable, pin, role, "comparative Batch result cuts")
+  backend <- checked$backend
+  verification <- checked$identity[["named_batch_audit_verification"]]
+  if (!is.list(verification) || !backend_json_object(verification) ||
+      !identical(verification$schema_version, expected$named_batch_audit_verification_version) ||
+      !pairwise_batch_array(verification$audit_schema_versions) ||
+      (!is.null(saved) && !pairwise_batch_json_same(saved$reader, checked$identity))) fail()
+
+  args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store),
+            paste0("--bundle-id=", bundle_id),
+            paste0("--reader-sha256=", expected$package_payload_sha256), "--json")
+  if (!is.null(saved)) args <- c(args, paste0("--audit-manifest-sha256=", saved$audit_manifest_sha256))
+  if (!is.null(crosswalk_store)) args <- c(args, paste0("--crosswalk-store=", crosswalk_store))
+  report <- pairwise_batch_query(backend, c("batch", "result-cut"), args, ref$run_id)
+  data <- report$data
+  manifest <- data[["audit_manifest"]]
+  crosswalk <- data[["crosswalk"]]
+  if (!is.null(report$run_status) || !identical(data[["result_cut_version"]], expected$result_cut_version) ||
+      !pairwise_batch_json_same(data[["reader"]], checked$identity) ||
+      !is.list(manifest) || !identical(manifest[["bundle_id"]], bundle_id) ||
+      !any(vapply(verification$audit_schema_versions, identical, logical(1L), manifest[["schema_version"]])) ||
+      !is.list(crosswalk) || !backend_json_object(crosswalk) ||
+      !identical(crosswalk[["schema_version"]], 1L) || !identical(crosswalk[["run_id"]], ref$run_id) ||
+      !pairwise_batch_json_same(crosswalk[["artifacts"]], list(crosswalk = report$artifacts[["crosswalk"]]))) fail()
+
+  schemas <- backend$schemas
+  bundle <- pairwise_batch_checked_bundle(manifest, report$artifacts[["audit_manifest"]],
+    report$artifacts[["store"]], ref$run_id, schemas, ref$store, ref$source_manifest_sha256)
+  crosswalk[c("schema_version", "run_id", "artifacts")] <- NULL
+  pairwise_check_batch_crosswalk_descriptor(crosswalk, ref$source_manifest_sha256, fail,
+                                            schemas$batch_crosswalk_file, schemas$batch_crosswalk_row)
+  pairwise_verify_batch_crosswalk_audit(crosswalk, bundle$run_directory, manifest, fail)
+  reader_ref <- list(kind = "pairwise_batch_result_cut", schema_version = 1L,
+                     run_id = ref$run_id, store = ref$store,
+                     source_manifest_sha256 = ref$source_manifest_sha256, bundle_id = bundle_id,
+                     audit_manifest_sha256 = crosswalk$audit$manifest_sha256, reader = checked$identity,
+                     crosswalk_store = crosswalk_store)
+  if (!is.null(saved) && !pairwise_batch_json_same(saved, reader_ref)) fail()
+
+  crosswalk_directory <- crosswalk_store %||% bundle$run_directory
+  crosswalk_path <- report$artifacts[["crosswalk"]]
+  if (!pairwise_string(crosswalk_path) ||
+      !identical(pairwise_path(crosswalk_path, "crosswalk"),
+                 paste0(crosswalk_directory, "/", crosswalk$file$relative_path))) fail()
+  list(reference = reader_ref, bundle = bundle, backend = backend, pin = expected,
+       crosswalk = crosswalk, crosswalk_directory = crosswalk_directory, crosswalk_path = crosswalk_path)
+}
+
+pairwise_batch_outside_store <- function(path, store, field) {
+  if (.Platform$OS.type == "windows") {
+    path <- tolower(path)
+    store <- tolower(store)
+  }
+  if (startsWith(paste0(sub("/$", "", path), "/"), paste0(sub("/$", "", store), "/"))) {
+    pairwise_config_error(field, "use a directory outside the original execution store")
+  }
+}

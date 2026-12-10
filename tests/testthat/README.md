@@ -357,6 +357,11 @@ Terra. Both verify one upload and create, the strict winner-only request,
 child-only credentials, recovery before local projection, and refusal
 of a replacement key before reads. Luna also checks unresolved original
 acceptance. Terra negatives cover unsupported routes, caps and shard count.
+Set `PAIRWISELLM_TEST_BATCH_RESULT_READER` to the verified #198 console to
+exercise the saved partial and settled cuts, a fresh-process import and replay,
+explicit independent crosswalk export, and store invariance on success and
+refusal. The same setting extends 0067 to verify an older preparation using
+the exact reader and reject the earlier same-version console for cut import.
 Issues #352 and #354 reserve 0066 for POSIX collection progress. It exercises
 the installed R launcher with bounded synthetic stderr and, when configured,
 the verified ordinary console with an original synthetic job. See
