@@ -60,6 +60,24 @@ console across operations. The global pin and the original exact-wheel
 workflows remain in place. Other routes and platforms need their own
 qualification.
 
+### Reopen a store prepared and submitted by #191
+
+For the tested ordinary, single-shard Luna route, #185 can replace the #191
+console after submission. Reuse the original reference, store, source files,
+schedule and configured credential. Run local status, collection and scientific
+import with the #185 console. Pass `backend_pin = "openai_comparative_ordinary"`
+to the importer and record the actual #185 wheel digest alongside the run.
+The handoff review uses both builds to verify the transition. The continued
+workflow needs only the replacement #185 console.
+
+The focused handoff test starts with a disposable #191 preparation and one
+accepted upload and create. It checks that #185 reopens the same store, refuses
+a replacement synthetic key before a provider read, and collects the original
+remote job. The original operation receipt digests are identical. Both
+consoles read the same scientific rows, selected attempts and member usage,
+including the frozen binary rows. Run installed test `^0067-` with the #191
+variables from the ordinary record and the #185 variables below.
+
 ## Focused offline verification
 
 Install pairwiseLLM with tests, using the Linux socket filter from the
