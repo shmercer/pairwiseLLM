@@ -18,6 +18,67 @@ the build or cannot verify its identity, install the reviewed wheel and point
 `executable`, `options(pairwisellm.backend = ...)` or `PAIRWISELLM_BACKEND` at
 its console.
 
+## Reopen an already published cut for analysis
+
+Give each scheduled presentation, reversal and intentional repeat its own
+occurrence ID. Write your response table and schedule for the existing local
+preparation workflow.
+
+```r
+library(pairwiseLLM)
+write_pairwise_responses(responses, responses_file)
+write_pairwise_pairs(pairs, pairs_file)
+```
+
+After local preparation, save the original R schedule and returned reference
+together outside the store.
+
+```r
+saveRDS(list(pairs = pairs, reference = prepared$reference), "study-preparation.rds")
+```
+
+For scientific import, use the separately installed result reader in the
+[compatibility record](../../inst/judgmentllm-compatibility.json).
+[JudgmentLLM #198](https://github.com/shmercer/judgmentllm/pull/198) landed as
+`2d4d8e348681d1559f48b3bccf3debc501c41136`, with protected Standard run
+[48626579638](https://github.com/shmercer/judgmentllm/actions/runs/48626579638).
+The reader uses an already published audit and its existing crosswalk. Select
+the audit you want to analyze and retain the verified cut reference separately
+from preparation.
+
+```r
+study <- readRDS("study-preparation.rds")
+audit_manifest <- jsonlite::read_json(published_audit_manifest)
+cut_ref <- verify_pairwise_batch_result_cut(
+  study$reference, audit_manifest$bundle_id, executable = result_reader_console
+)
+saveRDS(cut_ref, "study-result-cut.rds")
+```
+
+If the named crosswalk is missing, the public JudgmentLLM command can export
+it independently into an existing directory outside the execution store.
+Use `batch crosswalk --file --bundle-id` with an explicit `--destination`
+as documented in the [upstream cut contract](https://github.com/shmercer/judgmentllm/blob/2d4d8e348681d1559f48b3bccf3debc501c41136/docs/cli-spec.md#verify-a-comparative-batch-result-cut).
+Then supply that directory as `crosswalk_store` when verifying the cut.
+
+In a fresh R session, reopen the two saved references and import the cut.
+
+```r
+library(pairwiseLLM)
+study <- readRDS("study-preparation.rds")
+cut <- import_pairwise_batch_results(
+  study$pairs, reference = study$reference, result_cut = readRDS("study-result-cut.rds"),
+  executable = result_reader_console
+)
+table(cut$scientific$status)
+cut$provenance$scientific_complete
+```
+
+The saved cut keeps its occurrence dispositions and model rows even if the
+run later advances. An incomplete cut is partial scientific evidence. The
+completion flag describes admission of the scheduled comparisons at that cut.
+It supplies no current run status or study qualification.
+
 ## Submit, recover and collect
 
 Follow the [native preparation example](p4-openai-native-preparation.md)

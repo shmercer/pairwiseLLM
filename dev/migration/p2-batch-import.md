@@ -23,7 +23,14 @@ order, both item orders and every repetition and reversal field, including at
 zero results and after the original JSONL has been removed. The supported
 executable Batch manifests are 12–16.
 
-The importer invokes `results provenance` to publish a local immutable cut
+For a native preparation, the [read-only reference workflow](p4-openai-ordinary-batch.md#reopen-an-already-published-cut-for-analysis)
+uses `verify_pairwise_batch_result_cut()` to save a separate, exact cut
+reference. Supply both references with the original schedule to
+`import_pairwise_batch_results()`. The reviewed result reader validates the
+named cut and its existing crosswalk without writing to the execution store.
+Keep both references to reopen the same scientific evidence later.
+
+The coordinate form invokes `results provenance` to publish a local immutable cut
 and then selects it with `batch crosswalk --file --bundle-id`. It checks the
 run, preparation seal, audit identity and cut against the saved audit manifest.
 It verifies the crosswalk path, byte length, SHA-256 and row count before

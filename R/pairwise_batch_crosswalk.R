@@ -19,14 +19,16 @@ pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal
   } else {
     pairwise_verify_batch_crosswalk_audit(data, directory, audit_manifest, fail)
   }
+  pairwise_batch_crosswalk_rows(data, directory, report$artifacts[["crosswalk"]], schemas, fail)
+}
 
+pairwise_batch_crosswalk_rows <- function(data, directory, reported, schemas, fail) {
   artifact <- data$file
   path <- paste0(directory, "/", artifact$relative_path)
-  reported <- report$artifacts[["crosswalk"]]
   if (!pairwise_string(reported) || !identical(pairwise_path(reported, "crosswalk"), path)) fail()
   rows <- pairwise_read_batch_crosswalk(path, artifact, data$row_count, fail)
   list(crosswalk_version = schemas$batch_crosswalk, presentation_version = data$presentation_version,
-       source_manifest_sha256 = seal, rows = rows, descriptor = data, path = path)
+       source_manifest_sha256 = data$source_manifest_sha256, rows = rows, descriptor = data, path = path)
 }
 
 pairwise_check_batch_crosswalk_descriptor <- function(data, seal, fail, file_version = 1L,

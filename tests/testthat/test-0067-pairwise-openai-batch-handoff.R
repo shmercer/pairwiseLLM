@@ -29,6 +29,15 @@ test_that("new ordinary references select the verified build for offline prepara
   cut <- read_cut()
   expect_identical(cut$provenance$compatibility_pin, pin)
   expect_equal(nrow(cut$model), 0L)
+  reader <- Sys.getenv("PAIRWISELLM_TEST_BATCH_RESULT_READER")
+  if (nzchar(reader)) {
+    cut_ref <- verify_pairwise_batch_result_cut(ref, cut$provenance$manifest$bundle_id, reader)
+    reopened <- import_pairwise_batch_results(study$pairs, executable = reader,
+                                               reference = ref, result_cut = cut_ref)
+    expect_identical(reopened$provenance$manifest, cut$provenance$manifest)
+    expect_identical(reopened$scientific, cut$scientific)
+    expect_false(reopened$provenance$scientific_complete)
+  }
 })
 
 test_that("the verified ordinary build preserves an earlier reference and the original receipt", {
@@ -204,4 +213,20 @@ test_that("the verified ordinary build preserves an earlier reference and the or
   expect_identical(receipt_paths(), receipts)
   expect_identical(vapply(committed, p2_manifest_sha, ""), hashes)
   drive("ordinary-privacy")
+
+  reader <- Sys.getenv("PAIRWISELLM_TEST_BATCH_RESULT_READER")
+  if (nzchar(reader)) {
+    paths <- list.files(ref$store, recursive = TRUE, all.files = TRUE, no.. = TRUE, full.names = TRUE)
+    before <- vapply(paths, p2_manifest_sha, "")
+    named <- verify_pairwise_batch_result_cut(ref, cut$provenance$manifest$bundle_id, reader)
+    result <- import_pairwise_batch_results(pairs, executable = reader, reference = ref, result_cut = named)
+    expect_identical(result[fields], cut[fields])
+    expect_identical(result$provenance$preparation_backend, pin$backend)
+    expect_identical(result$provenance$compatibility_pin, pin$comparative_batch_result_reader)
+    expect_identical(result$provenance$manifest, cut$provenance$manifest)
+    expect_error(import_pairwise_batch_results(pairs, executable = earlier, reference = ref, result_cut = named),
+                 class = "pairwisellm_batch_backend_identity_unavailable")
+    expect_identical(list.files(ref$store, recursive = TRUE, all.files = TRUE, no.. = TRUE, full.names = TRUE), paths)
+    expect_identical(vapply(paths, p2_manifest_sha, ""), before)
+  }
 })

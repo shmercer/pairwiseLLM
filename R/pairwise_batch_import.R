@@ -2,10 +2,11 @@
 #'
 #' @param pairs The scientific schedule as supplied to [write_pairwise_pairs()].
 #'   Keep the original row order, occurrence IDs, presentation and lineage.
-#' @param run_id Character JudgmentLLM run ID.
-#' @param store Path to the local JudgmentLLM store.
+#' @param run_id Character JudgmentLLM run ID. Omit with `reference`.
+#' @param store Path to the local JudgmentLLM store. Omit with `reference`.
 #' @param source_manifest_sha256 SHA-256 of the original sealed preparation
-#'   manifest, recorded when associating this schedule with the run.
+#'   manifest, recorded when associating this schedule with the run. Omit with
+#'   `reference`.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @param research_dir Optional new directory for an offline research export.
 #'   Its parent must exist. See [replay_pairwise_batch_results()].
@@ -18,7 +19,17 @@
 #'   OpenAI Responses Luna or Terra study route.
 #'   Imports for references prepared with the ordinary pin select it by default.
 #'   Both verify the selected console's installed build fingerprint. Other
-#'   imports use the main backend by default.
+#'   coordinate imports use the main backend by default. Omit `backend_pin`
+#'   with `reference`. The reference form uses the reviewed result reader.
+#' @param reference The saved preparation reference from [prepare_pairwise_batch()].
+#' @param result_cut The separate saved result-cut reference returned by
+#'   `verify_pairwise_batch_result_cut()`. Supply both references by name with
+#'   the original R schedule.
+#' @param bundle_id The ID from an already published native Batch audit
+#'   manifest. An earlier and a later cut of the same run have separate IDs.
+#' @param crosswalk_store An optional, separate existing directory containing
+#'   the crosswalk previously exported for the chosen cut. The default reads
+#'   the existing crosswalk in the original run directory.
 #' @return A versioned list with `provenance`, the verified `crosswalk` for the
 #'   cut, `audit` records (results, members, jobs and controls), a `scientific`
 #'   data frame in schedule order, and `model` rows suitable for [build_bt_data()].
@@ -26,9 +37,20 @@
 #'   Filter by criterion before fitting a single-criterion model.
 #'   When exporting, `research_export` gives the directory and the
 #'   `manifest_sha256` to retain separately for replay.
-#' @details This local operation publishes an immutable Batch provenance export
-#'   and verifies the public file-backed crosswalk for that audit cut. Use the
-#'   reviewed wheel from the package compatibility record. The recorded seal authenticates the preparation
+#'   `verify_pairwise_batch_result_cut()` returns a versioned reference with the
+#'   bundle ID, exact audit manifest digest and reviewed installed reader identity.
+#' @details With `reference` and `result_cut`, import reopens that exact audit
+#'   and its existing crosswalk using the reviewed result reader. Both verification
+#'   and import read the execution store without changing it. A missing crosswalk
+#'   requires a separate export through JudgmentLLM to an explicit destination.
+#'   Any requested `research_dir` must also be outside the execution store.
+#'   `provenance$scientific_complete` is true only when each scheduled occurrence
+#'   has an admitted result. `provenance$run_status` is `NULL` for a saved cut.
+#'   A saved partial cut keeps its original evidence after the run advances.
+#'   Inspect `scientific$status` before treating the evidence as a complete analysis.
+#'
+#'   The coordinate form publishes an immutable Batch provenance export and
+#'   verifies the file-backed crosswalk for that audit cut. The recorded seal authenticates the preparation
 #'   manifest, whose pair-source digest verifies the complete R schedule even when
 #'   the cut has zero results. The verified digest is returned in `provenance`.
 #'   A missing or incompatible seal, schedule or artifact stops import.
@@ -50,43 +72,83 @@
 #' @export
 import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_sha256,
                                           executable = NULL, research_dir = NULL, include_audit = TRUE,
-                                          backend_pin = c("default", "openai_comparative_ordinary")) {
-  backend_pin <- match.arg(backend_pin)
+                                          backend_pin = c("default", "openai_comparative_ordinary"),
+                                          reference = NULL, result_cut = NULL) {
+  saved <- !is.null(reference)
+  if (saved) {
+    if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) || !missing(backend_pin)) {
+      pairwise_config_error("reference", "omit run_id, store, source_manifest_sha256 and backend_pin")
+    }
+    ref <- pairwise_verify_native_batch_reference(reference)
+    pairwise_check_saved_batch_result_cut(result_cut, ref)
+    run_id <- ref$run_id
+    store <- ref$store
+    source_manifest_sha256 <- ref$source_manifest_sha256
+    pairwise_batch_outside_store(pairwise_base_dir(tempdir()), store, "tempdir")
+    if (!is.null(research_dir)) {
+      destination <- pairwise_path(research_dir, "research_dir")
+      parent <- pairwise_base_dir(dirname(destination))
+      pairwise_batch_outside_store(parent, store, "research_dir")
+      research_dir <- file.path(parent, basename(destination))
+    }
+  } else {
+    if (!is.null(result_cut)) pairwise_config_error("result_cut", "supply the saved preparation reference")
+    backend_pin <- match.arg(backend_pin)
+  }
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
-  run_id <- pairwise_value(run_id, "id", "run_id")
-  store <- pairwise_base_dir(store)
-  if (!pairwise_sha256(source_manifest_sha256)) {
-    pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the sealed preparation")
-  }
   pin <- read_backend_pin()
-  ordinary <- identical(backend_pin, "openai_comparative_ordinary")
-  if (!ordinary && file.exists(file.path(pairwise_os_path(store), "pairwise-batch.json"))) {
-    ref <- tryCatch(pairwise_read_native_batch_ref(store),
-                    pairwisellm_unverified_native_batch = function(e) NULL)
+  if (saved) {
+    commitment <- pairwise_batch_schedule_commitment(schedule)
+    if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
+    opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
+                                             result_cut$crosswalk_store, saved = result_cut)
+    bundle <- opened$bundle
+    backend <- opened$backend
     ordinary <- identical(ref$backend, pin$openai_comparative_ordinary)
-  }
-  backend <- if (ordinary) {
-    pairwise_check_ordinary_batch_backend(executable, pin)
+    reader_pin <- opened$pin
+    run_status <- NULL
+    manifest_path <- bundle$manifest_path
   } else {
-    pairwisellm_backend(executable)
+    run_id <- pairwise_value(run_id, "id", "run_id")
+    store <- pairwise_base_dir(store)
+    if (!pairwise_sha256(source_manifest_sha256)) {
+      pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the sealed preparation")
+    }
+    ordinary <- identical(backend_pin, "openai_comparative_ordinary")
+    if (!ordinary && file.exists(file.path(pairwise_os_path(store), "pairwise-batch.json"))) {
+      ref <- tryCatch(pairwise_read_native_batch_ref(store),
+                      pairwisellm_unverified_native_batch = function(e) NULL)
+      ordinary <- identical(ref$backend, pin$openai_comparative_ordinary)
+    }
+    backend <- if (ordinary) pairwise_check_ordinary_batch_backend(executable, pin) else pairwisellm_backend(executable)
+    args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
+    report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
+    bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
+    reader_pin <- if (ordinary) pin$openai_comparative_ordinary else pin$backend
+    run_status <- report$run_status
+    manifest_path <- report$data$manifest_path
   }
-  args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
 
-  # Publish the audit cut first, then request the membership of that cut.
-  report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
-  bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
   source <- pairwise_batch_source_manifest(bundle$run_directory, run_id, source_manifest_sha256)
   native <- identical(source$manifest[["native_comparative"]], TRUE)
   if (ordinary && !native) pairwise_native_batch_error("the ordinary native Batch manifest")
-  schedule_sha <- pairwise_batch_verify_schedule(source$manifest, schedule)
-  crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, bundle$run_directory,
-                                             source_manifest_sha256, bundle$manifest)
+  if (saved && !native) pairwise_native_batch_error("the native Batch manifest")
+  if (saved) {
+    schedule_sha <- pairwise_batch_verify_schedule(source$manifest, schedule, commitment = commitment)
+    crosswalk <- pairwise_batch_crosswalk_rows(opened$crosswalk, opened$crosswalk_directory,
+      opened$crosswalk_path, backend$schemas, function() pairwise_batch_import_error("verified cut crosswalk"))
+  } else {
+    schedule_sha <- pairwise_batch_verify_schedule(source$manifest, schedule)
+    crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, bundle$run_directory,
+                                               source_manifest_sha256, bundle$manifest)
+  }
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk,
                                source_manifest_sha256)
   if (native) {
     ref <- pairwise_read_native_batch_ref(store)
-    if (!identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256) ||
+    if ((saved && !identical(ref, reference)) ||
+        !identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256) ||
         !identical(ref$schedule_sha256, schedule_sha)) pairwise_native_batch_error("the import reference")
     pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
     pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
@@ -122,13 +184,18 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                             backend$schemas$normalized_result, conflicted)
   provenance <- list(
     backend_version = backend$version,
-    compatibility_pin = if (ordinary) pin$openai_comparative_ordinary else pin$backend,
-    store = store, run_id = run_id, run_status = report$run_status,
+    compatibility_pin = reader_pin,
+    store = store, run_id = run_id, run_status = run_status,
     schedule_sha256 = schedule_sha,
     crosswalk_version = crosswalk$crosswalk_version,
     presentation_version = crosswalk$presentation_version,
-    manifest_path = report$data$manifest_path, manifest = bundle$manifest
+    manifest_path = manifest_path, manifest = bundle$manifest
   )
+  if (saved) {
+    provenance$preparation_backend <- ref$backend
+    provenance$result_cut <- opened$reference[c("schema_version", "bundle_id", "audit_manifest_sha256", "reader")]
+    provenance$scientific_complete <- nrow(out$scientific) > 0L && all(out$scientific$status == "accepted")
+  }
   imported <- list(mapping_version = 1L, provenance = provenance, crosswalk = links,
                    audit = list(results = out$result_audit, members = members, jobs = jobs,
                                 controls = controls), scientific = out$scientific, model = out$model)
@@ -173,24 +240,29 @@ pairwise_batch_same <- function(x, y, fields) {
 pairwise_batch_array <- function(x) is.list(x) && is.null(names(x))
 
 pairwise_batch_bundle <- function(report, schemas, store, seal) {
-  data <- report$data
-  manifest <- data[["manifest"]]
+  path <- report$data[["manifest_path"]]
+  if (is.null(report$run_status) || !identical(path, report$artifacts[["export"]])) {
+    pairwise_batch_import_error("audit cut and preparation seal")
+  }
+  pairwise_batch_checked_bundle(report$data[["manifest"]], path, report$artifacts[["store"]],
+                                report$run_id, schemas, store, seal)
+}
+
+pairwise_batch_checked_bundle <- function(manifest, path, reported_store, run_id, schemas, store, seal) {
   if (!backend_json_object(manifest)) pairwise_batch_import_error("audit manifest")
   cut <- manifest[["cut"]]
-  path <- data[["manifest_path"]]
   counters <- c("event_high_water_mark", "result_high_water_mark", "fact_high_water_mark",
                 "operation_count", "member_receipt_count")
   if (!backend_json_object(cut) ||
       !identical(manifest[["kind"]], "native_batch_audit") ||
-      !identical(manifest[["run_id"]], report$run_id) || is.null(report$run_status) ||
+      !identical(manifest[["run_id"]], run_id) ||
       !any(vapply(schemas$batch_audit, identical, logical(1L), manifest[["schema_version"]])) ||
       !identical(manifest[["normalized_result_schema"]], schemas$normalized_result) ||
       !identical(cut[["schema_version"]], 1L) || !identical(cut[["source_manifest_sha256"]], seal) ||
       !all(vapply(counters, function(k) pairwise_batch_count(cut[[k]]), logical(1L))) ||
       !pairwise_sha256(manifest[["bundle_id"]]) || !pairwise_string(path) ||
-      !identical(path, report$artifacts[["export"]]) ||
-      !pairwise_string(report$artifacts[["store"]]) ||
-      !identical(store, pairwise_path(report$artifacts[["store"]], "store")) ||
+      !pairwise_string(reported_store) ||
+      !identical(store, pairwise_path(reported_store, "store")) ||
       !pairwise_batch_array(manifest[["files"]])) {
     pairwise_batch_import_error("audit cut and preparation seal")
   }
@@ -205,7 +277,8 @@ pairwise_batch_bundle <- function(report, schemas, store, seal) {
       !grepl("^/runs/[0-9a-f]{64}/batch/audits/[0-9a-f]{64}[.]json$", relative, useBytes = TRUE)) {
     pairwise_batch_import_error("audit location")
   }
-  list(manifest = manifest, run_directory = substr(path, 1L, nchar(path) - nchar(suffix)))
+  list(manifest = manifest, manifest_path = path,
+       run_directory = substr(path, 1L, nchar(path) - nchar(suffix)))
 }
 
 pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identity) {
@@ -306,7 +379,8 @@ pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, m
   list(manifest = manifest, sha256 = digest)
 }
 
-pairwise_batch_verify_schedule <- function(manifest, schedule, mode = "batch_native") {
+pairwise_batch_verify_schedule <- function(manifest, schedule, mode = "batch_native",
+                                            commitment = pairwise_batch_schedule_commitment(schedule)) {
   fail <- function() pairwise_batch_schedule_error(mode)
   if (mode != "batch_native" &&
       !identical(manifest[["initial_transport_count"]], length(schedule))) fail()
@@ -314,7 +388,6 @@ pairwise_batch_verify_schedule <- function(manifest, schedule, mode = "batch_nat
   # This includes every lineage field and works after removing the source JSONL.
   sources <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], "pair"),
                     manifest$sources)
-  commitment <- pairwise_batch_schedule_commitment(schedule)
   if (length(sources) != 1L || !identical(sources[[1L]][["schema_version"]], 1L) ||
       !identical(sources[[1L]][["format"]], "jsonl") ||
       !identical(sources[[1L]][["record_count"]], length(schedule)) ||
