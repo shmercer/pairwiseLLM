@@ -22,7 +22,8 @@ retained outside the store with the original R schedule.}
 \item{executable}{Path to the installed JudgmentLLM console from the
 package compatibility record. Use \code{openai_comparative_ordinary} for
 ordinary collection, \code{openai_comparative_collection} for sealed collection
-or \code{openai_comparative_progress} for POSIX collection with progress.}
+or \code{openai_comparative_progress} for sealed POSIX collection with progress.
+With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
 \item{wait_seconds}{Optional finite overall wait in seconds, greater than
 zero and at most 86,400. With \code{NULL}, collect in one pass.}
@@ -43,7 +44,7 @@ quiet collection or \code{TRUE} to request progress in interactive R or in a
 script. \code{TRUE} requires POSIX and a console advertising \code{--progress-jsonl}.}
 }
 \value{
-A list with the original \code{reference}, expected \code{collection_backend}
+A list with the original \code{reference}, \code{collection_backend}
 pin, integer \code{exit_status}, \code{status} (\code{"ok"} or \code{"partial"}), \code{run_status}
 and public Batch status \code{data}. Exit 3 means pending or incomplete work.
 Exit 0 means the collection pass settled, including any terminal failures.
@@ -61,8 +62,9 @@ Linux Secret Service session. Ordinary collection uses the original
 configured \code{OPENAI_API_KEY} and the single-shard Linux study route in
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}. The key reaches only the collecting CLI child.
 JudgmentLLM refuses a replacement credential before remote reads.
-Verify the wheel digest when provisioning the executable, since other
-JudgmentLLM builds share its version string.
+Verify the wheel digest when provisioning the executable. Ordinary
+collection checks the selected console's installed build fingerprint
+in both quiet and progress modes.
 
 A bounded wait polls the original job. A one-pass call collects ready
 sources. Progress appears as R messages with elapsed time and available

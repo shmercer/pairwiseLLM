@@ -13,9 +13,11 @@
 #'   Set to `FALSE` to omit the audit view and retain only audit fields needed
 #'   for scientific admission during import. An export still saves every
 #'   committed companion byte.
-#' @param backend_pin Use `"openai_comparative_ordinary"` with the #191 console
-#'   to import an ordinary GPT-6 Luna comparative Batch. The default selects
-#'   the main backend in the package compatibility record.
+#' @param backend_pin Use `"openai_comparative_ordinary"` with the reviewed
+#'   ordinary Batch wheel to import an earlier ordinary GPT-6 Luna reference.
+#'   Imports for references prepared with the ordinary pin select it by default.
+#'   Both verify the selected console's installed build fingerprint. Other
+#'   imports use the main backend by default.
 #' @return A versioned list with `provenance`, the verified `crosswalk` for the
 #'   cut, `audit` records (results, members, jobs and controls), a `scientific`
 #'   data frame in schedule order, and `model` rows suitable for [build_bt_data()].
@@ -58,9 +60,13 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   }
   pin <- read_backend_pin()
   ordinary <- identical(backend_pin, "openai_comparative_ordinary")
+  if (!ordinary && file.exists(file.path(pairwise_os_path(store), "pairwise-batch.json"))) {
+    ref <- tryCatch(pairwise_read_native_batch_ref(store),
+                    pairwisellm_unverified_native_batch = function(e) NULL)
+    ordinary <- identical(ref$backend, pin$openai_comparative_ordinary)
+  }
   backend <- if (ordinary) {
-    pin$backend <- pin$openai_comparative_ordinary
-    check_installed_backend(executable, pin)
+    pairwise_check_ordinary_batch_backend(executable, pin)
   } else {
     pairwisellm_backend(executable)
   }
@@ -114,7 +120,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   out <- pairwise_batch_map(pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
                             backend$schemas$normalized_result, conflicted)
   provenance <- list(
-    backend_version = backend$version, compatibility_pin = pin$backend,
+    backend_version = backend$version,
+    compatibility_pin = if (ordinary) pin$openai_comparative_ordinary else pin$backend,
     store = store, run_id = run_id, run_status = report$run_status,
     schedule_sha256 = schedule_sha,
     crosswalk_version = crosswalk$crosswalk_version,

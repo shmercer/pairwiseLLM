@@ -18,10 +18,9 @@ test_that("collection validates typed wait controls before invoking the backend"
 
 test_that("ordinary installed Luna Batch recovers a capped submission and collects with its original key", {
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
-  base_console <- p2_console()
   console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY")
   fixture <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY_FIXTURE")
-  skip_if(!nzchar(console) || !nzchar(fixture), "Supply the #191 installed console and fixture.")
+  skip_if(!nzchar(console) || !nzchar(fixture), "Supply the verified #193 console and fixture.")
   skip_if(!nzchar(system.file("tests", package = "pairwiseLLM")) ||
             isTRUE(getOption("pkgload.test")), "Requires installed pairwiseLLM with tests.")
   python <- file.path(dirname(console), "python")
@@ -35,7 +34,8 @@ test_that("ordinary installed Luna Batch recovers a capped submission and collec
     unlink(study$spec$pairs)
     write_pairwise_pairs(pairs, study$spec$pairs)
     store <- file.path(folder, "store")
-    prepared <- prepare_pairwise_batch(study$spec, pairs, "001", store, base_console)
+    prepared <- prepare_pairwise_batch(study$spec, pairs, "001", store, console,
+                                       backend_pin = "openai_comparative_ordinary")
     ref <- prepared$reference
     saved <- file.path(folder, "original.rds")
     saveRDS(list(pairs = pairs, reference = ref), saved)

@@ -351,17 +351,18 @@ import, and the remote-control rejections. See the
 Issue #352 reserves 0065 for [receipt-backed OpenAI Responses collection](../../dev/migration/p4-openai-native-collection.md).
 Its opt-in installed case uses the pinned upstream private fixture for the
 synthetic accepted job and checks partial import and recovery in fresh R processes.
-The [ordinary #191 case](../../dev/migration/p4-openai-ordinary-batch.md)
+The [ordinary #193 case](../../dev/migration/p4-openai-ordinary-batch.md)
 reuses that fixture with an explicit 2,048-token cap for Linux Luna. It
 checks child-only credentials, recovery before local projection, refusal
 of a replacement key before reads, and unresolved original acceptance.
 Issues #352 and #354 reserve 0066 for POSIX collection progress. It exercises
 the installed R launcher with bounded synthetic stderr and, when configured,
-the verified JudgmentLLM #185 console with an original synthetic job. See
+the verified ordinary console with an original synthetic job. See
 the [POSIX progress guide](../../dev/migration/p4-openai-batch-progress.md).
-Issue #352 reserves 0067 for the installed #191-to-#185 handoff of one
-disposable ordinary store. It checks original receipts, the provider ledger,
-and exact scientific, attempt and usage evidence across the two readers.
+Issues #352 and #354 use 0067 for the installed #193 identity check, including a
+same-version alternate build and an earlier #191 reference. One synthetic
+create covers receipt recovery, the provider ledger, and exact scientific,
+attempt and usage evidence across the two readers.
 
 Issue #368 extends 0056 and 0061 with ordinary file-backed crosswalk checks.
 0062 is the [opt-in scale fixture](../../dev/migration/p2-batch-import.md#file-backed-verification-368)

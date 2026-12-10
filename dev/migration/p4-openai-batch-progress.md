@@ -12,12 +12,13 @@ before installing it in a dedicated environment.
 
 Use the existing [ordinary](p4-openai-ordinary-batch.md) or
 [historical sealed](p4-openai-native-collection.md) route with the original
-preparation reference and credential. For example, for an ordinary job
-that was already submitted:
+preparation reference and credential. Ordinary jobs use the reviewed #193
+console for quiet and streamed collection. Historical sealed jobs can
+use the #185 console shown above. For an ordinary job that was already submitted:
 
 ```r
 result <- collect_pairwise_batch(
-  original$reference, executable = progress_console, credential = "ordinary",
+  original$reference, executable = ordinary_console, credential = "ordinary",
   wait_seconds = 60, poll_interval_seconds = 37.25, progress = TRUE
 )
 ```
@@ -46,47 +47,23 @@ A missing advisory event can occur even when the terminal response is valid.
 Use the original reference for local status, resumed collection and
 scientific import. The R progress reader issues no provider requests.
 
-## Executable scope
+## Historical ordinary handoff evidence
 
-The focused Linux case uses the same #185 executable for offline
-`prepare_pairwise_batch()`, ordinary `submit_pairwise_batch()`, local status,
-collection and scientific import. For the tested single-shard GPT-6 Luna
-Responses workflow, one executable can serve those operations. The
-preparation reference, submission result, and scientific import still record
-their existing expected compatibility pins. Quiet collection uses the
-expected pin for its credential route. These records identify the expected
-contract, so retain the verified wheel digest separately when using the #185
-console across operations. The global pin and the original exact-wheel
-workflows remain in place. Other routes and platforms need their own
-qualification.
-
-### Reopen a store prepared and submitted by #191
-
-For the tested ordinary, single-shard Luna route, #185 can replace the #191
-console after submission. Reuse the original reference, store, source files,
-schedule and configured credential. Run local status, collection and scientific
-import with the #185 console. Pass `backend_pin = "openai_comparative_ordinary"`
-to the importer and record the actual #185 wheel digest alongside the run.
-The handoff review uses both builds to verify the transition. The continued
-workflow needs only the replacement #185 console.
-
-The focused handoff test starts with a disposable #191 preparation and one
+The original handoff test started with a disposable #191 preparation and one
 accepted upload and create. It checks that #185 reopens the same store, refuses
 a replacement synthetic key before a provider read, and collects the original
 remote job. The original operation receipt digests are identical. Both
 consoles read the same scientific rows, selected attempts and member usage,
-including the frozen binary rows. Run installed test `^0067-` with the #191
-variables from the ordinary record and the #185 variables below.
+including the frozen binary rows. Use the
+[ordinary guide](p4-openai-ordinary-batch.md) for the current console and
+the current `^0067-` replay.
 
 ## Focused offline verification
 
 Install pairwiseLLM with tests, using the Linux socket filter from the
 [installed backend check](p1-installed-check.md) and a task-specific
-`TMPDIR`. Point `PAIRWISELLM_TEST_OPENAI_PROGRESS` at the verified #185
-console and `PAIRWISELLM_TEST_OPENAI_PROGRESS_FIXTURE` at
-`scripts/openai_batch_fixture.py` from its reviewed tree. Set the original
-pin and fixture paths as described in the ordinary and sealed records to
-exercise the older lanes.
+`TMPDIR`. Use the installed console and fixture variables in the
+[ordinary guide](p4-openai-ordinary-batch.md) for streamed ordinary collection.
 
 ```r
 testthat::test_package("pairwiseLLM", filter = "^(0050|0054|0056|0065|0066)-")

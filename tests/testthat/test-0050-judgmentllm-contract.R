@@ -16,7 +16,18 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   ordinary <- collection
   ordinary$commit <- "d4e55f6b772dc0530c172d1462fdabf0085c3ea3"
   ordinary$wheel_sha256 <- "30745f33b41556cd69486efef6c737d76ca0bb9c9514be36f64d2b84c6d8aace"
-  expect_identical(pin$openai_comparative_ordinary, ordinary)
+  expect_identical(pin$previous_backends$openai_comparative_ordinary, ordinary)
+  expect_identical(pin$openai_comparative_ordinary, list(
+    name = "judgmentllm", version = "0.1.0a3",
+    commit = "3903c6c737f035c3f8d5c5f80d59c6536e5e1ab6",
+    tree = "d6c613c5feab4dc243921b8471abd3cc0b3e4541",
+    reviewed_source_commit = "54808d8602ed41f2a84087224c6dc4eef18509d6",
+    source_archive_sha256 = "f3141b39be57a6c6af585cf2e387c47221345a2c06a83b5a03eeacfb2528572c",
+    uv_lock_sha256 = pin$backend$uv_lock_sha256, wheel = pin$backend$wheel,
+    wheel_sha256 = "cce6759a4c453616818de7936e769443b1e4856b29735aae10dd6e6cdc8b30d9",
+    installed_identity_version = 1L,
+    package_payload_sha256 = "47b8dbbf77ce34f53ebd889bb3891fc207135de4baa990813a39bcb401551b6b"
+  ))
   progress <- append(ordinary, list(tree = "b7ce750a75ebdde6f88b3662ddc252fc33454436"),
                      after = match("commit", names(ordinary)))
   progress$commit <- "87f0057bb5fcbdfc464cd48ac7b09d3944145838"
@@ -50,6 +61,51 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     decisions_grouped_report = 5L, decisions_grouped_manifest = 5L, decisions_occurrence = 1L,
     decisions_jev_executable = 10L, decisions_jev_report = 3L, decisions_jev_manifest = 3L,
     decisions_jev_physical = 3L))
+})
+
+test_that("ordinary Batch checks bounded identity metadata on the selected console", {
+  pin <- read_backend_pin()
+  expected <- pin$openai_comparative_ordinary
+  envelope <- list(schema_version = pin$schemas$control_envelope, command = "installed-identity",
+    status = "ok", run_id = NULL, run_status = NULL, artifacts = stats::setNames(list(), character()),
+    data = list(installed_identity_version = expected$installed_identity_version,
+                package_version = expected$version,
+                package_payload_sha256 = expected$package_payload_sha256), error = NULL)
+  encode <- function(value) jsonlite::toJSON(value, auto_unbox = TRUE, null = "null")
+  output <- encode(envelope)
+  calls <- list()
+  local_mocked_bindings(
+    find_backend_executable = function(executable) {
+      expect_null(executable)
+      "/resolved/judgmentllm"
+    },
+    run_backend_process = function(executable, args, timeout, max_output_bytes) {
+      calls[[length(calls) + 1L]] <<- list(executable, args, timeout, max_output_bytes)
+      list(status = 0L, stdout = if (identical(args, "--version")) {
+        paste("judgmentllm", expected$version)
+      } else output)
+    },
+    .package = "pairwiseLLM"
+  )
+  checked <- pairwise_check_ordinary_batch_backend(NULL, pin)
+  expect_identical(checked$executable, "/resolved/judgmentllm")
+  expect_identical(calls, list(
+    list(checked$executable, "--version", 5, 4096L),
+    list(checked$executable, c("installed-identity", "--json"), 5, 4096L)
+  ))
+  changed <- envelope
+  changed$data$package_payload_sha256 <- strrep("0", 64)
+  output <- encode(changed)
+  expect_error(pairwise_check_ordinary_batch_backend(NULL, pin),
+               class = "pairwisellm_batch_backend_build_mismatch")
+  for (fields in list(list(installed_identity_version = 2L), list(package_version = "0.1.0a2"),
+                      list(package_payload_sha256 = "private-output-sentinel"))) {
+    changed$data <- utils::modifyList(envelope$data, fields)
+    output <- encode(changed)
+    error <- expect_error(pairwise_check_ordinary_batch_backend(NULL, pin),
+                          class = "pairwisellm_batch_backend_identity_unavailable")
+    expect_false(grepl("private-output-sentinel", conditionMessage(error), fixed = TRUE))
+  }
 })
 
 test_that("missing and invalid backend selections diagnose their source", {

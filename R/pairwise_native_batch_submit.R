@@ -2,10 +2,10 @@
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
-#' @param executable Path to the installed JudgmentLLM console from the
-#'   `openai_comparative_ordinary` wheel in the package compatibility record.
-#'   Verify the wheel digest when installing it.
-#' @return A list with the original `reference`, expected `submission_backend`
+#' @param executable Installed console from the `openai_comparative_ordinary`
+#'   wheel in the package compatibility record. With `NULL`, use the discovery
+#'   order in [pairwisellm_backend()]. Verify the wheel digest at installation.
+#' @return A list with the original `reference`, verified `submission_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`,
 #'   and public Batch status `data`. Success includes `data$create_receipt`
 #'   for the original accepted job. Exit 3 preserves an unresolved outcome.
@@ -14,6 +14,9 @@
 #'   The #39 study preparation uses independent forced choices, native
 #'   winner output, cache off and an explicit 2,048-token output cap. Keep
 #'   the original store, RunSpec and source files in place for the first send.
+#'   The selected console must report the reviewed installed build fingerprint.
+#'   Use the same install for preparation, submission or recovery, collection
+#'   and scientific import. Earlier supported references can be reopened directly.
 #'
 #'   Set `OPENAI_API_KEY` in the invoking environment for the first send.
 #'   The launcher passes it only to the submitting CLI child. This works in
@@ -40,8 +43,7 @@ submit_pairwise_batch <- function(reference, executable = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   pairwise_require_ordinary_batch(ref)
   pin <- read_backend_pin()
-  pin$backend <- pin$openai_comparative_ordinary
-  backend <- check_installed_backend(executable, pin)
+  backend <- pairwise_check_ordinary_batch_backend(executable, pin)
   target <- pairwise_native_batch_target(ref, backend)
   pairwise_verify_ordinary_batch_route(target$manifest)
   command <- "batch submit"
@@ -68,8 +70,46 @@ submit_pairwise_batch <- function(reference, executable = NULL) {
       pairwise_native_batch_error("the original accepted create receipt")
     }
   }
-  list(reference = ref, submission_backend = pin$backend, exit_status = process$status,
+  list(reference = ref, submission_backend = pin$openai_comparative_ordinary, exit_status = process$status,
        status = report$status, run_status = report$run_status, data = report$data)
+}
+
+pairwise_check_ordinary_batch_backend <- function(executable, pin) {
+  ordinary <- pin$openai_comparative_ordinary
+  pin$backend <- ordinary
+  backend <- check_installed_backend(executable, pin)
+  command <- "installed-identity"
+  report <- tryCatch({
+    result <- run_backend_process(backend$executable, c(command, "--json"),
+                                  timeout = 5, max_output_bytes = 4096L)
+    if (identical(result$status, 0L)) parse_backend_control(result$stdout, command)
+  }, pairwisellm_backend_process_error = function(e) NULL,
+     pairwisellm_invalid_backend_control = function(e) NULL,
+     pairwisellm_unsupported_backend_schema = function(e) NULL)
+  reinstall <- paste0("Install the reviewed openai_comparative_ordinary wheel ",
+                      "from judgmentllm-compatibility.json and select its console ",
+                      "with `executable` or the pairwisellm.backend option.")
+  data <- report$data
+  if (!identical(report$status, "ok") || !is.null(report$error) ||
+      !is.null(report$run_id) || !is.null(report$run_status) || length(report$artifacts) ||
+      !identical(data[["installed_identity_version"]], ordinary$installed_identity_version) ||
+      !identical(data[["package_version"]], backend$version) ||
+      !pairwise_sha256(data[["package_payload_sha256"]])) {
+    stop(errorCondition(
+      paste("Could not verify the installed JudgmentLLM build for ordinary comparative Batch.", reinstall),
+      class = "pairwisellm_batch_backend_identity_unavailable"
+    ))
+  }
+  observed <- data[["package_payload_sha256"]]
+  if (!identical(observed, ordinary$package_payload_sha256)) {
+    stop(errorCondition(
+      sprintf("Wrong JudgmentLLM build for ordinary comparative Batch at version %s. %s",
+              backend$version, reinstall),
+      class = "pairwisellm_batch_backend_build_mismatch", package_version = backend$version,
+      expected_payload_sha256 = ordinary$package_payload_sha256, observed_payload_sha256 = observed
+    ))
+  }
+  backend
 }
 
 pairwise_batch_openai_key <- function() {
