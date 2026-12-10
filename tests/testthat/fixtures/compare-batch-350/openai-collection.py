@@ -56,9 +56,18 @@ elif action == "admit":
         service.set("native_comparative_fixture", False)
         service.set("comparative_read_only", True)
     assert not (root / "forbidden-io").exists()
-elif action == "settle":
+elif action in {"settle", "settle-with-failure"}:
     with service.connect() as db:
         db.execute("UPDATE jobs SET body=json_set(body,'$.status','completed') WHERE id='batch_1'")
+        if action == "settle-with-failure":
+            (member,) = args
+            ((original,),) = db.execute("SELECT body FROM files WHERE id='file-output_1'").fetchall()
+            rows = [json.loads(line) for line in original.splitlines()]
+            (row,) = [row for row in rows if row["custom_id"] == member]
+            row.update(response=None, error={"code": "request_failed", "message": "synthetic failure"})
+            body = "".join(json.dumps(row) + "\n" for row in rows).encode()
+            db.execute("UPDATE files SET body=?, declared=? WHERE id='file-output_1'",
+                       (body, len(body)))
 elif action == "read-only":
     service.set("comparative_read_only", True)
 elif action == "ordinary-wire":

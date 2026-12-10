@@ -13,6 +13,10 @@ consoles share version `0.1.0a3`. Verify the wheel digest before installing.
 
 ## Submit, recover and collect
 
+For interactive collection with JudgmentLLM #185, see the
+[POSIX progress guide](p4-openai-batch-progress.md). The example below
+uses the original #191 workflow.
+
 Follow the [native preparation example](p4-openai-native-preparation.md)
 for one GPT-6 Luna Responses shard on Linux. Use the #39 original criterion
 and prompt files, independent forced choices, the strict winner-only schema,

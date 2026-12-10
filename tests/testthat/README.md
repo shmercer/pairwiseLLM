@@ -355,6 +355,13 @@ The [ordinary #191 case](../../dev/migration/p4-openai-ordinary-batch.md)
 reuses that fixture with an explicit 2,048-token cap for Linux Luna. It
 checks child-only credentials, recovery before local projection, refusal
 of a replacement key before reads, and unresolved original acceptance.
+Issues #352 and #354 reserve 0066 for POSIX collection progress. It exercises
+the installed R launcher with bounded synthetic stderr and, when configured,
+the verified JudgmentLLM #185 console with an original synthetic job. See
+the [POSIX progress guide](../../dev/migration/p4-openai-batch-progress.md).
+Issue #352 reserves 0067 for the installed #191-to-#185 handoff of one
+disposable ordinary store. It checks original receipts, the provider ledger,
+and exact scientific, attempt and usage evidence across the two readers.
 
 Issue #368 extends 0056 and 0061 with ordinary file-backed crosswalk checks.
 0062 is the [opt-in scale fixture](../../dev/migration/p2-batch-import.md#file-backed-verification-368)

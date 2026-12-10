@@ -189,6 +189,7 @@ Collate:
     'pairwiseLLM-package.R'
     'pairwise_batch_crosswalk.R'
     'pairwise_batch_import.R'
+    'pairwise_batch_progress.R'
     'pairwise_batch_research.R'
     'pairwise_decisions_bound.R'
     'pairwise_decisions_import.R'
