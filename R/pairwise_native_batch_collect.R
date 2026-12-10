@@ -4,7 +4,8 @@
 #'   retained outside the store with the original R schedule.
 #' @param executable Path to the installed JudgmentLLM console from the
 #'   package compatibility record. Use `openai_comparative_ordinary` for
-#'   ordinary collection and `openai_comparative_collection` for sealed collection.
+#'   ordinary collection, `openai_comparative_collection` for sealed collection
+#'   or `openai_comparative_progress` for POSIX collection with progress.
 #' @param wait_seconds Optional finite overall wait in seconds, greater than
 #'   zero and at most 86,400. With `NULL`, collect in one pass.
 #' @param poll_interval_seconds Positive polling interval in seconds for an
@@ -13,6 +14,10 @@
 #' @param max_result_rows Maximum result rows per pass, an integer from 1 to 128.
 #' @param credential Use `"keyring"` (the default) for historical sealed jobs
 #'   or `"ordinary"` for jobs from [submit_pairwise_batch()].
+#' @param progress A logical scalar or `NULL` (default). `NULL` shows progress
+#'   in interactive POSIX R sessions with a capable console. Use `FALSE` for
+#'   quiet collection or `TRUE` to request progress in interactive R or in a
+#'   script. `TRUE` requires POSIX and a console advertising `--progress-jsonl`.
 #' @return A list with the original `reference`, expected `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 means pending or incomplete work.
@@ -30,7 +35,13 @@
 #'   JudgmentLLM builds share its version string.
 #'
 #'   A bounded wait polls the original job. A one-pass call collects ready
-#'   sources. Keep the original reference after pending work or interruption
+#'   sources. Progress appears as R messages with elapsed time and available
+#'   local counts. During a wait, JudgmentLLM can report at most once per
+#'   10 seconds between start and completion. Poll intervals and wait limits
+#'   control collection independently of reporting. Progress frames are
+#'   best effort. The terminal JSON and exit status determine the result,
+#'   including when exit 3 has zero missing local members or exit 0 includes
+#'   terminal failures. Keep the original reference after pending work or interruption
 #'   and call again using that reference. Use [pairwise_batch_status()] for
 #'   local inspection and [import_pairwise_batch_results()] with the original
 #'   schedule to read a verified cut, including after a partial exit.
@@ -39,8 +50,10 @@
 #' @export
 collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = NULL,
                                    poll_interval_seconds = 30, deadline_seconds = 30,
-                                   max_result_rows = 128L, credential = c("keyring", "ordinary")) {
+                                   max_result_rows = 128L, credential = c("keyring", "ordinary"),
+                                   progress = NULL) {
   credential <- match.arg(credential)
+  if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   if (!is.null(wait_seconds) &&
       (!pairwise_number(wait_seconds) || wait_seconds <= 0 || wait_seconds > 86400)) {
     pairwise_config_error("wait_seconds", "supply NULL or a positive wait of at most 86,400 seconds")
@@ -64,6 +77,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   if (!keyring) pairwise_require_ordinary_batch(ref)
   pin$backend <- if (keyring) pin$openai_comparative_collection else pin$openai_comparative_ordinary
   backend <- check_installed_backend(executable, pin)
+  stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   target <- pairwise_native_batch_target(ref, backend)
   if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest)
   seal <- if (keyring) paste0("--openai-keyring-seal=", ref$source_manifest_sha256)
@@ -74,6 +88,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     args <- c(args, "--wait", "--wait-seconds", pairwise_encode_json(wait_seconds),
               "--poll-interval-seconds", pairwise_encode_json(poll_interval_seconds))
   }
+  if (stream) args <- c(args, "--progress-jsonl")
   key <- if (!keyring) pairwise_batch_openai_key()
   if (!keyring && is.null(key)) {
     stop(errorCondition("Configure the original OPENAI_API_KEY for ordinary Batch collection.",
@@ -82,10 +97,33 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   # Allow the CLI to finish publishing its bounded pass and control response.
   process <- run_backend_process(backend$executable, args,
     timeout = (wait_seconds %||% deadline_seconds) + 30,
-    openai_key = key, openai_batch_keyring = keyring)
+    openai_key = key, openai_batch_keyring = keyring,
+    stderr_callback = if (stream) pairwise_batch_progress_reader())
   report <- pairwise_native_batch_control(process, "batch collect", ref, target)
-  list(reference = ref, collection_backend = pin$backend, exit_status = process$status,
+  list(reference = ref,
+       collection_backend = if (stream) pin$openai_comparative_progress else pin$backend,
+       exit_status = process$status,
        status = report$status, run_status = report$run_status, data = report$data)
+}
+
+pairwise_batch_progress_enabled <- function(progress, executable) {
+  if (identical(progress, FALSE) || (is.null(progress) && !interactive())) return(FALSE)
+  if (.Platform$OS.type == "unix") {
+    help <- tryCatch(run_backend_process(executable, c("batch", "collect", "--help"), timeout = 5),
+                     pairwisellm_backend_process_error = function(e) NULL)
+    if (identical(help$status, 0L) &&
+        grepl("(^|[[:space:]])--progress-jsonl([[:space:]]|$)", help$stdout, perl = TRUE)) {
+      return(TRUE)
+    }
+  }
+  if (isTRUE(progress)) {
+    stop(errorCondition(
+      paste("Batch progress requires POSIX and a JudgmentLLM console with --progress-jsonl.",
+            "Use the openai_comparative_progress wheel or set progress = FALSE."),
+      class = "pairwisellm_batch_progress_unavailable"
+    ))
+  }
+  FALSE
 }
 
 pairwise_native_batch_control <- function(process, command, ref, target) {

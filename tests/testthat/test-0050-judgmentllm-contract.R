@@ -17,6 +17,11 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   ordinary$commit <- "d4e55f6b772dc0530c172d1462fdabf0085c3ea3"
   ordinary$wheel_sha256 <- "30745f33b41556cd69486efef6c737d76ca0bb9c9514be36f64d2b84c6d8aace"
   expect_identical(pin$openai_comparative_ordinary, ordinary)
+  progress <- append(ordinary, list(tree = "b7ce750a75ebdde6f88b3662ddc252fc33454436"),
+                     after = match("commit", names(ordinary)))
+  progress$commit <- "87f0057bb5fcbdfc464cd48ac7b09d3944145838"
+  progress$wheel_sha256 <- "5bbe6f0873e7a83eca86a9d8ececc39bea046af8f2cb31bb95edcd80ba30cfd6"
+  expect_identical(pin$openai_comparative_progress, progress)
   previous <- pin$backend
   previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
   previous$wheel_sha256 <- "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"
@@ -33,7 +38,7 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   previous$commit <- "19a396b1fae974e4bdade73ab303688d5d2cbcbf"
   previous$wheel_sha256 <- "0b6b149a2f40da8f660d6720e0e1a8daff8b3c3c5a6a3c62c8a63d6a8cd933a1"
   expect_identical(pin$previous_backends$openai_preparation, previous)
-  expect_identical(pin$schemas, list(control_envelope = 1L, stderr_event = 1L,
+  expect_identical(pin$schemas, list(control_envelope = 1L, stderr_event = 1L, batch_progress_event = 1L,
     prepared_request_preview = 1L,
     batch_crosswalk = 1L, batch_crosswalk_file = 1L, batch_crosswalk_row = "batch-occurrence-link-v1",
     batch_audit = as.list(1:4), normalized_result = 1L,

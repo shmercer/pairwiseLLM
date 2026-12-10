@@ -11,7 +11,8 @@ collect_pairwise_batch(
   poll_interval_seconds = 30,
   deadline_seconds = 30,
   max_result_rows = 128L,
-  credential = c("keyring", "ordinary")
+  credential = c("keyring", "ordinary"),
+  progress = NULL
 )
 }
 \arguments{
@@ -20,7 +21,8 @@ retained outside the store with the original R schedule.}
 
 \item{executable}{Path to the installed JudgmentLLM console from the
 package compatibility record. Use \code{openai_comparative_ordinary} for
-ordinary collection and \code{openai_comparative_collection} for sealed collection.}
+ordinary collection, \code{openai_comparative_collection} for sealed collection
+or \code{openai_comparative_progress} for POSIX collection with progress.}
 
 \item{wait_seconds}{Optional finite overall wait in seconds, greater than
 zero and at most 86,400. With \code{NULL}, collect in one pass.}
@@ -34,6 +36,11 @@ overall wait. JudgmentLLM uses a minimum interval of 30 seconds.}
 
 \item{credential}{Use \code{"keyring"} (the default) for historical sealed jobs
 or \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
+
+\item{progress}{A logical scalar or \code{NULL} (default). \code{NULL} shows progress
+in interactive POSIX R sessions with a capable console. Use \code{FALSE} for
+quiet collection or \code{TRUE} to request progress in interactive R or in a
+script. \code{TRUE} requires POSIX and a console advertising \code{--progress-jsonl}.}
 }
 \value{
 A list with the original \code{reference}, expected \code{collection_backend}
@@ -58,7 +65,13 @@ Verify the wheel digest when provisioning the executable, since other
 JudgmentLLM builds share its version string.
 
 A bounded wait polls the original job. A one-pass call collects ready
-sources. Keep the original reference after pending work or interruption
+sources. Progress appears as R messages with elapsed time and available
+local counts. During a wait, JudgmentLLM can report at most once per
+10 seconds between start and completion. Poll intervals and wait limits
+control collection independently of reporting. Progress frames are
+best effort. The terminal JSON and exit status determine the result,
+including when exit 3 has zero missing local members or exit 0 includes
+terminal failures. Keep the original reference after pending work or interruption
 and call again using that reference. Use \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for
 local inspection and \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}} with the original
 schedule to read a verified cut, including after a partial exit.

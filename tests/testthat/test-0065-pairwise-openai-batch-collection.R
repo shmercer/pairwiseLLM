@@ -8,6 +8,10 @@ test_that("collection validates typed wait controls before invoking the backend"
   expect_error(collect_pairwise_batch(NULL, poll_interval_seconds = 0), "poll_interval_seconds")
   expect_error(collect_pairwise_batch(NULL, deadline_seconds = 31), "deadline_seconds")
   expect_error(collect_pairwise_batch(NULL, max_result_rows = 129L), "max_result_rows")
+  for (value in list(NA, 1L, "TRUE", c(TRUE, FALSE), logical(), matrix(TRUE))) {
+    expect_error(collect_pairwise_batch(NULL, progress = value), "progress",
+                 class = "pairwisellm_invalid_spec")
+  }
   expect_error(collect_pairwise_batch(NULL, wait_seconds = 86400),
                "original preparation reference", class = "pairwisellm_unverified_native_batch")
 })
@@ -229,19 +233,25 @@ test_that("the installed CLI collects the original receipt and admits its winner
 
   # The launcher enters the existing private transport fixture, which executes
   # the installed console. The admission override has already been disabled.
-  launcher <- file.path(folder, "synthetic console")
   bus <- "unix:path=/synthetic-batch-keyring-session"
-  writeLines(c("#!/bin/sh",
-    'if [ "$1" = batch ] && [ "$2" = collect ]; then',
-    paste('  [ "${DBUS_SESSION_BUS_ADDRESS-}" =', shQuote(bus), "] || exit 71"),
-    "else",
-    '  [ -z "${DBUS_SESSION_BUS_ADDRESS-}" ] || exit 71',
-    "fi",
-    paste("exec env JUDGMENTLLM_TEST_OPENAI_STUDY=1",
-    "JUDGMENTLLM_TEST_OPENAI_KEYRING=1", paste(shQuote(c(python, "-IB", fixture,
-      "cli", folder, console)), collapse = " "), '"$@"')), launcher, useBytes = TRUE)
-  Sys.chmod(launcher, "0700")
-  fresh <- function(..., error = FALSE) {
+  write_launcher <- function(name, console, fixture) {
+    launcher <- file.path(folder, name)
+    python <- file.path(dirname(console), "python")
+    writeLines(c("#!/bin/sh",
+      'if [ "$1" = batch ] && [ "$2" = collect ] && [ "$3" != --help ]; then',
+      paste('  [ "${DBUS_SESSION_BUS_ADDRESS-}" =', shQuote(bus), "] || exit 71"),
+      "else",
+      '  [ -z "${DBUS_SESSION_BUS_ADDRESS-}" ] || exit 71',
+      "fi",
+      '[ -z "${OPENAI_API_KEY+x}" ] || exit 72',
+      paste("exec env JUDGMENTLLM_TEST_OPENAI_STUDY=1",
+      "JUDGMENTLLM_TEST_OPENAI_KEYRING=1", paste(shQuote(c(python, "-IB", fixture,
+        "cli", folder, console)), collapse = " "), '"$@"')), launcher, useBytes = TRUE)
+    Sys.chmod(launcher, "0700")
+    launcher
+  }
+  launcher <- write_launcher("synthetic console", console, fixture)
+  fresh <- function(..., error = FALSE, executable = launcher, streaming = FALSE) {
     output <- tempfile("collection-", tmpdir = folder)
     process <- processx::run(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e",
       paste0("args <- commandArgs(TRUE); library(pairwiseLLM); original <- readRDS(args[1L]); ",
@@ -250,20 +260,28 @@ test_that("the installed CLI collects the original receipt and admits its winner
              "if (!inherits(out, 'error')) out$cut <- import_pairwise_batch_results(original$pairs, ",
              "original$reference$run_id, original$reference$store, ",
              "original$reference$source_manifest_sha256, args[3L]); saveRDS(out, args[4L])"),
-      saved, launcher, base_console, output, jsonlite::toJSON(list(...), auto_unbox = TRUE)),
+      saved, executable, base_console, output, jsonlite::toJSON(list(...), auto_unbox = TRUE)),
       env = c("current", R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep),
               OPENAI_API_KEY = "synthetic-must-be-filtered", DBUS_SESSION_BUS_ADDRESS = bus),
       error_on_status = FALSE, timeout = 60000L)
     expect_identical(process$status, 0L, info = process$stderr)
     out <- readRDS(output)
     if (!error) {
+      pin <- pairwiseLLM:::read_backend_pin()
       expect_identical(out$reference, ref)
-      expect_identical(out$collection_backend, pairwiseLLM:::read_backend_pin()$openai_comparative_collection)
+      expect_identical(out$collection_backend,
+                       if (streaming) pin$openai_comparative_progress else pin$openai_comparative_collection)
       expect_identical(out$cut$crosswalk, prepared$crosswalk)
       expect_identical(out$cut$scientific[names(pairs)], tibble::as_tibble(pairs))
       expect_identical(out$cut$audit$jobs[[1L]]$remote_id, "batch_1")
       expect_identical(p2_manifest_sha(prepared_ref), local_sha)
       expect_identical(receipt_hashes(), original_receipts)
+    }
+    if (streaming) {
+      expect_match(process$stderr, "Batch: Collection started", fixed = TRUE)
+      expect_match(process$stderr, "Batch: Collection settled", fixed = TRUE)
+    } else {
+      expect_identical(process$stderr, "")
     }
     out
   }
@@ -312,6 +330,15 @@ test_that("the installed CLI collects the original receipt and admits its winner
   expect_identical(settled$cut$model$pair_uid, pairs$pair_uid)
   expect_identical(build_bt_data(settled$cut$model), p2_frozen_binary())
   expect_identical(fresh()$cut$scientific, settled$cut$scientific)
+  expect_s3_class(fresh(progress = TRUE, error = TRUE), "pairwisellm_batch_progress_unavailable")
+  progress_console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_PROGRESS")
+  progress_fixture <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_PROGRESS_FIXTURE")
+  if (nzchar(progress_console) && nzchar(progress_fixture)) {
+    progress_launcher <- write_launcher("synthetic progress console", progress_console, progress_fixture)
+    streamed <- fresh(progress = TRUE, executable = progress_launcher, streaming = TRUE)
+    expect_identical(streamed$exit_status, 0L)
+    expect_identical(streamed$cut$scientific, settled$cut$scientific)
+  }
   expect_identical(Filter(function(event) event[1L] == "POST", events()), uploads)
   expect_identical(unlink(c(study$paths, config)), 0L)
   reopened <- import_pairwise_batch_results(pairs, ref$run_id, ref$store,

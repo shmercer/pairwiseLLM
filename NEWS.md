@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* Show native OpenAI comparative Batch collection progress by default in
+  interactive POSIX R sessions with the JudgmentLLM #185 console.
+  Set `progress = TRUE` in scripts or `progress = FALSE` for quiet collection (#352, #354).
 * Submit and recover an ordinary single-shard #39 GPT-6 Luna Responses Batch
   on Linux through JudgmentLLM #191. Collect the original job using its
   configured credential and import results against the saved R schedule (#352).

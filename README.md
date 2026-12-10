@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: b638efcf00924f4285805fd8e7e06bd9 -->
+<!-- README-source-md5: daf37ce4fe6f05665e1143a4dab3b337 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -39,6 +39,11 @@ development branch is preparing to move LLM provider execution to
 JudgmentLLM and may contain transitional or incompatible functionality.
 The [published documentation](https://shmercer.github.io/pairwiseLLM/)
 covers v1.6.0.
+
+The development function `collect_pairwise_batch()` shows local
+collection progress in interactive POSIX R sessions with the reviewed
+JudgmentLLM console. Use `progress = TRUE` in scripts or
+`progress = FALSE` for quiet collection.
 
 ## Installation
 
