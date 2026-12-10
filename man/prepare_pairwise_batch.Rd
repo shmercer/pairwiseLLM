@@ -40,8 +40,9 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
 \item{backend_pin}{Use \code{"openai_comparative_ordinary"} to prepare a
-single-shard Linux GPT-6 Luna run with the reviewed ordinary Batch
-wheel. The default uses the main offline preparation backend.}
+single-shard Linux OpenAI Responses run for \code{"gpt-6-luna"} or
+\code{"gpt-6.1-terra"} with the reviewed ordinary Batch wheel. The default
+uses the main offline preparation backend.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
@@ -66,7 +67,7 @@ installed CLI's plain local Batch status.
 
 Gemini uses the offline V16 format for the local provenance export.
 See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
-ordinary Linux GPT-6 Luna study route and receipt-backed collection.
+ordinary Linux Luna and Terra study routes and receipt-backed collection.
 Ordinary preparation and subsequent status on its saved reference
 verify the selected console's installed build fingerprint.
 

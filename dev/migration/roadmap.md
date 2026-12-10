@@ -103,8 +103,8 @@ covers the #39 Luna and Terra local preparation and fresh-session status.
 The [OpenAI Responses collection slice](p4-openai-native-collection.md)
 covers the bounded wait and scientific import for an already admitted job.
 The [ordinary OpenAI Responses slice](p4-openai-ordinary-batch.md) covers
-single-shard Linux Luna submit, local receipt recovery and collection with
-the original configured credential.
+single-shard Linux Luna and Terra submit at the 2,048-token cap, local receipt
+recovery and collection with the original configured credential.
 The [Anthropic Messages preparation slice](p4-anthropic-native-preparation.md)
 uses the same R workflow for #39 Haiku and Sonnet.
 The [Gemini Developer preparation slice](p4-gemini-native-preparation.md)

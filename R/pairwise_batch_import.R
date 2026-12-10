@@ -14,7 +14,8 @@
 #'   for scientific admission during import. An export still saves every
 #'   committed companion byte.
 #' @param backend_pin Use `"openai_comparative_ordinary"` with the reviewed
-#'   ordinary Batch wheel to import an earlier ordinary GPT-6 Luna reference.
+#'   ordinary Batch wheel to import an earlier reference for the capped
+#'   OpenAI Responses Luna or Terra study route.
 #'   Imports for references prepared with the ordinary pin select it by default.
 #'   Both verify the selected console's installed build fingerprint. Other
 #'   imports use the main backend by default.

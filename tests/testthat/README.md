@@ -352,9 +352,11 @@ Issue #352 reserves 0065 for [receipt-backed OpenAI Responses collection](../../
 Its opt-in installed case uses the pinned upstream private fixture for the
 synthetic accepted job and checks partial import and recovery in fresh R processes.
 The [ordinary #193 case](../../dev/migration/p4-openai-ordinary-batch.md)
-reuses that fixture with an explicit 2,048-token cap for Linux Luna. It
-checks child-only credentials, recovery before local projection, refusal
-of a replacement key before reads, and unresolved original acceptance.
+reuses that fixture with an explicit 2,048-token cap for Linux Luna and
+Terra. Both verify one upload and create, the strict winner-only request,
+child-only credentials, recovery before local projection, and refusal
+of a replacement key before reads. Luna also checks unresolved original
+acceptance. Terra negatives cover unsupported routes, caps and shard count.
 Issues #352 and #354 reserve 0066 for POSIX collection progress. It exercises
 the installed R launcher with bounded synthetic stderr and, when configured,
 the verified ordinary console with an original synthetic job. See

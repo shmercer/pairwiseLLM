@@ -16,7 +16,42 @@ test_that("collection validates typed wait controls before invoking the backend"
                "original preparation reference", class = "pairwisellm_unverified_native_batch")
 })
 
-test_that("ordinary installed Luna Batch recovers a capped submission and collects with its original key", {
+test_that("ordinary Terra preparation rejects unsupported settings before launching the backend", {
+  local_mocked_bindings(run_backend_process = function(...) stop("unexpected backend launch"),
+                        .package = "pairwiseLLM")
+  folder <- withr::local_tempdir()
+  study <- p4_study_spec(folder, "gpt-6.1-terra")
+  store <- file.path(folder, "unsupported")
+  prepare <- function(spec) {
+    prepare_pairwise_batch(spec, study$pairs, "001", store,
+                           backend_pin = "openai_comparative_ordinary")
+  }
+  for (generation in list(pairwise_generation(), pairwise_generation(max_output_tokens = 2047L),
+                          pairwise_generation(max_output_tokens = 2049L))) {
+    spec <- study$spec
+    spec$generation <- generation
+    expect_error(prepare(spec), "2,048 token cap", class = "pairwisellm_invalid_spec")
+    expect_false(file.exists(store))
+  }
+  spec <- study$spec
+  spec$model <- "gpt-6.1-terra-preview"
+  expect_error(prepare(spec), "exact #39 study model", class = "pairwisellm_invalid_spec")
+  spec <- study$spec
+  spec$endpoint <- "chat.completions"
+  expect_error(prepare(spec), class = "pairwisellm_invalid_spec")
+  spec <- study$spec
+  spec$prompt$structured_output <- "text"
+  expect_error(prepare(spec), class = "pairwisellm_invalid_spec")
+  expect_false(file.exists(store))
+})
+
+test_that("the ordinary route rejects a multi-shard Terra preparation", {
+  manifest <- list(generation = list(model = "gpt-6.1-terra"), batch_shard_count = 2L)
+  expect_error(pairwiseLLM:::pairwise_verify_ordinary_batch_route(manifest), "single-shard",
+               class = "pairwisellm_invalid_spec")
+})
+
+p4_check_ordinary_batch <- function(model) {
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
   console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY")
   fixture <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY_FIXTURE")
@@ -29,7 +64,7 @@ test_that("ordinary installed Luna Batch recovers a capped submission and collec
   ordinary_pin <- pairwiseLLM:::read_backend_pin()$openai_comparative_ordinary
   prepare <- function(disposition, cut = FALSE) {
     folder <- withr::local_tempdir(pattern = "ordinary Batch caf\u00e9 ; ", .local_envir = parent.frame())
-    study <- p4_study_spec(folder)
+    study <- p4_study_spec(folder, model)
     pairs <- study$pairs[1:3, ]
     unlink(study$spec$pairs)
     write_pairwise_pairs(pairs, study$spec$pairs)
@@ -37,6 +72,10 @@ test_that("ordinary installed Luna Batch recovers a capped submission and collec
     prepared <- prepare_pairwise_batch(study$spec, pairs, "001", store, console,
                                        backend_pin = "openai_comparative_ordinary")
     ref <- prepared$reference
+    expect_identical(ref$kind, "pairwise_openai_responses_batch")
+    expect_identical(ref$backend, ordinary_pin)
+    expect_identical(prepared$data$batch$jobs, 1L)
+    expect_identical(prepared$data$batch$accepted_jobs, 0L)
     saved <- file.path(folder, "original.rds")
     saveRDS(list(pairs = pairs, reference = ref), saved)
     env <- c(PATH = Sys.getenv("PATH"), HOME = folder, TMPDIR = tempdir(), LC_ALL = "C.UTF-8",
@@ -113,7 +152,7 @@ test_that("ordinary installed Luna Batch recovers a capped submission and collec
   expect_length(receipts, 2L)
   hashes <- vapply(receipts, p2_manifest_sha, "")
   expect_false(any(grepl("approval|budget", basename(files))))
-  uploaded <- jsonlite::parse_json(accepted$drive("ordinary-wire"))
+  uploaded <- jsonlite::parse_json(accepted$drive("ordinary-wire", model))
   expect_identical(names(uploaded), vapply(accepted$crosswalk, `[[`, "", "member_key"))
   expect_identical(unname(unlist(uploaded)), rep(2048L, 3L))
 
@@ -156,6 +195,7 @@ test_that("ordinary installed Luna Batch recovers a capped submission and collec
   expect_identical(settled$cut$scientific$winner_id, c("001", "001", "002"))
   expect_identical(settled$cut$scientific$winner_pos, c(1L, 2L, 2L))
   expect_true(all(is.na(settled$cut$scientific[c("p_left", "p_right", "p_tie", "confidence")])))
+  expect_identical(settled$cut$scientific$status, rep("accepted", 3L))
   expect_identical(settled$cut$model$pair_uid, accepted$pairs$pair_uid)
   expect_identical(build_bt_data(settled$cut$model), p2_frozen_binary())
   expect_identical(vapply(receipts, p2_manifest_sha, ""), hashes)
@@ -164,18 +204,28 @@ test_that("ordinary installed Luna Batch recovers a capped submission and collec
   expect_true(any(vapply(events, identical, logical(1L), c("GET", "/v1/batches/batch_1"))))
   accepted$drive("ordinary-privacy")
 
-  unknown <- prepare("lose-create-ack")
-  unclear <- unknown$fresh("submit", original_key)
-  expect_identical(unclear$exit_status, 3L)
-  expect_identical(unclear$status, "partial")
-  expect_identical(unclear$reference, unknown$ref)
-  expect_null(unclear$data$create_receipt)
-  expect_identical(unclear$data$batch$unresolved_operations, 1L)
-  expect_identical(unknown$events(), sent)
-  expect_identical(unknown$fresh("submit")$data, unclear$data)
-  expect_identical(unknown$fresh("submit", original_key)$data, unclear$data)
-  expect_identical(unknown$events(), sent)
-  unknown$drive("ordinary-privacy")
+  if (identical(model, "gpt-6-luna")) {
+    unknown <- prepare("lose-create-ack")
+    unclear <- unknown$fresh("submit", original_key)
+    expect_identical(unclear$exit_status, 3L)
+    expect_identical(unclear$status, "partial")
+    expect_identical(unclear$reference, unknown$ref)
+    expect_null(unclear$data$create_receipt)
+    expect_identical(unclear$data$batch$unresolved_operations, 1L)
+    expect_identical(unknown$events(), sent)
+    expect_identical(unknown$fresh("submit")$data, unclear$data)
+    expect_identical(unknown$fresh("submit", original_key)$data, unclear$data)
+    expect_identical(unknown$events(), sent)
+    unknown$drive("ordinary-privacy")
+  }
+}
+
+test_that("ordinary installed Luna Batch recovers a capped submission and collects with its original key", {
+  p4_check_ordinary_batch("gpt-6-luna")
+})
+
+test_that("ordinary installed Terra Batch recovers a capped submission and imports its original comparisons", {
+  p4_check_ordinary_batch("gpt-6.1-terra")
 })
 
 test_that("the installed CLI collects the original receipt and admits its winner-only cuts", {

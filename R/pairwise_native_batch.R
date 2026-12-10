@@ -20,8 +20,9 @@
 #'   `prepare_pairwise_batch()`. Save it with the R schedule outside the store.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @param backend_pin Use `"openai_comparative_ordinary"` to prepare a
-#'   single-shard Linux GPT-6 Luna run with the reviewed ordinary Batch
-#'   wheel. The default uses the main offline preparation backend.
+#'   single-shard Linux OpenAI Responses run for `"gpt-6-luna"` or
+#'   `"gpt-6.1-terra"` with the reviewed ordinary Batch wheel. The default
+#'   uses the main offline preparation backend.
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -36,7 +37,7 @@
 #'
 #'   Gemini uses the offline V16 format for the local provenance export.
 #'   See [submit_pairwise_batch()] and [collect_pairwise_batch()] for the
-#'   ordinary Linux GPT-6 Luna study route and receipt-backed collection.
+#'   ordinary Linux Luna and Terra study routes and receipt-backed collection.
 #'   Ordinary preparation and subsequent status on its saved reference
 #'   verify the selected console's installed build fingerprint.
 #'
@@ -71,8 +72,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   pin <- read_backend_pin()
   backend <- if (ordinary) {
     pairwise_require_ordinary_batch(list(kind = route$kind))
-    if (!identical(wire$model, "gpt-6-luna")) {
-      pairwise_config_error("spec", "use the GPT-6 Luna Responses model for ordinary comparative Batch")
+    if (!wire$model %in% pairwise_ordinary_batch_models) {
+      pairwise_config_error("spec",
+        "use gpt-6-luna or gpt-6.1-terra on OpenAI Responses for ordinary comparative Batch")
     }
     pairwise_check_ordinary_batch_backend(executable, pin)
   } else {
