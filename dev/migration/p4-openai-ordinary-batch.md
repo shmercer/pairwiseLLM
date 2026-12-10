@@ -21,11 +21,12 @@ its console.
 ## Submit, recover and collect
 
 Follow the [native preparation example](p4-openai-native-preparation.md)
-for one GPT-6 Luna Responses shard on Linux. Use the #39 original criterion
-and prompt files, independent forced choices, the strict winner-only schema,
-cache off and the explicit 2,048-token output cap. Save the reference and
-original R schedule together outside the store. Keep the store, RunSpec and
-sealed source files in their original locations.
+for one OpenAI Responses shard on Linux with `gpt-6-luna` or
+`gpt-6.1-terra`. Use the #39 original criterion and prompt files,
+independent forced choices, the strict winner-only schema, cache off and
+the explicit 2,048-token output cap. Save the reference and original R
+schedule together outside the store. Keep the store, RunSpec and sealed
+source files in their original locations.
 
 ```r
 prepared <- prepare_pairwise_batch(
@@ -89,17 +90,22 @@ schedule, preparation seal and occurrence crosswalk.
 
 ## Review scope
 
-The installed R fixture covers one Linux GPT-6 Luna study slice at the
-explicit 2,048-token cap. The outputs are synthetic. Uncapped requests,
-other ordinary model and provider routes, other platforms, real credential
-and provider behavior, and full qualification are outside this evidence.
+The installed R fixture in 0065 covers one Linux study slice per model at the
+explicit 2,048-token cap. It verifies the uploaded Responses route and strict
+winner-only schema, one upload and create per accepted job, and recovery of
+the original receipt in a fresh uncredentialed process. Collection and
+import preserve the original, reversed and repeated occurrences and their
+frozen binary rows. The outcomes are synthetic. Live provider behavior and
+cross-platform qualification require separate evidence.
 
-For the focused installed identity check, install pairwiseLLM with tests
+For the focused installed checks, install pairwiseLLM with tests
 and use the [Linux socket filter](p1-installed-check.md), a task-specific
 `TMPDIR` and a clean environment. Set `PAIRWISELLM_TEST_OPENAI_ORDINARY`
 to the verified #193 console and `PAIRWISELLM_TEST_OPENAI_ORDINARY_FIXTURE`
-to `scripts/openai_batch_fixture.py` from its reviewed source.
-Set `PAIRWISELLM_TEST_OPENAI_EARLIER` to the #191 console and
+to `scripts/openai_batch_fixture.py` from its reviewed source. Run
+`testthat::test_package("pairwiseLLM", filter = "^0065-")` for the ordinary
+Luna and Terra runs. For the installed identity check in 0067, also set
+`PAIRWISELLM_TEST_OPENAI_EARLIER` to the #191 console and
 `PAIRWISELLM_TEST_OPENAI_ALTERNATE` to the earlier identity-enabled review
 build with wheel SHA-256 `82583381caed86ad5ef94b183102ca1c37ec4dc8e4e123218cd503a76bee275`.
 Run `testthat::test_package("pairwiseLLM", filter = "^0067-")`.

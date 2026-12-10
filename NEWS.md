@@ -4,9 +4,10 @@
   interactive POSIX R sessions with the reviewed console for the route.
   Set `progress = TRUE` in scripts or `progress = FALSE` for quiet collection (#352, #354).
 * Use one reviewed JudgmentLLM #193 install for ordinary single-shard #39
-  GPT-6 Luna Responses Batch on Linux. Verify the build fingerprint during
-  ordinary preparation, submission, recovery, collection and scientific
-  import. Earlier supported references and receipts can be reopened (#352, #354).
+  Luna and Terra Responses Batch on Linux with the 2,048-token cap. Verify
+  the build fingerprint during ordinary preparation, submission, recovery,
+  collection and scientific import. Earlier supported references and receipts
+  can be reopened (#352, #354).
 * Collect an already admitted #39 OpenAI Responses native comparative Batch
   from its original receipt with the separately pinned JudgmentLLM CLI.
   Bounded waits return partial status for import against the saved schedule (#352).

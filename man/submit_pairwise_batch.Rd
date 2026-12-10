@@ -25,7 +25,8 @@ Submit or recover an ordinary OpenAI comparative Batch job
 }
 \details{
 This explicitly invokes the installed \verb{batch submit} once on
-Linux for an original single-shard GPT-6 Luna Responses preparation.
+Linux for an original single-shard OpenAI Responses preparation with
+\code{"gpt-6-luna"} or \code{"gpt-6.1-terra"}.
 The #39 study preparation uses independent forced choices, native
 winner output, cache off and an explicit 2,048-token output cap. Keep
 the original store, RunSpec and source files in place for the first send.

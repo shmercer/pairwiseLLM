@@ -71,13 +71,26 @@ elif action in {"settle", "settle-with-failure"}:
 elif action == "read-only":
     service.set("comparative_read_only", True)
 elif action == "ordinary-wire":
+    (model,) = args
     with service.connect() as db:
         ((upload,),) = db.execute("SELECT body FROM files WHERE purpose='batch'").fetchall()
         assert db.execute("SELECT id FROM jobs").fetchall() == [("batch_1",)]
     rows = [json.loads(line) for line in upload.splitlines()]
-    assert all(row["url"] == "/v1/responses" for row in rows)
-    assert all(row["body"]["model"] == "gpt-6-luna" for row in rows)
-    assert all(row["body"]["text"]["format"]["strict"] is True for row in rows)
+    for row in rows:
+        assert row["method"] == "POST" and row["url"] == "/v1/responses"
+        body = row["body"]
+        assert body["model"] == model
+        assert not {"reasoning", "temperature", "top_p"}.intersection(body)
+        assert body["service_tier"] == "default"
+        assert body["prompt_cache_options"] == {"mode": "explicit"}
+        format_ = body["text"]["format"]
+        assert format_["type"] == "json_schema" and format_["strict"] is True
+        schema = format_["schema"]
+        assert schema["type"] == "object" and schema["additionalProperties"] is False
+        assert schema["required"] == ["winner_id"]
+        assert schema["properties"] == {
+            "winner_id": {"type": "string", "enum": ["essay_01", "essay_02"]}
+        }
     print(json.dumps({row["custom_id"]: row["body"]["max_output_tokens"] for row in rows}))
 elif action == "ordinary-privacy":
     from hashlib import sha256

@@ -10,7 +10,8 @@
 #'   and public Batch status `data`. Success includes `data$create_receipt`
 #'   for the original accepted job. Exit 3 preserves an unresolved outcome.
 #' @details This explicitly invokes the installed `batch submit` once on
-#'   Linux for an original single-shard GPT-6 Luna Responses preparation.
+#'   Linux for an original single-shard OpenAI Responses preparation with
+#'   `"gpt-6-luna"` or `"gpt-6.1-terra"`.
 #'   The #39 study preparation uses independent forced choices, native
 #'   winner output, cache off and an explicit 2,048-token output cap. Keep
 #'   the original store, RunSpec and source files in place for the first send.
@@ -124,9 +125,12 @@ pairwise_require_ordinary_batch <- function(ref) {
   }
 }
 
+pairwise_ordinary_batch_models <- c("gpt-6-luna", "gpt-6.1-terra")
+
 pairwise_verify_ordinary_batch_route <- function(manifest) {
-  if (!identical(manifest$generation$model, "gpt-6-luna") ||
+  if (!manifest$generation$model %in% pairwise_ordinary_batch_models ||
       !identical(manifest$batch_shard_count, 1L)) {
-    pairwise_config_error("reference", "use a single-shard GPT-6 Luna Responses comparative Batch preparation")
+    pairwise_config_error("reference",
+      "use a single-shard OpenAI Responses comparative Batch preparation for gpt-6-luna or gpt-6.1-terra")
   }
 }
