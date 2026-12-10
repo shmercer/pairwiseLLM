@@ -112,7 +112,7 @@ repeated comparisons.
 ## Historical installed artifact evidence
 
 The original [JudgmentLLM #191](https://github.com/shmercer/judgmentllm/pull/191)
-wheel is recorded under `previous_backends` with merge
+wheel is recorded as `openai_comparative_ordinary_previous` with merge
 `d4e55f6b772dc0530c172d1462fdabf0085c3ea3`.
 
 The three builds used CPython 3.11.18, uv 0.13.6 and hashed build

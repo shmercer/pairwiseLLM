@@ -29,6 +29,14 @@
     "installed_identity_version": 1,
     "package_payload_sha256": "47b8dbbf77ce34f53ebd889bb3891fc207135de4baa990813a39bcb401551b6b"
   },
+  "openai_comparative_ordinary_previous": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "d4e55f6b772dc0530c172d1462fdabf0085c3ea3",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "30745f33b41556cd69486efef6c737d76ca0bb9c9514be36f64d2b84c6d8aace"
+  },
   "openai_comparative_progress": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
@@ -39,14 +47,6 @@
     "wheel_sha256": "5bbe6f0873e7a83eca86a9d8ececc39bea046af8f2cb31bb95edcd80ba30cfd6"
   },
   "previous_backends": {
-    "openai_comparative_ordinary": {
-      "name": "judgmentllm",
-      "version": "0.1.0a3",
-      "commit": "d4e55f6b772dc0530c172d1462fdabf0085c3ea3",
-      "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
-      "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
-      "wheel_sha256": "30745f33b41556cd69486efef6c737d76ca0bb9c9514be36f64d2b84c6d8aace"
-    },
     "grouped_decisions_preparation": {
       "name": "judgmentllm",
       "version": "0.1.0a3",

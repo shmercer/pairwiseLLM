@@ -16,7 +16,9 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   ordinary <- collection
   ordinary$commit <- "d4e55f6b772dc0530c172d1462fdabf0085c3ea3"
   ordinary$wheel_sha256 <- "30745f33b41556cd69486efef6c737d76ca0bb9c9514be36f64d2b84c6d8aace"
-  expect_identical(pin$previous_backends$openai_comparative_ordinary, ordinary)
+  expect_identical(pin$openai_comparative_ordinary_previous, ordinary)
+  expect_named(pin$previous_backends, c("grouped_decisions_preparation",
+    "batch_occurrence_crosswalk", "gemini_preparation", "anthropic_preparation", "openai_preparation"))
   expect_identical(pin$openai_comparative_ordinary, list(
     name = "judgmentllm", version = "0.1.0a3",
     commit = "3903c6c737f035c3f8d5c5f80d59c6536e5e1ab6",
