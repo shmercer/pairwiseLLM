@@ -4,6 +4,7 @@
 #ifdef __linux__
 #include <string.h>
 int read_retained_file(char *path, const char *limit);
+int write_retained_reference(const char *store, const char *path, const char *bytes);
 #endif
 
 /* processx supplies its poll connection as fd 3. Keep launch status out of
@@ -22,6 +23,8 @@ int main(int argc, char *argv[])
 #ifdef __linux__
     if (argc == 4 && strcmp(argv[1], "--read-retained") == 0)
         return read_retained_file(argv[2], argv[3]);
+    if (argc == 5 && strcmp(argv[1], "--write-reference") == 0)
+        return write_retained_reference(argv[2], argv[3], argv[4]);
 #endif
     if (argc < 2 || argv[1][0] != '/' ||
         fcntl(3, F_SETFD, FD_CLOEXEC) == -1 || !notify(1))

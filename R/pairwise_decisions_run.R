@@ -102,6 +102,10 @@ pairwise_decisions_run_error <- function(part) {
 
 pairwise_decisions_read_run_ref <- function(reference, read_bytes = pairwise_decisions_read_bytes) {
   ref <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"), read_bytes = read_bytes)
+  pairwise_decisions_validate_run_ref(ref)
+}
+
+pairwise_decisions_validate_run_ref <- function(ref) {
   fields <- c("kind", "schema_version", "backend", "run_id", "store", "source_manifest_sha256",
               "schedule_file", "configuration_sha256", "schedule_sha256")
   pin <- read_backend_pin()
