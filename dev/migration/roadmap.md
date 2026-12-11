@@ -182,9 +182,10 @@ adds the two exact #39 Flash models and verifies members across sealed shards.
   disposition and evidence scope. Test both orientations with R-generated
   specs and verify ingestion, audit and appropriate recovery. Leave
   reasoning, temperature and top-p at provider defaults for actual study
-  conditions as specified. Test non-default controls separately, and assess
-  supported cache benefit with evidence or record an explicit off
-  disposition. Compare the precise scope of prior provider evidence before
+  conditions as specified. Verify support for every applicable provider-specific
+  reasoning effort in native structured Batch, keeping omission distinct from
+  an explicitly requested default. Assess supported cache benefit with
+  evidence or record an explicit off disposition. Compare the precise scope of prior provider evidence before
   reuse. Record unresolved scope and unavailable parity, including
   Together.ai and Ollama, in the study and general release decisions.
   Require ordinary public R execution, compatible backend discovery, configured
@@ -192,6 +193,8 @@ adds the two exact #39 Flash models and verifies members across sealed shards.
   and physical usage retrieval. Reuse applicable evidence rather than require
   exhaustive paid factorial qualification. No additional scale gate applies
   to current-study P6. Any new live evidence requires separate authorization.
+  Production student data still requires the separate explicit maintainer
+  go/no-go recorded in [JudgmentLLM #112](https://github.com/shmercer/judgmentLLM/issues/112).
 
 | Accepted study route | Exact models | Execution |
 | --- | --- | --- |
