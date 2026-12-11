@@ -1,10 +1,11 @@
-#' Collect an original OpenAI Responses comparative Batch job
+#' Collect an original native comparative Batch job
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
 #' @param executable Path to the installed JudgmentLLM console from the
 #'   package compatibility record. Use `openai_comparative_ordinary` for
-#'   ordinary collection, `openai_comparative_collection` for sealed collection
+#'   ordinary OpenAI collection, `anthropic_comparative_ordinary` for ordinary
+#'   Anthropic collection, `openai_comparative_collection` for sealed collection
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
 #'   With `NULL`, use the discovery order in [pairwisellm_backend()].
 #' @param wait_seconds Optional finite overall wait in seconds, greater than
@@ -19,6 +20,9 @@
 #'   in interactive POSIX R sessions with a capable console. Use `FALSE` for
 #'   quiet collection or `TRUE` to request progress in interactive R or in a
 #'   script. `TRUE` requires POSIX and a console advertising `--progress-jsonl`.
+#' @param pairs The original scientific schedule, required for Anthropic Messages.
+#' @param create_proof For Anthropic Messages, the complete `data$create_proof`
+#'   saved from [submit_pairwise_batch()].
 #' @return A list with the original `reference`, `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 means pending or incomplete work.
@@ -35,6 +39,13 @@
 #'   Verify the wheel digest when provisioning the executable. Ordinary
 #'   collection checks the selected console's installed build fingerprint
 #'   in both quiet and progress modes.
+#'
+#'   For Anthropic, use `credential = "ordinary"` and the original
+#'   `ANTHROPIC_API_KEY`. R checks the original schedule and exact saved proof
+#'   with an uncredentialed, read-only command before looking up the key.
+#'   The collection child receives the expected proof commitment and verifies
+#'   it against the job before provider reads. R checks the echoed commitment.
+#'   A partial interruption before the job check can omit the echo.
 #'
 #'   A bounded wait polls the original job. A one-pass call collects ready
 #'   sources. Progress appears as R messages with elapsed time and available
@@ -53,7 +64,7 @@
 collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = NULL,
                                    poll_interval_seconds = 30, deadline_seconds = 30,
                                    max_result_rows = 128L, credential = c("keyring", "ordinary"),
-                                   progress = NULL) {
+                                   progress = NULL, pairs = NULL, create_proof = NULL) {
   credential <- match.arg(credential)
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   if (!is.null(wait_seconds) &&
@@ -71,20 +82,39 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     pairwise_config_error("max_result_rows", "supply at most 128 result rows per pass")
   }
   ref <- pairwise_verify_native_batch_reference(reference)
-  if (!identical(ref$kind, pairwise_native_batch_routes$openai$kind)) {
-    pairwise_config_error("reference", "supply an original OpenAI Responses comparative Batch reference")
-  }
   pin <- read_backend_pin()
   keyring <- identical(credential, "keyring")
-  if (!keyring) pairwise_require_ordinary_batch(ref)
-  pin$backend <- if (keyring) pin$openai_comparative_collection else pin$openai_comparative_ordinary
-  backend <- if (keyring) check_installed_backend(executable, pin) else
-    pairwise_check_ordinary_batch_backend(executable, pin)
-  stream <- pairwise_batch_progress_enabled(progress, backend$executable)
+  anthropic <- pairwise_is_anthropic_batch(ref)
+  if (anthropic) {
+    if (keyring) pairwise_config_error("credential", "use ordinary for Anthropic Messages Batch")
+    schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
+    if (is.null(create_proof)) {
+      pairwise_config_error("create_proof", "supply the original proof returned by submit_pairwise_batch()")
+    }
+    chosen <- pin$anthropic_comparative_ordinary
+    backend <- pairwise_check_anthropic_batch_backend(executable, pin)
+  } else {
+    if (!identical(ref$kind, pairwise_native_batch_routes$openai$kind)) {
+      pairwise_config_error("reference", "supply an original OpenAI Responses or Anthropic Messages Batch reference")
+    }
+    if (!is.null(create_proof)) pairwise_config_error("create_proof", "use only with Anthropic Messages Batch")
+    if (!keyring) pairwise_require_ordinary_batch(ref)
+    chosen <- if (keyring) pin$openai_comparative_collection else pin$openai_comparative_ordinary
+    pin$backend <- chosen
+    backend <- if (keyring) check_installed_backend(executable, pin) else
+      pairwise_check_ordinary_batch_backend(executable, pin)
+  }
   target <- pairwise_native_batch_target(ref, backend)
-  if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest)
+  expected <- NULL
+  if (anthropic) {
+    pairwise_verify_anthropic_batch_scope(target$manifest)
+    pairwise_batch_verify_schedule(target$manifest, schedule)
+    proof <- pairwise_anthropic_batch_proof(backend, ref, target, chosen$create_proof_version, create_proof)
+    expected <- paste0("--expected-create-proof-sha256=", proof$create_proof_sha256)
+  } else if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest)
+  stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   seal <- if (keyring) paste0("--openai-keyring-seal=", ref$source_manifest_sha256)
-  args <- c("batch", "collect", target$args, seal,
+  args <- c("batch", "collect", target$args, seal, expected,
             "--deadline-seconds", pairwise_encode_json(deadline_seconds),
             "--max-result-rows", as.character(max_result_rows))
   if (!is.null(wait_seconds)) {
@@ -92,19 +122,32 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
               "--poll-interval-seconds", pairwise_encode_json(poll_interval_seconds))
   }
   if (stream) args <- c(args, "--progress-jsonl")
-  key <- if (!keyring) pairwise_batch_openai_key()
+  key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
+  key <- if (anthropic) pairwise_batch_key(key_name) else if (!keyring) pairwise_batch_openai_key()
   if (!keyring && is.null(key)) {
-    stop(errorCondition("Configure the original OPENAI_API_KEY for ordinary Batch collection.",
+    stop(errorCondition(sprintf("Configure the original %s for ordinary Batch collection.", key_name),
                         class = "pairwisellm_batch_collection_missing_key"))
   }
   # Allow the CLI to finish publishing its bounded pass and control response.
-  process <- run_backend_process(backend$executable, args,
-    timeout = (wait_seconds %||% deadline_seconds) + 30,
-    openai_key = key, openai_batch_keyring = keyring,
-    stderr_callback = if (stream) pairwise_batch_progress_reader())
+  timeout <- (wait_seconds %||% deadline_seconds) + 30
+  reader <- if (stream) pairwise_batch_progress_reader()
+  process <- if (anthropic) {
+    run_backend_process(backend$executable, args, timeout = timeout,
+                        anthropic_key = key, stderr_callback = reader)
+  } else {
+    run_backend_process(backend$executable, args, timeout = timeout, openai_key = key,
+                        openai_batch_keyring = keyring, stderr_callback = reader)
+  }
   report <- pairwise_native_batch_control(process, "batch collect", ref, target)
+  if (anthropic) {
+    echo <- report$data[["create_proof_sha256"]]
+    if (!(is.null(echo) && identical(report$status, "partial")) &&
+        !identical(echo, proof$create_proof_sha256)) {
+      pairwise_native_batch_error("the original Anthropic create proof in the collection response")
+    }
+  }
   list(reference = ref,
-       collection_backend = if (keyring && stream) pin$openai_comparative_progress else pin$backend,
+       collection_backend = if (keyring && stream) pin$openai_comparative_progress else chosen,
        exit_status = process$status,
        status = report$status, run_status = report$run_status, data = report$data)
 }

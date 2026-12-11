@@ -14,7 +14,8 @@ import_pairwise_batch_results(
   executable = NULL,
   research_dir = NULL,
   include_audit = TRUE,
-  backend_pin = c("default", "openai_comparative_ordinary"),
+  backend_pin = c("default", "openai_comparative_ordinary",
+    "anthropic_comparative_ordinary"),
   reference = NULL,
   result_cut = NULL
 )
@@ -51,7 +52,9 @@ committed companion byte.}
 \item{backend_pin}{Use \code{"openai_comparative_ordinary"} with the reviewed
 ordinary Batch wheel to import an earlier reference for the capped
 OpenAI Responses Luna or Terra study route.
-Imports for references prepared with the ordinary pin select it by default.
+Use \code{"anthropic_comparative_ordinary"} for the bounded Haiku and Sonnet
+route. Coordinate imports for stores prepared with either ordinary pin
+select that pin by default.
 Both verify the selected console's installed build fingerprint. Other
 coordinate imports use the main backend by default. Omit \code{backend_pin}
 with \code{reference}. The reference form uses the reviewed result reader.}
@@ -93,6 +96,7 @@ Any requested \code{research_dir} must also be outside the execution store.
 has an admitted result. \code{provenance$run_status} is \code{NULL} for a saved cut.
 A saved partial cut keeps its original evidence after the run advances.
 Inspect \code{scientific$status} before treating the evidence as a complete analysis.
+For an ordinary Anthropic cut, use the reviewed Anthropic console.
 
 The coordinate form publishes an immutable Batch provenance export and
 verifies the file-backed crosswalk for that audit cut. The recorded seal authenticates the preparation
@@ -111,7 +115,9 @@ leave the affected occurrence unresolved. A verified tie stays outside the
 binary model input. Reimporting unchanged cuts yields the same scientific
 evidence.
 The import preserves the explicit winner, independent confidence and both
-probability orientations. Provider usage and cost belong to the member receipt.
+probability orientations when supplied. Native Anthropic winner-only rows
+have missing probabilities and confidence. Provider usage and cost belong
+to the physical member receipt.
 }
 \seealso{
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=build_bt_data]{build_bt_data()}}

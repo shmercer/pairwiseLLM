@@ -11,7 +11,8 @@ prepare_pairwise_batch(
   run_id,
   store,
   executable = NULL,
-  backend_pin = c("default", "openai_comparative_ordinary")
+  backend_pin = c("default", "openai_comparative_ordinary",
+    "anthropic_comparative_ordinary")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -24,8 +25,11 @@ mechanism \code{"openai.responses.text.format"}, or \code{"claude-haiku-5-5"} or
 \code{"anthropic.messages.output_config.format"}, or \code{"gemini-3.5-flash-lite"}
 or \code{"gemini-3.8-flash"} on Gemini Developer \code{"models.generate_content"}
 with mechanism \code{"gemini.generate_content.response_json_schema"}. Use the
-original #39 criterion and prompt files, explicit \code{"native"} output, cache \code{"off"},
-independent forced choices and a 2,048 token cap. Leave reasoning,
+original #39 criterion and prompt files, explicit \code{"native"} output,
+cache \code{"off"} and independent forced choices. Use a 2,048-token cap for
+offline preparation and the ordinary OpenAI route. The ordinary Anthropic
+pin accepts 1 to 2,048 output tokens and optional adaptive reasoning with
+effort \code{"low"}, \code{"medium"}, \code{"high"}, \code{"xhigh"} or \code{"max"}. Leave
 temperature, top-p and service tier unset. For Anthropic and Gemini, leave
 account scope unset, keep output ordered together, and omit
 \code{strict_capabilities} or set it to \code{FALSE}. Use default concurrency for Gemini.}
@@ -41,8 +45,10 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 
 \item{backend_pin}{Use \code{"openai_comparative_ordinary"} to prepare a
 single-shard Linux OpenAI Responses run for \code{"gpt-6-luna"} or
-\code{"gpt-6.1-terra"} with the reviewed ordinary Batch wheel. The default
-uses the main offline preparation backend.}
+\code{"gpt-6.1-terra"}. Use \code{"anthropic_comparative_ordinary"} for one
+Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
+original Anthropic create request to 100,000 bytes. The default uses the
+main offline preparation backend.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
@@ -60,14 +66,14 @@ Prepare and inspect a native comparative Batch locally
 Preparation invokes the installed CLI's offline Batch prepare
 once and publishes \code{pairwise-batch.json} in the new store after verifying
 its seal and all scheduled members through the public file-backed crosswalk.
-OpenAI Responses retains the original RunSpec in the private store so
-JudgmentLLM can verify it during collection.
+OpenAI Responses and ordinary Anthropic Messages retain the original
+RunSpec in the private store for JudgmentLLM to verify.
 If interrupted, retain the store and inspect the supplied run ID with the
 installed CLI's plain local Batch status.
 
 Gemini uses the offline V16 format for the local provenance export.
 See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
-ordinary Linux Luna and Terra study routes and receipt-backed collection.
+ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
 Ordinary preparation and subsequent status on its saved reference
 verify the selected console's installed build fingerprint.
 

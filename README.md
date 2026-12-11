@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: 05a6f3b46384b226909e7d5f3d94e77b -->
+<!-- README-source-md5: a2a968ccd0846b963f6b2894335fc518 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -44,6 +44,10 @@ The development function `collect_pairwise_batch()` shows local
 collection progress in interactive POSIX R sessions with the reviewed
 JudgmentLLM console. Use `progress = TRUE` in scripts or
 `progress = FALSE` for quiet collection.
+
+For ordinary Haiku and Sonnet native comparative Batch, see the
+development [Anthropic submission, recovery and collection
+workflow](dev/migration/p4-anthropic-native-preparation.md#ordinary-submit-recover-and-collect).
 
 For development comparisons with Gemini Developer Decisions,
 `prepare_pairwise_decisions_run()` accepts an explicit grouped schedule

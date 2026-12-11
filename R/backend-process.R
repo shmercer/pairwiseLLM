@@ -20,7 +20,7 @@ backend_process_error <- function(message, class, ...) {
 run_backend_process <- function(executable, args, timeout = 30, max_output_bytes = 1048576L,
                                 max_stdout_bytes = max_output_bytes, openai_key = NULL,
                                 openai_batch_keyring = FALSE, stderr_callback = NULL,
-                                gemini_env = character()) {
+                                gemini_env = character(), anthropic_key = NULL) {
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
@@ -35,6 +35,14 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
   if (openai_batch_keyring) {
     stopifnot(identical(args[1:2], c("batch", "collect")), is.null(openai_key),
               any(grepl("^--openai-keyring-seal=[0-9a-f]{64}$", args)))
+  }
+  if (!is.null(anthropic_key)) {
+    stopifnot(identical(args[1:2], c("batch", "submit")) ||
+                (identical(args[1:2], c("batch", "collect")) &&
+                 any(grepl("^--expected-create-proof-sha256=[0-9a-f]{64}$", args))),
+              !any(startsWith(args, "--anthropic-study-seal")),
+              is.null(openai_key), !openai_batch_keyring, !length(gemini_env),
+              pairwise_string(anthropic_key), nzchar(anthropic_key))
   }
   if (length(gemini_env)) {
     stopifnot(identical(args[1:2], c("runs", "start")), is.null(openai_key),
@@ -96,6 +104,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     if (!regular) launch_error()
     env <- backend_process_env()
     if (!is.null(openai_key)) env["OPENAI_API_KEY"] <- openai_key
+    if (!is.null(anthropic_key)) env["ANTHROPIC_API_KEY"] <- anthropic_key
     if (length(gemini_env)) env[names(gemini_env)] <- gemini_env
     if (openai_batch_keyring) {
       address <- Sys.getenv("DBUS_SESSION_BUS_ADDRESS", unset = NA_character_)

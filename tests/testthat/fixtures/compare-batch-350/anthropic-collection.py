@@ -1,0 +1,59 @@
+"""Drive the verified JudgmentLLM #210 synthetic service from installed R tests."""
+
+import json
+import os
+import runpy
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from judgmentllm.execution import anthropic_batch
+
+action, source, root, *args = sys.argv[1:]
+source = Path(source)
+os.chdir(root)
+fixture = runpy.run_path(str(source / "scripts/anthropic_batch_fixture.py"))
+service = fixture["Service"](Path("service.sqlite"))
+
+if action == "events":
+    print(json.dumps(service.events()))
+elif action == "body":
+    print(service.body().decode())
+elif action == "configure":
+    service.set("pairwise", True)
+elif action == "settle":
+    requests = json.loads(service.body())["requests"]
+    repeat, reversal, _ = service.result_rows(1, requests, False)
+    for row in (repeat, reversal):
+        row["result"]["message"]["content"][0]["text"] = '{"winner_id":"essay_02"}'
+    service.set("wire_overrides", {"0": json.dumps(repeat), "1": json.dumps(reversal)})
+elif action == "console":
+    console, *arguments = args
+    command = arguments[:2]
+    remote = command == ["batch", "submit"] or command == ["batch", "collect"] and "--help" not in arguments
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    assert key is None or remote
+    assert "OPENAI_API_KEY" not in os.environ
+    assert "DBUS_SESSION_BUS_ADDRESS" not in os.environ
+    assert not any("synthetic-anthropic" in arg or "--anthropic-study-seal" in arg for arg in arguments)
+    if command == ["batch", "collect"] and remote:
+        assert any(arg.startswith("--expected-create-proof-sha256=") for arg in arguments)
+    mode = {
+        None: "closed",
+        "synthetic-anthropic-carrier-alpha-key": "ordinary",
+        "synthetic-anthropic-replaced-key": "ordinary-replaced",
+    }[key]
+    fault_file = Path("fault")
+    fault = fault_file.read_text().strip() if remote and fault_file.exists() else ""
+    resolve = anthropic_batch._resolve_credentials
+
+    def record_lookup(*args, **kwargs):
+        service.record("LOOKUP", "anthropic")
+        return resolve(*args, **kwargs)
+
+    bootstrap = source / "tests/fixtures/anthropic_study_batch_cli.py"
+    sys.argv = [str(bootstrap), console, "wheel", mode, fault, *arguments]
+    with patch.object(anthropic_batch, "_resolve_credentials", record_lookup):
+        runpy.run_path(str(bootstrap), run_name="__main__")
+else:
+    raise AssertionError("Unknown synthetic Batch fixture action")

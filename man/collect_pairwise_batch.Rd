@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_native_batch_collect.R
 \name{collect_pairwise_batch}
 \alias{collect_pairwise_batch}
-\title{Collect an original OpenAI Responses comparative Batch job}
+\title{Collect an original native comparative Batch job}
 \usage{
 collect_pairwise_batch(
   reference,
@@ -12,7 +12,9 @@ collect_pairwise_batch(
   deadline_seconds = 30,
   max_result_rows = 128L,
   credential = c("keyring", "ordinary"),
-  progress = NULL
+  progress = NULL,
+  pairs = NULL,
+  create_proof = NULL
 )
 }
 \arguments{
@@ -21,7 +23,8 @@ retained outside the store with the original R schedule.}
 
 \item{executable}{Path to the installed JudgmentLLM console from the
 package compatibility record. Use \code{openai_comparative_ordinary} for
-ordinary collection, \code{openai_comparative_collection} for sealed collection
+ordinary OpenAI collection, \code{anthropic_comparative_ordinary} for ordinary
+Anthropic collection, \code{openai_comparative_collection} for sealed collection
 or \code{openai_comparative_progress} for sealed POSIX collection with progress.
 With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
@@ -42,6 +45,11 @@ or \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pa
 in interactive POSIX R sessions with a capable console. Use \code{FALSE} for
 quiet collection or \code{TRUE} to request progress in interactive R or in a
 script. \code{TRUE} requires POSIX and a console advertising \code{--progress-jsonl}.}
+
+\item{pairs}{The original scientific schedule, required for Anthropic Messages.}
+
+\item{create_proof}{For Anthropic Messages, the complete \code{data$create_proof}
+saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
 }
 \value{
 A list with the original \code{reference}, \code{collection_backend}
@@ -51,7 +59,7 @@ Exit 0 means the collection pass settled, including any terminal failures.
 Refusals and processing errors raise a backend command error.
 }
 \description{
-Collect an original OpenAI Responses comparative Batch job
+Collect an original native comparative Batch job
 }
 \details{
 This invokes one installed \verb{batch collect} command with the original
@@ -65,6 +73,13 @@ JudgmentLLM refuses a replacement credential before remote reads.
 Verify the wheel digest when provisioning the executable. Ordinary
 collection checks the selected console's installed build fingerprint
 in both quiet and progress modes.
+
+For Anthropic, use \code{credential = "ordinary"} and the original
+\code{ANTHROPIC_API_KEY}. R checks the original schedule and exact saved proof
+with an uncredentialed, read-only command before looking up the key.
+The collection child receives the expected proof commitment and verifies
+it against the job before provider reads. R checks the echoed commitment.
+A partial interruption before the job check can omit the echo.
 
 A bounded wait polls the original job. A one-pass call collects ready
 sources. Progress appears as R messages with elapsed time and available

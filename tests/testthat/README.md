@@ -426,6 +426,11 @@ The preparation binding case checks that a valid OpenAI config and a config
 changed before prepare leave the run ID reusable. A change during source
 freezing retains the unsealed reservation.
 
+Issue #352 reserves 0075 for the installed ordinary Anthropic comparative
+Batch workflow on the exact #210 wheel. The fixture covers both study
+models, receipt and schedule verification, uncertain create recovery, and
+read-only reopening of partial and settled named cuts. All transport is synthetic.
+
 ## One real-path #206 recovery witness
 
 On Pop!_OS or another ordinary non-root Linux host, run the following from

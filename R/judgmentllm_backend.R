@@ -42,7 +42,8 @@ check_installed_backend <- function(executable, pin) {
 }
 
 pairwise_check_backend_identity <- function(executable, pin, role, purpose, error_class) {
-  pin$backend <- expected <- pin[[role]]
+  expected <- lapply(role, function(name) pin[[name]])
+  pin$backend <- expected[[1L]]
   backend <- check_installed_backend(executable, pin)
   command <- "installed-identity"
   report <- tryCatch({
@@ -52,13 +53,15 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
   }, pairwisellm_backend_process_error = function(e) NULL,
      pairwisellm_invalid_backend_control = function(e) NULL,
      pairwisellm_unsupported_backend_schema = function(e) NULL)
-  reinstall <- paste0("Install the reviewed ", role, " wheel ",
+  reinstall <- paste0("Install the reviewed ", paste(role, collapse = " or "), " wheel ",
                       "from judgmentllm-compatibility.json and select its console ",
                       "with `executable` or the pairwisellm.backend option.")
   data <- report$data
   if (!identical(report$status, "ok") || !is.null(report$error) ||
       !is.null(report$run_id) || !is.null(report$run_status) || length(report$artifacts) ||
-      !identical(data[["installed_identity_version"]], expected$installed_identity_version) ||
+      !any(vapply(expected, function(x) {
+        identical(data[["installed_identity_version"]], x$installed_identity_version)
+      }, logical(1L))) ||
       !identical(data[["package_version"]], backend$version) ||
       !pairwise_sha256(data[["package_payload_sha256"]])) {
     stop(errorCondition(
@@ -67,14 +70,16 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
     ))
   }
   observed <- data[["package_payload_sha256"]]
-  if (!identical(observed, expected$package_payload_sha256)) {
+  digests <- vapply(expected, `[[`, "", "package_payload_sha256")
+  selected <- match(observed, digests)
+  if (is.na(selected)) {
     stop(errorCondition(
       sprintf("Wrong JudgmentLLM build for %s at version %s. %s", purpose, backend$version, reinstall),
       class = paste0(error_class, "_build_mismatch"), package_version = backend$version,
-      expected_payload_sha256 = expected$package_payload_sha256, observed_payload_sha256 = observed
+      expected_payload_sha256 = digests, observed_payload_sha256 = observed
     ))
   }
-  list(backend = backend, identity = data)
+  list(backend = backend, identity = data, pin = expected[[selected]])
 }
 
 read_backend_pin <- function() {
