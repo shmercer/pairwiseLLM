@@ -100,8 +100,8 @@ pairwise_decisions_run_error <- function(part) {
   ))
 }
 
-pairwise_decisions_read_run_ref <- function(reference) {
-  ref <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"))
+pairwise_decisions_read_run_ref <- function(reference, read_bytes = pairwise_decisions_read_bytes) {
+  ref <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"), read_bytes = read_bytes)
   fields <- c("kind", "schema_version", "backend", "run_id", "store", "source_manifest_sha256",
               "schedule_file", "configuration_sha256", "schedule_sha256")
   pin <- read_backend_pin()
@@ -207,7 +207,13 @@ pairwise_read_decisions_schedule <- function(path) {
   size <- file.size(pairwise_os_path(path))
   if (!pairwise_batch_count(size) || size == 0 || size >= .Machine$integer.max) fail()
   bytes <- pairwise_batch_read_bytes(path, size, archive = FALSE)
-  if (length(bytes) != size || any(bytes == as.raw(0L))) fail()
+  if (length(bytes) != size) fail()
+  pairwise_decode_decisions_schedule(bytes)
+}
+
+pairwise_decode_decisions_schedule <- function(bytes) {
+  fail <- function() pairwise_decisions_run_error("the saved scientific schedule")
+  if (!length(bytes) || any(bytes == as.raw(0L))) fail()
   text <- rawToChar(bytes)
   Encoding(text) <- "UTF-8"
   record <- pairwise_decisions_jsonl_record(text)

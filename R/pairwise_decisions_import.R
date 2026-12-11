@@ -161,9 +161,13 @@ pairwise_decisions_check_bundle <- function(m, schemas, run_id, seal, grouped, j
   }
 }
 
+pairwise_decisions_read_bytes <- function(path, limit) {
+  pairwise_batch_read_bytes(path, limit, archive = FALSE)
+}
+
 pairwise_decisions_read_manifest <- function(path, seal = NULL, limit = 8L * 1024L * 1024L,
-                                              size = NULL) {
-  bytes <- pairwise_batch_read_bytes(path, limit, archive = FALSE)
+                                              size = NULL, read_bytes = pairwise_decisions_read_bytes) {
+  bytes <- read_bytes(path, limit)
   if (!length(bytes) || length(bytes) > limit || (!is.null(size) && length(bytes) != size) ||
       any(bytes == as.raw(0L)) ||
       (!is.null(seal) && !pairwise_batch_matches_sha(bytes, seal))) {
@@ -175,8 +179,9 @@ pairwise_decisions_read_manifest <- function(path, seal = NULL, limit = 8L * 102
 }
 
 pairwise_decisions_source_manifest <- function(path, schemas, run_id, seal, jev = FALSE,
-                                                limit = 8L * 1024L * 1024L) {
-  m <- pairwise_decisions_read_manifest(path, seal, limit)
+                                                limit = 8L * 1024L * 1024L,
+                                                read_bytes = pairwise_decisions_read_bytes) {
+  m <- pairwise_decisions_read_manifest(path, seal, limit, read_bytes = read_bytes)
   version <- if (jev) schemas$decisions_jev_executable else schemas$decisions_executable
   provider <- if (jev) "typesafe" else "openai"
   endpoint <- if (jev) "systemone" else "decisions"
@@ -254,7 +259,9 @@ pairwise_decisions_companion <- function(cut, name) {
       !identical(a[["media_type"]], "application/x-ndjson") || !pairwise_sha256(a[["sha256"]]) ||
       !identical(a[["relative_path"]], pairwise_decisions_object_path(a$sha256))) fail()
   lapply(pairwise_decisions_lines(paste0(cut$directory, "/", a$relative_path),
-                                 a, entry[["rows"]], fail), pairwise_decisions_jsonl_record)
+                                 a, entry[["rows"]], fail,
+                                 read_bytes = cut$read_bytes %||% pairwise_decisions_read_bytes),
+         pairwise_decisions_jsonl_record)
 }
 
 pairwise_decisions_object_path <- function(digest) {
@@ -278,18 +285,21 @@ pairwise_decisions_export <- function(report, directory, store, high) {
   pairwise_decisions_canonical(path, a, data[["row_count"]])
 }
 
-pairwise_decisions_canonical <- function(path, artifact, row_count) {
+pairwise_decisions_canonical <- function(path, artifact, row_count,
+                                         read_bytes = pairwise_decisions_read_bytes) {
   lines <- pairwise_decisions_lines(path, artifact, row_count,
-                                    function() pairwise_decisions_error("canonical result export"))
+                                    function() pairwise_decisions_error("canonical result export"),
+                                    read_bytes)
   rows <- lapply(lines, pairwise_decisions_jsonl_record)
   hashes <- vapply(seq_along(lines), function(i) pairwise_decisions_result_hash(lines[[i]], rows[[i]]), "")
   list(rows = rows, hashes = hashes)
 }
 
-pairwise_decisions_lines <- function(path, artifact, rows, fail) {
+pairwise_decisions_lines <- function(path, artifact, rows, fail,
+                                     read_bytes = pairwise_decisions_read_bytes) {
   size <- artifact[["byte_length"]]
   if (!pairwise_batch_count(size) || size >= .Machine$integer.max || !pairwise_batch_count(rows)) fail()
-  bytes <- pairwise_batch_read_bytes(path, size, archive = FALSE)
+  bytes <- read_bytes(path, size)
   if (length(bytes) != size || !pairwise_batch_matches_sha(bytes, artifact$sha256) ||
       any(bytes == as.raw(0L))) fail()
   text <- rawToChar(bytes)

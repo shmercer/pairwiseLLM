@@ -1,3 +1,30 @@
+test_that("the Linux retained reader accepts only bounded regular files", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
+  skip_if(!nzchar(Sys.getenv("PAIRWISELLM_TEST_DECISIONS_RESULT_READER")),
+          "Run with the installed comparative Decisions qualification.")
+  folder <- normalizePath(withr::local_tempdir())
+  read <- pairwiseLLM:::pairwise_decisions_retained_bytes
+  regular <- file.path(folder, "regular")
+  bytes <- charToRaw("result\r\n")
+  writeBin(bytes, regular)
+  expect_identical(read(regular, length(bytes)), bytes)
+  expect_null(read(regular, length(bytes) - 1L))
+  empty <- file.path(folder, "empty")
+  expect_true(file.create(empty))
+  expect_identical(read(empty, 0L), raw())
+  linked_file <- file.path(folder, "linked-file")
+  linked_dir <- file.path(folder, "linked-dir")
+  expect_true(file.symlink(regular, linked_file))
+  expect_true(file.symlink(folder, linked_dir))
+  expect_null(read(linked_file, length(bytes)))
+  expect_null(read(file.path(linked_dir, basename(regular)), length(bytes)))
+  expect_null(read(folder, 8192L))
+  expect_null(read("/dev/null", 8192L))
+  fifo <- file.path(folder, "fifo")
+  processx::run("mkfifo", fifo)
+  expect_null(read(fifo, 8192L))
+})
+
 test_that("a fresh session imports the exact published grouped Decisions cuts offline", {
   executable <- Sys.getenv("PAIRWISELLM_TEST_DECISIONS_RESULT_READER")
   skip_if(!nzchar(executable), "Run with the verified comparative Decisions result reader.")
@@ -57,9 +84,13 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
     stopifnot(!nzchar(Sys.getenv("OPENAI_API_KEY")), Sys.getpid() != as.integer(args[7L]))
     run <- pairwiseLLM:::run_backend_process
     testthat::local_mocked_bindings(run_backend_process = function(executable, args, ...) {
-      stopifnot(paste(head(args, 2L), collapse = " ") %in%
-        c("--version", "installed-identity --json", "results open-decisions"),
-        is.null(list(...)[["openai_key"]]))
+      if (identical(args[[1L]], "--read-retained")) {
+        stopifnot(identical(executable, pairwiseLLM:::backend_exec_helper()), length(args) == 3L)
+      } else {
+        stopifnot(paste(head(args, 2L), collapse = " ") %in%
+          c("--version", "installed-identity --json", "results open-decisions"))
+      }
+      stopifnot(is.null(list(...)[["openai_key"]]))
       run(executable, args, ...)
     }, .package = "pairwiseLLM")
     saveRDS(lapply(args[4:6], function(pin) {
@@ -165,16 +196,25 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   # Replace the result bytes after the genuine CLI attests to the cut.
   canonical_bytes <- readBin(canonical_path, "raw", n = file.size(canonical_path))
   run <- pairwiseLLM:::run_backend_process
-  tryCatch({
+  reject_after_open <- function(change) {
     with_mocked_bindings(expect_error(reopen(), "canonical result export"),
       run_backend_process = function(executable, args, ...) {
         result <- run(executable, args, ...)
-        if (identical(head(args, 2L), c("results", "open-decisions"))) {
-          writeBin(c(canonical_bytes, as.raw(10L)), canonical_path)
-        }
+        if (identical(head(args, 2L), c("results", "open-decisions"))) change()
         result
       }, .package = "pairwiseLLM")
-  }, finally = writeBin(canonical_bytes, canonical_path))
+  }
+  tryCatch(reject_after_open(function() writeBin(c(canonical_bytes, as.raw(10L)), canonical_path)),
+           finally = writeBin(canonical_bytes, canonical_path))
+  outside <- file.path(folder, "outside-results")
+  writeBin(canonical_bytes, outside)
+  tryCatch(reject_after_open(function() {
+    unlink(canonical_path)
+    expect_true(file.symlink(outside, canonical_path))
+  }), finally = {
+    unlink(canonical_path)
+    writeBin(canonical_bytes, canonical_path)
+  })
   expect_identical(inventory(), before)
   expect_identical(readLines(forwards), rep(c("sched1_partial 2", "sched1_partial 1"), 4L))
 })

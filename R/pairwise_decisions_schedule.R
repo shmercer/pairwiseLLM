@@ -98,7 +98,7 @@ pairwise_decisions_grouped_source <- function(manifest, source, schedule, store,
   bytes <- pairwise_decisions_schedule_bytes(schedule, store, source$raw_sha256, size, format)
   expected <- pairwise_decisions_bound_filename(bytes, format)
   path <- pairwise_path(schedule_file, "schedule_file")
-  saved <- pairwise_batch_read_bytes(path, length(bytes), archive = FALSE)
+  saved <- schedule$saved_bytes %||% pairwise_decisions_read_bytes(path, length(bytes))
   if (!identical(basename(source$original_location), expected) || !identical(bytes, saved)) fail()
   list(requested_model = manifest$generation$model, role = "pair_presentations",
        raw_sha256 = source$raw_sha256, schedule_sha256 = paste0(openssl::sha256(bytes)),

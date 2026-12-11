@@ -26,7 +26,9 @@ The \code{mapping_version}, \code{provenance}, \code{audit}, \code{scientific}, 
 \code{model} components described by \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}.
 Provenance records the handoff digest and the frozen canonical export
 descriptor. \code{provenance$run_status} is \code{NULL} for a saved cut.
-\code{provenance$cut_complete} describes the scientific evidence at that cut.
+\code{provenance$cut_complete} means all scheduled occurrences have reconciled
+terminal evidence. Outcomes excluded from scientific admission can still
+count toward completeness.
 }
 \description{
 Import a saved grouped Decisions result cut
@@ -37,6 +39,8 @@ store and reopens the published cut without opening the registry database
 or writing artifacts. Keep the original store, reference, schedule and
 saved handoff digest. A zero or partial cut retains all scheduled
 occurrences and only the outcomes and usage recorded at that cut.
+The reference, schedule and retained artifacts must be regular files at
+paths without symlinks. The saved schedule is limited to 16 MiB.
 Import applies the same scientific admission as
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} and preserves separately supplied
 confidence. Use \code{\link[=build_bt_data]{build_bt_data()}} on the admitted model rows.

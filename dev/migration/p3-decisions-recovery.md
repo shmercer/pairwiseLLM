@@ -25,10 +25,13 @@ and supports Linux with procfs and filesystem creation identity, including ext4.
 It verifies the V5 provenance and exact canonical JSONL for the saved result,
 usage and event marks. Reopening works after the run advances and reads no
 registry database. Keep the original schedule with the reference. All planned
-occurrences remain available at zero and partial cuts. Inspect
-`cut$provenance$cut_complete` for scientific coverage and `cut$audit$physical`
-for the original request-level usage. The ordinary import continues to use
-local export commands.
+occurrences remain available at zero and partial cuts. R reads the reference,
+schedule and verified artifacts through pinned regular-file descriptors on
+Linux, rejects symlink paths and hashes the bytes it parses.
+`cut$provenance$cut_complete` means every scheduled occurrence has reconciled
+terminal evidence. Outcomes excluded from the model can still count toward
+completeness. See `cut$audit$physical` for original request-level usage. The
+ordinary import continues to use local export commands.
 
 [v5-open]: https://github.com/shmercer/judgmentLLM/blob/56f716700d660ea33c13f1b040d26910cc8bd8f2/docs/cli-spec.md#grouped-decisions-result-handoff
 
