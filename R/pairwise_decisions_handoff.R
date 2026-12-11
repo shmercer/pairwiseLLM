@@ -1,12 +1,17 @@
 #' Import a saved grouped Decisions result cut
 #'
-#' @param reference Path to the original grouped OpenAI Decisions run reference
-#'   from [prepare_pairwise_decisions_run()] or [write_pairwise_decisions_run_ref()].
+#' @param reference Path to a saved result reference, or to the original
+#'   grouped OpenAI Decisions run reference from [prepare_pairwise_decisions_run()]
+#'   or [write_pairwise_decisions_run_ref()].
 #' @param handoff_sha256 Digest saved from `data.handoff_sha256` in the
-#'   original JudgmentLLM `results publish-decisions` reply.
+#'   original JudgmentLLM `results publish-decisions` reply. Required with
+#'   a run reference. With a result reference, omit it or supply the same digest.
 #' @param executable Path to the installed JudgmentLLM console from the
 #'   `comparative_decisions_result_reader` wheel in the compatibility record.
 #'   With `NULL`, use the usual [pairwisellm_backend()] discovery options.
+#' @param reference_out Optional new file in an existing directory outside the
+#'   original execution store. Save the verified result reference there after
+#'   importing the selected cut.
 #' @return The `mapping_version`, `provenance`, `audit`, `scientific`, and
 #'   `model` components described by [import_pairwise_decisions_results()].
 #'   Provenance records the handoff digest and the frozen canonical export
@@ -16,24 +21,48 @@
 #'   count toward completeness.
 #' @details On a supported Linux filesystem, the backend verifies the original
 #'   store and reopens the published cut without opening the registry database
-#'   or writing artifacts. Keep the original store, reference, schedule and
-#'   saved handoff digest. A zero or partial cut retains all scheduled
+#'   or writing artifacts. A result reference records the verified handoff
+#'   digest, bundle ID and original run reference together. It selects the
+#'   same cut after the run advances. Keep the saved reference, original
+#'   store and schedule. A zero or partial cut retains all scheduled
 #'   occurrences and only the outcomes and usage recorded at that cut.
 #'   The reference, schedule and retained artifacts must be regular files at
 #'   paths without symlinks. The saved schedule is limited to 16 MiB.
+#'   Saving requires a new destination on a local filesystem supporting hard
+#'   links. The import and save operations require an already published cut.
+#'   First publication to a separate destination requires backend support.
 #'   Import applies the same scientific admission as
 #'   [import_pairwise_decisions_results()] and preserves separately supplied
 #'   confidence. Use [build_bt_data()] on the admitted model rows.
 #' @seealso [import_pairwise_decisions_results()], [pairwise_decisions_status()]
 #' @export
-import_pairwise_decisions_result_cut <- function(reference, handoff_sha256, executable = NULL) {
+import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NULL, executable = NULL,
+                                                 reference_out = NULL) {
   if (!identical(Sys.info()[["sysname"]], "Linux") || !dir.exists("/proc/self/fd")) {
     pairwise_config_error("reference", "saved Decisions cut import requires Linux with procfs")
   }
-  if (!pairwise_sha256(handoff_sha256)) {
+  if (!is.null(handoff_sha256) && !pairwise_sha256(handoff_sha256)) {
     pairwise_config_error("handoff_sha256", "supply the saved SHA-256 of a published Decisions handoff")
   }
-  ref <- pairwise_decisions_read_run_ref(reference, pairwise_decisions_retained_bytes)
+  saved <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"),
+                                             read_bytes = pairwise_decisions_retained_bytes)
+  result_reference <- backend_json_object(saved) &&
+    identical(saved[["kind"]], "pairwise_grouped_decisions_result_cut")
+  if (result_reference) {
+    fields <- c("kind", "schema_version", "run", "handoff_sha256", "bundle_id")
+    if (!setequal(names(saved), fields) || !identical(saved$schema_version, 1L) ||
+        !pairwise_sha256(saved$handoff_sha256) || !pairwise_sha256(saved$bundle_id) ||
+        (!is.null(handoff_sha256) && !identical(handoff_sha256, saved$handoff_sha256))) {
+      pairwise_decisions_error("saved result reference")
+    }
+    handoff_sha256 <- saved$handoff_sha256
+    ref <- pairwise_decisions_validate_run_ref(saved$run)
+  } else {
+    ref <- pairwise_decisions_validate_run_ref(saved)
+    if (is.null(handoff_sha256)) {
+      pairwise_config_error("handoff_sha256", "supply the published handoff digest or use a saved result reference")
+    }
+  }
   pairwise_batch_outside_store(pairwise_base_dir(tempdir()), ref$store, "tempdir")
   pin <- read_backend_pin()
   role <- "comparative_decisions_result_reader"
@@ -43,6 +72,9 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256, exec
   schemas <- reader$schemas
   cut <- opened$cut
   receipt <- opened$receipt
+  if (result_reference && !identical(receipt$bundle_id, saved$bundle_id)) {
+    pairwise_decisions_error("bundle ID in the saved result reference")
+  }
   run_id <- ref$run_id
   seal <- ref$source_manifest_sha256
   saved_schedule <- pairwise_decisions_retained_bytes(ref$schedule_file, 16L * 1024L * 1024L)
@@ -67,6 +99,14 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256, exec
                                              receipt$results, receipt$result_rows,
                                              pairwise_decisions_retained_bytes)
   mapped <- pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical, schemas, run_id, seal)
+  if (!is.null(reference_out)) {
+    destination <- pairwise_path(reference_out, "reference_out")
+    parent <- pairwise_base_dir(dirname(destination))
+    pairwise_batch_outside_store(parent, ref$store, "reference_out")
+    pairwise_write_decisions_record(file.path(parent, basename(destination)),
+      list(kind = "pairwise_grouped_decisions_result_cut", schema_version = 1L, run = ref,
+           handoff_sha256 = handoff_sha256, bundle_id = receipt$bundle_id))
+  }
   list(mapping_version = 2L,
        provenance = list(backend_version = reader$version, compatibility_pin = pin[[role]],
                          run_id = run_id, store = ref$store, source_manifest_sha256 = seal,

@@ -78,10 +78,11 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   files <- names(before)
   directories <- list.dirs(store)
   registry <- file.path(store, "registry.sqlite3")
+  references <- file.path(folder, c("zero-cut.json", "partial-cut.json", "settled-cut.json"))
   child <- function() {
     library(pairwiseLLM)
     args <- commandArgs(TRUE)
-    stopifnot(!nzchar(Sys.getenv("OPENAI_API_KEY")), Sys.getpid() != as.integer(args[7L]))
+    stopifnot(!nzchar(Sys.getenv("OPENAI_API_KEY")), Sys.getpid() != as.integer(args[5L]))
     run <- pairwiseLLM:::run_backend_process
     testthat::local_mocked_bindings(run_backend_process = function(executable, args, ...) {
       if (identical(args[[1L]], "--read-retained")) {
@@ -93,16 +94,14 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
       stopifnot(is.null(list(...)[["openai_key"]]))
       run(executable, args, ...)
     }, .package = "pairwiseLLM")
-    saveRDS(lapply(args[4:6], function(pin) {
-      import_pairwise_decisions_result_cut(args[1L], pin, executable = args[2L])
-    }), args[3L])
+    saveRDS(lapply(args[2:4], import_pairwise_decisions_result_cut), args[1L])
   }
   script <- file.path(folder, "reopen.R")
   result <- file.path(folder, "cuts.rds")
   writeLines(c("local(", deparse(body(child)), ")"), script)
   entries <- c(directories, files)
   modes <- file.info(entries)$mode
-  tryCatch({
+  bound_cuts <- tryCatch({
     Sys.chmod(files, "0400")
     Sys.chmod(directories, "0500")
     Sys.chmod(registry, "0000")
@@ -110,13 +109,21 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
       expect_true(all(file.access(entries, 2L) != 0L))
       expect_true(file.access(registry, 4L) != 0L)
     }
+    selected <- withr::with_options(list(pairwisellm.backend = executable),
+      lapply(seq_along(references), function(i) {
+        import_pairwise_decisions_result_cut(reference, pins[[i]], reference_out = references[[i]])
+      }))
     processx::run(file.path(R.home("bin"), "Rscript"),
-      c("--vanilla", script, reference, executable, result, pins, Sys.getpid()),
-      env = c("current", OPENAI_API_KEY = "", R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)),
+      c("--vanilla", script, result, references, Sys.getpid()),
+      env = c("current", OPENAI_API_KEY = "", PAIRWISELLM_BACKEND = executable,
+              R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)),
       timeout = 120)
+    selected
   }, finally = Sys.chmod(entries, modes))
   expect_identical(inventory(), before)
   cuts <- readRDS(result)
+  expect_identical(cuts, bound_cuts)
+  expect_identical(jsonlite::read_json(references[[2L]])$run, ref)
   expect_identical(vapply(cuts, function(x) x$provenance$handoff_sha256, ""), pins)
   expect_true(all(vapply(cuts, function(x) is.null(x$provenance$run_status), TRUE)))
   expect_identical(vapply(cuts, function(x) x$provenance$manifest$result_high_water_mark, 0L),
@@ -149,6 +156,42 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   reopen <- function(pin = pins[[2L]], path = reference) {
     import_pairwise_decisions_result_cut(path, pin, executable)
   }
+  expect_error(import_pairwise_decisions_result_cut(reference, executable = executable), "handoff_sha256")
+  expect_identical(reopen(), cuts[[2L]])
+  expect_identical(reopen(path = references[[2L]]), cuts[[2L]])
+  expect_error(reopen(pins[[3L]], references[[2L]]), "saved result reference")
+  saved <- jsonlite::read_json(references[[2L]])
+  stale_cut <- saved
+  stale_cut$handoff_sha256 <- pins[[3L]]
+  wrong <- file.path(folder, "wrong-cut.json")
+  jsonlite::write_json(stale_cut, wrong, auto_unbox = TRUE)
+  reopen_saved <- function(path) import_pairwise_decisions_result_cut(path, executable = executable)
+  expect_error(reopen_saved(wrong), "bundle ID in the saved result reference")
+  stale_cut <- saved
+  stale_cut$run$configuration_sha256 <- strrep("0", 64L)
+  jsonlite::write_json(stale_cut, wrong, auto_unbox = TRUE)
+  expect_error(reopen_saved(wrong), "saved settings and schedule seals")
+  stale_cut <- saved
+  stale_cut$schema_version <- 2L
+  jsonlite::write_json(stale_cut, wrong, auto_unbox = TRUE)
+  expect_error(reopen_saved(wrong), "saved result reference")
+  linked <- file.path(folder, "linked-cut.json")
+  expect_true(file.symlink(references[[2L]], linked))
+  expect_error(reopen_saved(linked), "manifest bytes")
+
+  save_cut <- function(destination, pin = pins[[2L]]) {
+    import_pairwise_decisions_result_cut(reference, pin, executable, reference_out = destination)
+  }
+  expect_error(save_cut(references[[2L]], pins[[3L]]), class = "pairwisellm_file_write_failed")
+  expect_identical(jsonlite::read_json(references[[2L]]), saved)
+  expect_error(save_cut(file.path(store, "cut.json")), "outside the original execution store")
+  store_alias <- file.path(folder, "store-alias")
+  expect_true(file.symlink(store, store_alias))
+  expect_error(save_cut(file.path(store_alias, "cut.json")), "outside the original execution store")
+  unverified <- file.path(folder, "unverified.json")
+  expect_error(save_cut(unverified, strrep("0", 64L)), class = "pairwisellm_backend_command_error")
+  expect_false(file.exists(unverified))
+
   expect_error(reopen("bad"), class = "pairwisellm_invalid_spec")
   expect_error(reopen(strrep("0", 64L)), class = "pairwisellm_backend_command_error")
   other_reader <- Sys.getenv("PAIRWISELLM_TEST_BATCH_RESULT_READER")
@@ -174,6 +217,10 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   stale$preparation_identity <- NULL
   jsonlite::write_json(stale, bad, auto_unbox = TRUE)
   expect_identical(reopen(path = bad), cuts[[2L]])
+  legacy_result_ref <- file.path(folder, "result-from-legacy.json")
+  expect_identical(import_pairwise_decisions_result_cut(bad, pins[[2L]], executable,
+    reference_out = legacy_result_ref), cuts[[2L]])
+  expect_identical(reopen_saved(legacy_result_ref), cuts[[2L]])
   replacement <- file.path(folder, "replacement")
   dir.create(replacement)
   expect_true(file.copy(store, replacement, recursive = TRUE))
@@ -197,7 +244,7 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   canonical_bytes <- readBin(canonical_path, "raw", n = file.size(canonical_path))
   run <- pairwiseLLM:::run_backend_process
   reject_after_open <- function(change) {
-    with_mocked_bindings(expect_error(reopen(), "canonical result export"),
+    with_mocked_bindings(expect_error(save_cut(unverified), "canonical result export"),
       run_backend_process = function(executable, args, ...) {
         result <- run(executable, args, ...)
         if (identical(head(args, 2L), c("results", "open-decisions"))) change()
@@ -215,6 +262,7 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
     unlink(canonical_path)
     writeBin(canonical_bytes, canonical_path)
   })
+  expect_false(file.exists(unverified))
   expect_identical(inventory(), before)
   expect_identical(readLines(forwards), rep(c("sched1_partial 2", "sched1_partial 1"), 4L))
 })
