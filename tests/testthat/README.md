@@ -344,6 +344,15 @@ then reopens them through public R in a fresh process after the run advances.
 It checks the SQLite-free read, original store hashes, fit-ready orientation,
 usage, supplied confidence and rejection of stale or altered evidence.
 
+Issues #350 and #351 reserve 0070 for reopening published Gemini comparative
+Decisions cuts. Set `PAIRWISELLM_TEST_GEMINI_DECISIONS` to the verified #204
+console with its locked `google` extra. The synthetic producer publishes the
+fixture cuts explicitly. Import reopens their digests on read-only stores
+with unreadable registries, including a partial cut after the run advances.
+Set `PAIRWISELLM_TEST_GEMINI_DECISIONS_PREDECESSOR` to the same-version #203
+console to verify refusal before any store command. The R-only test checks
+that independent input stops before launching the console.
+
 Issue #352 reserves 0061 for local preparation and status of native OpenAI
 Responses, Anthropic Messages and Gemini Developer Batch through the pinned
 installed CLI. It checks both #39 study models per provider, all 13 independent

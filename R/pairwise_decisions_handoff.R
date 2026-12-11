@@ -97,9 +97,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
   pairwise_decisions_check_run_seals(ref, m, source)
   occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
   schedule <- pairwise_bind_decisions_occurrences(schedule, occurrences, source, schemas, run_id)
-  canonical <- pairwise_decisions_canonical(paste0(cut$directory, "/", receipt$results$relative_path),
-                                             receipt$results, receipt$result_rows,
-                                             pairwise_decisions_retained_bytes)
+  canonical <- pairwise_decisions_handoff_canonical(opened)
   mapped <- pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical, schemas, run_id, seal)
   if (!is.null(reference_out)) {
     pairwise_write_decisions_result_ref(reference_out, ref$store,
@@ -112,9 +110,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
                          handoff_sha256 = handoff_sha256, run_status = NULL,
                          cut_complete = mapped$cut_complete, source = source,
                          manifest_path = opened$manifest_path, manifest = cut$manifest,
-                         canonical_export = list(format = "jsonl", view = "canonical",
-                           result_high_water_mark = receipt$result_high_water_mark,
-                           row_count = receipt$result_rows, files = list(receipt$results))),
+                         canonical_export = pairwise_decisions_handoff_export(receipt)),
        audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
 }
 
@@ -137,12 +133,17 @@ pairwise_write_decisions_result_ref <- function(path, store, record) {
   invisible(path)
 }
 
-pairwise_open_decisions_result_cut <- function(ref, digest, reader, version) {
+pairwise_decisions_run_directory <- function(store, run_id) {
+  run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(run_id))))
+  paste0(sub("/$", "", store), "/runs/", run_key)
+}
+
+pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, provider = "openai") {
   fail <- function() pairwise_decisions_error("saved result handoff")
+  if (!pairwise_sha256(digest)) fail()
   report <- pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"),
                                         paste0("--handoff-sha256=", digest))
-  run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(ref$run_id))))
-  directory <- paste0(sub("/$", "", ref$store), "/runs/", run_key)
+  directory <- pairwise_decisions_run_directory(ref$store, ref$run_id)
   receipt_path <- paste0(directory, "/", pairwise_decisions_object_path(digest))
   if (!is.null(report$run_status) || !identical(names(report$artifacts), "handoff") ||
       !identical(report$artifacts$handoff, receipt_path) ||
@@ -167,15 +168,26 @@ pairwise_open_decisions_result_cut <- function(ref, digest, reader, version) {
                                                size = descriptor$byte_length,
                                                read_bytes = pairwise_decisions_retained_bytes)
   pairwise_decisions_check_bundle(manifest, reader$schemas, ref$run_id,
-                                  ref$source_manifest_sha256, grouped = TRUE, jev = FALSE)
+                                  ref$source_manifest_sha256, grouped = TRUE, provider = provider)
   if (!pairwise_batch_same(manifest, receipt, c("bundle_id", cuts))) fail()
   for (entry in manifest$files) {
     media <- if (endsWith(entry$name, ".jsonl")) "application/x-ndjson" else "text/csv"
     pairwise_decisions_check_handoff_file(entry[["artifact"]], media, rows_limit, fail)
   }
-  list(cut = list(manifest = manifest, directory = directory, jev = FALSE,
+  list(cut = list(manifest = manifest, directory = directory, provider = provider,
                   read_bytes = pairwise_decisions_retained_bytes),
        receipt = receipt, manifest_path = path)
+}
+
+pairwise_decisions_handoff_export <- function(receipt) {
+  list(format = "jsonl", view = "canonical", result_high_water_mark = receipt$result_high_water_mark,
+       row_count = receipt$result_rows, files = list(receipt$results))
+}
+
+pairwise_decisions_handoff_canonical <- function(opened) {
+  receipt <- opened$receipt
+  pairwise_decisions_canonical(paste0(opened$cut$directory, "/", receipt$results$relative_path),
+                              receipt$results, receipt$result_rows, pairwise_decisions_retained_bytes)
 }
 
 pairwise_decisions_retained_bytes <- function(path, limit) {

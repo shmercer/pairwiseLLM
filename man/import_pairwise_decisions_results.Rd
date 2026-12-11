@@ -10,7 +10,8 @@ import_pairwise_decisions_results(
   store,
   source_manifest_sha256,
   executable = NULL,
-  schedule_file = NULL
+  schedule_file = NULL,
+  handoff_sha256 = NULL
 )
 }
 \arguments{
@@ -29,6 +30,10 @@ when associating the original scientific schedule with the backend run.}
 
 \item{schedule_file}{For grouped \code{pair_presentations} runs, the file saved by
 \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}} before dispatch.}
+
+\item{handoff_sha256}{For Gemini, the digest saved from the trusted version-2
+comparative publication reply from the verified \code{gemini_comparative_decisions}
+build. Required for Gemini. Omit for ordinary OpenAI and Jev imports.}
 }
 \value{
 A list with \code{mapping_version}, \code{provenance}, \code{audit}, \code{scientific}
@@ -44,7 +49,7 @@ Import a comparative Decisions result cut
 Uses the pinned console's local provenance and canonical result
 exports at the same result high-water mark. It verifies file commitments
 and joins the comparison, question and physical attempt by identity.
-Usage and cost remain in the physical audit. Grouped OpenAI \code{pair_presentations}
+Usage and cost remain in the physical audit. Grouped \code{pair_presentations}
 runs use the public version-5 provenance bundle. Its ordered occurrences,
 including members without results, must match the R schedule committed by
 the sealed presentation source filename. \code{audit$occurrences} retains
@@ -52,8 +57,18 @@ the crosswalk from original R IDs to the backend's planned identities.
 TypeSafe Jev System One import supports independent V4 live runs with
 \code{pairs}, one Choice per request and model \verb{jev-1.14.0}. It verifies the
 Jev executable manifest version 10 and provenance bundle version 3.
-\code{provenance$run_status} and \code{provenance$canonical_export$incomplete_source}
-describe the run at export time. \code{provenance$cut_complete} requires verified
+Gemini Developer \verb{gemini-decision-1} import supports grouped V4 \code{live}
+and \code{bulk_live} runs with sealed \code{pair_presentations} and an already
+published comparative V2 cut. On a supported Linux filesystem with procfs,
+R verifies the sealed route, saved schedule and exact installed build.
+The backend reopens the saved digest without opening SQLite or writing
+artifacts. The digest must come from publication by verified #204.
+The receipt carries the cut identity. Record the publisher separately.
+Independent Gemini \code{pairs} require verified backend export support.
+For ordinary exports, \code{provenance$run_status} and
+\code{provenance$canonical_export$incomplete_source} describe the run at export
+time. For a reopened cut, \code{provenance$run_status} is \code{NULL}.
+\code{provenance$cut_complete} requires verified
 terminal evidence for every scheduled occurrence and reconciliation of all
 retained attempts. Terminal invalid results can count toward completeness.
 An errored result without an observation requires a matching definitive
@@ -61,9 +76,10 @@ submission failure in the sealed physical attempt's selected usage.
 The legacy choice rule requires the supplied winner, two probabilities
 and independent confidence. A competing probability greater than the
 winner's by more than \code{1e-8} excludes the outcome. Equal probabilities with
-an explicit winner still yield a binary result. Missing-confidence Choice
-evidence remains invalid and is retained in the audit with its omitted or
-null state. Ambiguous or unreconciled attempts block scientific selection.
+an explicit winner still yield a binary result. Missing confidence excludes
+the judgment. When the backend exports missing-confidence Choice evidence,
+the audit retains the supplied values and the omitted or null state.
+Ambiguous or unreconciled attempts block scientific selection.
 }
 \seealso{
 \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}, \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=build_bt_data]{build_bt_data()}}

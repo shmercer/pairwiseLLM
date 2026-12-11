@@ -352,7 +352,7 @@ test_that("the installed V5 cut binds all of SCHED1 before admitting grouped Dec
   for (rows in list(swapped, pairs[-12L, ], pairs[c(1:10, 12:11), ])) {
     expect_error(at_cut(0L, import(rows)), "schedule commitment", class = unverified)
   }
-  expect_error(import(seal = strrep("0", 64L)), "provenance cut", class = unverified)
+  expect_error(import(seal = strrep("0", 64L)), "manifest bytes", class = unverified)
   expect_error(at_cut(0L, import(run = utils::modifyList(saved, list(id = "other-run")))),
                "run identity", class = unverified)
   expect_error(at_cut(0L, import(), wrong_export = TRUE), "canonical result export", class = unverified)

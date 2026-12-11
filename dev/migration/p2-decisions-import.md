@@ -1,4 +1,4 @@
-# P2 OpenAI Decisions scientific import
+# P2 comparative Decisions scientific import
 
 This [#350 slice](https://github.com/shmercer/pairwiseLLM/issues/350) starts at
 pairwiseLLM `15fdfd146c9f6b8ec6295ce65e7872d71d8e4f4e` and uses the Choice
@@ -174,3 +174,80 @@ The branch stays local until #375 is accepted.
 
 [jev-evidence]: https://github.com/shmercer/judgmentLLM/blob/59c59af275d3cb640170f955e964de6ba11d3de2/docs/typesafe-decisions.md#native-typesafe-jev-decisions
 [jev-pin]: ../../inst/judgmentllm-compatibility.json
+
+## Gemini Developer comparative Decisions
+
+The importer reopens already published grouped V4 `gemini/decisions` cuts for
+`gemini-decision-1` in `live` or `bulk_live`. Keep the original run ID,
+store, executable manifest seal, expanded R schedule, and
+`data.handoff_sha256` from a trusted comparative V2 publication by the
+verified [JudgmentLLM #204 build][gemini-choice]. V2 receipts commit to the
+cut. The caller records the publisher separately and supplies the trusted
+digest from that publication.
+
+```r
+cut <- import_pairwise_decisions_results(
+  expanded_pairs, run_id, store, source_manifest_sha256,
+  executable = gemini_console,
+  schedule_file = saved$schedule_file,
+  handoff_sha256 = published_digest
+)
+```
+
+On supported Linux filesystems with procfs, R checks the sealed route, reads
+the schedule through the same bounded regular-file reader used for saved
+OpenAI cuts, and checks the installed payload against
+`gemini_comparative_decisions` in the
+[compatibility record](../../inst/judgmentllm-compatibility.json).
+`results open-decisions` verifies the original store, the receipt and the
+frozen evidence without opening SQLite, looking up credentials or writing
+to the store. R binds the V5 occurrence companion to the original schedule
+and admits the selected canonical results. The digest selects the same cut
+after the run advances. `provenance$run_status` is `NULL` for the frozen cut.
+[Public manifest layout][manifest-layout] · [Comparative handoff contract][gemini-handoff]
+
+A missing or unverifiable cut stops import. First publication to a separate
+caller-selected destination requires a shared JudgmentLLM capability.
+The existing publication command writes derived artifacts to the original
+store.
+
+Independent Gemini `pairs` currently fail before the console opens the store.
+The public ordinary `results provenance` route can reuse V4 companions from a
+previous build without checking the rejection-to-result links added in #204.
+The missing shared contract is a public verified export for independent V4
+Gemini comparisons that checks those links and validates cached companions at
+the selected result, event and usage cut before returning them. A verified
+independent handoff or a strengthened ordinary provenance command could supply
+that guarantee.
+
+The [Google Choice contract][google-choice] orders option keys by UTF-8 bytes
+and chooses the first key on an exact provider tie. JudgmentLLM maps
+`essay_01` and `essay_02` to the first and second presented essays and
+[accepts either supplied choice on equal wire probabilities][gemini-choice]
+because rounding can hide a provider-side difference. R retains the supplied
+winner, both probabilities in original and presented order, and the reported
+confidence. The synthetic reversal fixture covers both an exact tie selecting
+the first alias and equal wire probabilities selecting the second. It also
+retains a Gemini-accepted near tie with a smaller selected probability in the
+R audit. The existing `1e-8` rule excludes that judgment from the BT input.
+Gemini #204 exports a missing-confidence Choice as invalid without the
+otherwise attributable winner and probabilities. R retains the invalid
+disposition and its linked audit records.
+
+Original-run dispatch and recovery for Gemini comparative Decisions require
+a shared JudgmentLLM contract. The [#204 bound Gemini commands][gemini-bound]
+cover rubric runs. To enable comparative dispatch, the backend must admit
+the comparative sources to offline bound preparation, verify the original run,
+store, settings, source commitments and caller preparation identity, and issue
+proof tied to the executable manifest seal before the first send. Sealed start
+and recovery must use that same identity and send only eligible original
+attempts that never crossed the send boundary, leaving uncertain sends
+unresolved. The existing grouped OpenAI R run references and saved-cut
+workflow retain their current scope.
+
+[google-choice]: https://aistudio.google.com/docs/decisions-api#choice
+[gemini-choice]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/gemini-decisions.md#scores-and-choices
+[gemini-bound]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/cli-spec.md#gemini-decisions-bound-rubric-start-and-recovery
+
+[manifest-layout]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/persistence-contracts.md#artifacts-and-hashing
+[gemini-handoff]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/data-contracts.md#comparative-decisions-result-handoff-v2
