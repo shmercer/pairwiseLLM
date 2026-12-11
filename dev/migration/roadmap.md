@@ -13,14 +13,18 @@ P0 → P1 → P2 → P3 live/Decisions + P4 native Batch
 ```
 
 P3 and P4 can overlap where their contracts permit. The current study is
-nonadaptive: qualify individual P6 conditions when ready, including bounded
-imports, estimation compatibility, research export and replay in
-[#368](https://github.com/shmercer/pairwiseLLM/issues/368). Defer substantive
-P5 until current study-facing functionality and qualification are complete.
-P5 still gates broader adaptive parity and 2.0, not recovery of ordinary
-nonadaptive research runs. Preserve existing adaptive behavior and continue
-nonadaptive implementation while final allocation and maximum per-run sizes
-are open; establish those before final scale qualification.
+nonadaptive: qualify individual P6 conditions as they become ready, using
+representative separately authorized live tests and complementary offline
+checks. The existing bounded import, estimation, research export and replay
+evidence in [#368](https://github.com/shmercer/pairwiseLLM/issues/368) is
+sufficient for the current study. Preserve those implementations and tests;
+defer further workload-specific scale qualification, maximum-capacity
+benchmarking and optimization unless ordinary execution reveals a concrete
+limitation. Determine actual workloads, account quotas, Batch submission waves
+and costs during study preparation, not as software-readiness gates. Defer
+substantive P5 until current study-facing functionality and qualification are
+complete. P5 still gates broader adaptive parity and 2.0, not nonadaptive
+study readiness. Preserve existing adaptive behavior.
 
 ## [P1](https://github.com/shmercer/pairwiseLLM/issues/349)
 
@@ -178,12 +182,19 @@ adds the two exact #39 Flash models and verifies members across sealed shards.
   disposition and evidence scope. Test both orientations with R-generated
   specs and verify ingestion, audit and appropriate recovery. Leave
   reasoning, temperature and top-p at provider defaults for actual study
-  conditions as specified. Test non-default controls separately, and assess
-  supported cache benefit with evidence or record an explicit off
-  disposition. Compare the precise scope of prior provider evidence before
+  conditions as specified. Verify support for every applicable provider-specific
+  reasoning effort in native structured Batch, keeping omission distinct from
+  an explicitly requested default. Assess supported cache benefit with
+  evidence or record an explicit off disposition. Compare the precise scope of prior provider evidence before
   reuse. Record unresolved scope and unavailable parity, including
   Together.ai and Ollama, in the study and general release decisions.
-  Any new live evidence requires separate authorization.
+  Require ordinary public R execution, compatible backend discovery, configured
+  credentials, progress, original-run recovery, and verified scientific result
+  and physical usage retrieval. Reuse applicable evidence rather than require
+  exhaustive paid factorial qualification. No additional scale gate applies
+  to current-study P6. Any new live evidence requires separate authorization.
+  Production student data still requires the separate explicit maintainer
+  go/no-go recorded in [JudgmentLLM #112](https://github.com/shmercer/judgmentLLM/issues/112).
 
 | Accepted study route | Exact models | Execution |
 | --- | --- | --- |
