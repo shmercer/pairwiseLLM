@@ -119,8 +119,10 @@ test_that("genuine #206 lost-reply recovery reopens the selected cut and refuses
 
   parked <- file.path(parent, "original")
   expect_true(file.rename(destination, parked))
-  expect_true(Sys.chmod(parent, "0777"))
   tryCatch({
+    # Make this disposable parent shared-writable even under a restrictive umask.
+    expect_true(Sys.chmod(parent, "0777", use_umask = FALSE))
+    expect_identical(file.info(parent)$mode, as.octmode("0777"))
     expect_true(file.rename(alternate, destination))
     refused <- file.path(folder, "would-substitute.json")
     expect_error(with_mocked_bindings(recover(refused),
@@ -131,7 +133,10 @@ test_that("genuine #206 lost-reply recovery reopens the selected cut and refuses
     explicit <- recover(file.path(folder, "substitute-explicit.json"), later$provenance$handoff_sha256)
     expect_identical(explicit$provenance$manifest[marks], later$provenance$manifest[marks])
     expect_identical(receipt(parked)$digest, original$digest)
-  }, finally = Sys.chmod(parent, "0700"))
+  }, finally = {
+    expect_true(Sys.chmod(parent, "0700", use_umask = FALSE))
+    expect_identical(file.info(parent)$mode, as.octmode("0700"))
+  })
   cat(sprintf("P351_RECOVERY_WITNESS digest=%s result=%d usage=%d event=%d later_event=%d\n",
     original$digest, original$data$result_high_water_mark, original$data$usage_high_water_mark,
     original$data$event_high_water_mark, later$provenance$manifest$event_high_water_mark))
