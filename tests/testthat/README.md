@@ -401,3 +401,13 @@ recorded in `inst/judgmentllm-compatibility.json` and run as a non-root Linux
 user. The synthetic producer has a blocked network. The test checkpoints a
 disposable SQLite copy to construct the publication source and uses a Python
 audit hook to reject SQLite opens in fresh-session import.
+
+
+For the #351 review, 0072 exercises the production mountinfo parser against
+synthetic backing paths and checks the four request-level Gemini input,
+output and total token records on external reopen. With the #206 console also
+configured, 0068 verifies refusal of digestless recovery after a substitution
+using genuine cuts from the same run at different watermarks. The mountinfo fixture requires a C compiler and makes no mounts.
+The 0071 publication round trip requires the actual #206 trusted-ancestor
+conditions. In an environment with remapped ancestor owners, 0072 can still
+verify the pinned external reader and reject digestless recovery.

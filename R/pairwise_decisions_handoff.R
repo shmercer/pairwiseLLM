@@ -34,7 +34,8 @@
 #'   Saving requires a new path without symlinks, empty components, `.` or `..`.
 #'   Use a stable directory on the same Linux mount as the store, with support
 #'   for unnamed temporary files and hard links. The saved result reference is
-#'   limited to 16 KiB. Both operations require an already published cut.
+#'   limited to 16 KiB. An original bare run reference may be up to 8 MiB.
+#'   Both operations require an already published cut.
 #'   Import applies the same scientific admission as
 #'   [import_pairwise_decisions_results()] and preserves separately supplied
 #'   confidence. Use [build_bt_data()] on the admitted model rows.
@@ -47,10 +48,12 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
   if (!is.null(handoff_sha256) && !pairwise_sha256(handoff_sha256)) {
     pairwise_config_error("handoff_sha256", "supply the saved SHA-256 of a published Decisions handoff")
   }
-  saved <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"), limit = 16384L,
-                                             read_bytes = pairwise_decisions_retained_bytes)
+  limit <- 8L * 1024L * 1024L
+  bytes <- pairwise_decisions_retained_bytes(pairwise_path(reference, "reference"), limit)
+  saved <- pairwise_decisions_decode_manifest(bytes, limit = limit)
   result_reference <- backend_json_object(saved) &&
     identical(saved[["kind"]], "pairwise_grouped_decisions_result_cut")
+  if (result_reference && length(bytes) > 16384L) pairwise_decisions_error("saved result reference size")
   if (result_reference && identical(saved$schema_version, 2L) && "destination" %in% names(saved)) {
     return(pairwise_import_external_decisions_ref(saved, handoff_sha256, executable, reference_out))
   }
@@ -135,28 +138,28 @@ pairwise_decisions_result_cut_value <- function(mapped, opened, ref, source, rea
        audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
 }
 
-pairwise_check_decisions_output <- function(path, store, field, record = NULL) {
+pairwise_check_decisions_output <- function(path, store, field, record = NULL, cut = NULL) {
   helper <- backend_exec_helper()
   args <- if (is.null(record)) c("--check-reference", store, path) else {
     c("--write-reference", store, path, pairwise_jsonl_line(record))
   }
   result <- if (!is.null(helper)) tryCatch(
-    run_backend_process(helper, args, max_output_bytes = 4096L),
+    run_backend_process(helper, c(args, cut), max_output_bytes = 4096L),
     pairwisellm_backend_process_error = function(e) NULL
   )
   if (!identical(result$status, 0L)) {
     stop(errorCondition(
       paste(sprintf("Could not use '%s' for a Decisions result cut.", field),
             "Use a new path outside the original execution store on the same supported Linux mount,",
-            "without symlinks, empty components, or dot components."),
+            "without symlinks, empty components, dot components, or mount aliases into protected paths."),
       class = "pairwisellm_file_write_failed"
     ))
   }
   invisible(path)
 }
 
-pairwise_write_decisions_result_ref <- function(path, store, record) {
-  pairwise_check_decisions_output(pairwise_path(path, "reference_out"), store, "reference_out", record)
+pairwise_write_decisions_result_ref <- function(path, store, record, cut = NULL) {
+  pairwise_check_decisions_output(pairwise_path(path, "reference_out"), store, "reference_out", record, cut)
 }
 
 pairwise_decisions_run_directory <- function(store, run_id) {
@@ -228,6 +231,10 @@ pairwise_decisions_handoff_canonical <- function(opened) {
 }
 
 pairwise_decisions_retained_bytes <- function(path, limit) {
+  pairwise_read_retained_bytes(c("--read-retained", path, as.character(as.integer(limit))), limit)
+}
+
+pairwise_read_retained_bytes <- function(args, limit) {
   require_backend_package("fs")
   helper <- backend_exec_helper()
   if (is.null(helper)) {
@@ -235,8 +242,7 @@ pairwise_decisions_retained_bytes <- function(path, limit) {
                           "pairwisellm_backend_launch_failed")
   }
   result <- tryCatch(
-    run_backend_process(helper, c("--read-retained", path, as.character(as.integer(limit))),
-                        max_stdout_bytes = max(1L, limit), max_output_bytes = 4096L),
+    run_backend_process(helper, args, max_stdout_bytes = max(1L, limit), max_output_bytes = 4096L),
     pairwisellm_backend_process_error = function(e) NULL
   )
   if (identical(result$status, 0L)) charToRaw(result$stdout)

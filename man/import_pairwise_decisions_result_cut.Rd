@@ -56,7 +56,8 @@ paths without symlinks. The saved schedule is limited to 16 MiB.
 Saving requires a new path without symlinks, empty components, \code{.} or \code{..}.
 Use a stable directory on the same Linux mount as the store, with support
 for unnamed temporary files and hard links. The saved result reference is
-limited to 16 KiB. Both operations require an already published cut.
+limited to 16 KiB. An original bare run reference may be up to 8 MiB.
+Both operations require an already published cut.
 Import applies the same scientific admission as
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} and preserves separately supplied
 confidence. Use \code{\link[=build_bt_data]{build_bt_data()}} on the admitted model rows.

@@ -51,7 +51,9 @@ With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_ba
 
 \item{handoff_sha256}{Optional exact digest from the original publication
 reply. When omitted for recovery, hash the bounded \code{handoff.json} in the
-trusted directory reserved exclusively for the original attempt.}
+trusted directory reserved exclusively for the original attempt. The cut
+and its parent must still be caller-owned and free of group or other write
+access. Their ancestors must still meet the publication trust requirements.}
 }
 \value{
 The verified cut, as in \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}},
@@ -75,7 +77,9 @@ mount with procfs. The cut's parent must already exist, be owned by the
 caller and have no group or other write access. JudgmentLLM checks trusted
 ancestors, overlap and atomic no-replace publication. The filesystem must
 support directory sync and atomic no-replace rename for the cut, and
-unnamed temporary files and hard links for the reference.
+unnamed temporary files and hard links for the reference. The reference
+cannot be written into a backing directory also mounted inside the store
+or cut.
 
 Supports verified auto-grouped V4 OpenAI live and Gemini Developer live
 or managed bulk-live comparative Decisions. The cut and its reference

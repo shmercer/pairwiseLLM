@@ -253,7 +253,10 @@ pairwise_decisions_read_bytes <- function(path, limit) {
 
 pairwise_decisions_read_manifest <- function(path, seal = NULL, limit = 8L * 1024L * 1024L,
                                               size = NULL, read_bytes = pairwise_decisions_read_bytes) {
-  bytes <- read_bytes(path, limit)
+  pairwise_decisions_decode_manifest(read_bytes(path, limit), seal, limit, size)
+}
+
+pairwise_decisions_decode_manifest <- function(bytes, seal = NULL, limit, size = NULL) {
   if (!length(bytes) || length(bytes) > limit || (!is.null(size) && length(bytes) != size) ||
       any(bytes == as.raw(0L)) ||
       (!is.null(seal) && !pairwise_batch_matches_sha(bytes, seal))) {

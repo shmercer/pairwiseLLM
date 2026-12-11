@@ -69,8 +69,9 @@ sidecars. Keep the source and destination paths and mounts stable throughout the
 operation. On the same supported Linux mount, choose a new directory under an
 existing caller-owned parent with no group or other write access and a new
 reference file outside both the execution store and the cut. Use stable,
-unambiguous paths without symlinks. Ordinary reads can advance access
-timestamps.
+unambiguous paths without symlinks. An outside reference path must also be
+outside the backing directories mounted in the store or cut. Ordinary reads
+can advance access timestamps.
 
 In a fresh R session, call
 `import_pairwise_decisions_result_cut("research-cut.json", executable = publication_console)`.
@@ -84,7 +85,9 @@ If a publication reply or reference save is interrupted, use
 and exact directory reserved for that attempt. Supply the received handoff
 digest if available. Otherwise the function hashes the bounded `handoff.json`
 in that trusted directory and verifies the selection before saving a new
-reference. Recovery only opens the surviving cut. Use the explicit publication
+reference. Digestless recovery requires the cut and its parent to remain
+caller-owned and free of group or other write access, with trusted ancestors.
+Use a digest saved from the original reply if directory trust has been lost. Recovery only opens the surviving cut. Use the explicit publication
 function for a new destination if no cut survived.
 
 [external-cut]: https://github.com/shmercer/judgmentLLM/blob/e795356ca142e2a2c4c3568a31a5443e8c5cae0c/docs/cli-spec.md#grouped-decisions-result-handoff

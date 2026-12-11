@@ -15,7 +15,9 @@
 #'   With `NULL`, use the usual [pairwisellm_backend()] discovery options.
 #' @param handoff_sha256 Optional exact digest from the original publication
 #'   reply. When omitted for recovery, hash the bounded `handoff.json` in the
-#'   trusted directory reserved exclusively for the original attempt.
+#'   trusted directory reserved exclusively for the original attempt. The cut
+#'   and its parent must still be caller-owned and free of group or other write
+#'   access. Their ancestors must still meet the publication trust requirements.
 #' @return The verified cut, as in [import_pairwise_decisions_result_cut()],
 #'   with `provenance$destination` and `provenance$handoff_sha256`. The
 #'   reference file pins the selected destination, receipt, bundle and
@@ -32,7 +34,9 @@
 #'   caller and have no group or other write access. JudgmentLLM checks trusted
 #'   ancestors, overlap and atomic no-replace publication. The filesystem must
 #'   support directory sync and atomic no-replace rename for the cut, and
-#'   unnamed temporary files and hard links for the reference.
+#'   unnamed temporary files and hard links for the reference. The reference
+#'   cannot be written into a backing directory also mounted inside the store
+#'   or cut.
 #'
 #'   Supports verified auto-grouped V4 OpenAI live and Gemini Developer live
 #'   or managed bulk-live comparative Decisions. The cut and its reference
@@ -78,8 +82,10 @@ recover_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
   destination <- pairwise_external_decisions_destination(destination, target$ref$store)
   reference_out <- pairwise_path(reference_out, "reference_out")
   if (is.null(handoff_sha256)) {
-    bytes <- pairwise_decisions_retained_bytes(paste0(destination, "/handoff.json"), 16384L)
-    if (!length(bytes)) pairwise_decisions_error("publication recovery receipt")
+    bytes <- pairwise_read_retained_bytes(c("--read-recovery-receipt", destination), 16384L)
+    if (!length(bytes)) {
+      pairwise_decisions_error("publication recovery receipt in the trusted cut directory")
+    }
     handoff_sha256 <- paste0(openssl::sha256(bytes))
   }
   pairwise_external_decisions_import(target, destination, handoff_sha256,
@@ -169,8 +175,7 @@ pairwise_external_decisions_import <- function(target, destination, digest, read
   ref <- target$ref
   if (!is.null(reference_out)) {
     reference_out <- pairwise_path(reference_out, "reference_out")
-    pairwise_check_decisions_output(reference_out, ref$store, "reference_out")
-    pairwise_check_decisions_output(reference_out, destination, "reference_out")
+    pairwise_check_decisions_output(reference_out, ref$store, "reference_out", cut = destination)
   }
   opened <- pairwise_open_decisions_result_cut(ref, digest, reader$backend, reader$pin$handoff_version,
                                                target$provider, destination)
@@ -183,7 +188,8 @@ pairwise_external_decisions_import <- function(target, destination, digest, read
   if (!is.null(reference_out)) {
     pairwise_write_decisions_result_ref(reference_out, ref$store,
       list(kind = "pairwise_grouped_decisions_result_cut", schema_version = 2L, run = ref,
-           handoff_sha256 = digest, bundle_id = opened$receipt$bundle_id, destination = destination))
+           handoff_sha256 = digest, bundle_id = opened$receipt$bundle_id, destination = destination),
+      cut = destination)
   }
   value <- pairwise_decisions_result_cut_value(mapped, opened, ref, target$source, reader$backend, reader$pin)
   value$provenance$destination <- destination
