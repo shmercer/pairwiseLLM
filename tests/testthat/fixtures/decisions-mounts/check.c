@@ -2,17 +2,17 @@
 #include "retained-read.c"
 #include <assert.h>
 
-static int allows(const char *info, const char *path, const char *cut)
-{
-    return mountinfo_allows_output(info, 10, 8, 1, path, "/local/store", cut);
-}
-
 #if !defined(O_TMPFILE) || !defined(STATX_MNT_ID) || !defined(PROC_SUPER_MAGIC)
 int main(void)
 {
     return 77;
 }
 #else
+static int allows(const char *info, const char *path, const char *cut)
+{
+    return mountinfo_allows_output(info, 10, 8, 1, path, "/local/store", cut);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);

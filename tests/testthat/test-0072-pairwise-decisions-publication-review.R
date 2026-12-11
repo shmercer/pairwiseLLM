@@ -8,8 +8,19 @@ test_that("reference overlap detects inbound backing aliases of either protected
   guard <- file.path(folder, "check")
   trust <- file.path(folder, "trust")
   dir.create(trust, mode = "0700")
-  processx::run(compiler, c("-UNDEBUG", "-Wall", "-Wextra", "-Werror", "-I", source,
-    test_path("fixtures", "decisions-mounts", "check.c"), "-o", guard))
+  compile <- function(output, headers = character()) {
+    processx::run(compiler, c("-UNDEBUG", "-Wall", "-Wextra", "-Werror", headers, "-I", source,
+      test_path("fixtures", "decisions-mounts", "check.c"), "-o", output))
+  }
+
+  # Simulate Linux headers without the mount-ID macro after including sys/stat.h.
+  dir.create(file.path(folder, "sys"))
+  writeLines(c("#include_next <sys/stat.h>", "#undef STATX_MNT_ID"), file.path(folder, "sys", "stat.h"))
+  without_mount_id <- file.path(folder, "check-without-mount-id")
+  compile(without_mount_id, c("-I", folder))
+  expect_identical(processx::run(without_mount_id, error_on_status = FALSE)$status, 77L)
+
+  compile(guard)
   result <- processx::run(guard, trust, error_on_status = FALSE)
   skip_if(identical(result$status, 77L), "Linux mount identity headers are unavailable.")
   expect_identical(result$status, 0L)

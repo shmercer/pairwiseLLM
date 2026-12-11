@@ -411,3 +411,38 @@ using genuine cuts from the same run at different watermarks. The mountinfo fixt
 The 0071 publication round trip requires the actual #206 trusted-ancestor
 conditions. In an environment with remapped ancestor owners, 0072 can still
 verify the pinned external reader and reject digestless recovery.
+
+## One real-path #206 recovery witness
+
+On Pop!_OS or another ordinary non-root Linux host, run the following from
+the review checkout. Point `console` at the installed wheel pinned under
+`comparative_decisions_external_cut`. This runs 0073 only, with a fresh
+scratch library and an allowlisted environment. It fails if the witness is
+skipped.
+
+```sh
+console=/absolute/path/to/verified-206/bin/judgmentllm
+scratch=$(mktemp -d /tmp/p351-recovery.XXXXXXXX)
+trap 'rm -rf -- "$scratch"' EXIT
+mkdir -m 700 "$scratch/home" "$scratch/library"
+r_libs=$(Rscript --vanilla -e 'cat(paste(.libPaths(), collapse = .Platform$path.sep))')
+env -i PATH="$PATH" LANG=C.UTF-8 HOME="$scratch/home" TMPDIR="$scratch" \
+  R_LIBS="$scratch/library:$r_libs" R CMD INSTALL --clean --library="$scratch/library" .
+env -i PATH="$PATH" LANG=C.UTF-8 HOME="$scratch/home" TMPDIR="$scratch" \
+  R_LIBS="$scratch/library:$r_libs" PAIRWISELLM_TEST_DECISIONS_EXTERNAL_CUT="$console" \
+  PAIRWISELLM_TEST_DECISIONS_WITNESS_ROOT="$scratch" Rscript --vanilla -e '
+    library(pairwiseLLM)
+    r <- as.data.frame(testthat::test_dir("tests/testthat", filter = "^0073-", stop_on_failure = TRUE))
+    stopifnot(nrow(r) == 1L, !any(r$skipped))
+  '
+```
+
+The witness checks ancestry by inspecting Linux directory ownership and mode
+bits independently of recovery. It discards a successful publication reply,
+recovers the exact digest, and checks all three watermarks on fresh-session
+reopen. Offline cancellation advances the event watermark for the later cut.
+After the same reserved parent becomes writable by others, the test
+substitutes the later cut and verifies digestless refusal. All permission
+changes affect the disposable fixture. When ancestor ownership is remapped,
+the independent check and the pinned backend refusal identify the affected
+ancestor and no positive witness is recorded.

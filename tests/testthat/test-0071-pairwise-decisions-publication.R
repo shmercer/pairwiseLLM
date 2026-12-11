@@ -9,11 +9,8 @@ test_that("grouped comparative research cuts publish once and reopen without pro
   dir.create(folder, mode = "0700")
   folder <- normalizePath(folder)
   withr::defer(unlink(folder, recursive = TRUE, force = TRUE))
-  probe <- file.path(folder, "ownership-probe")
-  dir.create(probe, mode = "0700")
-  writeLines("probe", file.path(probe, "handoff.json"))
-  skip_if(is.null(pairwiseLLM:::pairwise_read_retained_bytes(c("--read-recovery-receipt", probe), 16384L)),
-          "The Linux sandbox cannot establish trusted destination ancestors for #206.")
+  issue <- p3_publication_ancestry_issue(folder, python)
+  skip_if(!is.null(issue), issue)
   openai_fixture <- normalizePath(test_path("fixtures", "compare-decisions-350"))
   gemini_fixture <- normalizePath(test_path("fixtures", "compare-gemini-decisions"))
   inputs <- p2_sched1_inputs(folder, openai_fixture)

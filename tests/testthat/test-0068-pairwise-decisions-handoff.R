@@ -78,8 +78,6 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
     }
     earlier_cut <- recover(original_digest, "earlier.json")
     expect_identical(earlier_cut$provenance$manifest$result_high_water_mark, 0L)
-    bytes <- pairwiseLLM:::pairwise_read_retained_bytes(c("--read-recovery-receipt", destination), 16384L)
-    if (!is.null(bytes)) expect_identical(recover(NULL, "trusted.json"), earlier_cut)
 
     parked <- file.path(parent, "original")
     expect_true(file.rename(destination, parked))
