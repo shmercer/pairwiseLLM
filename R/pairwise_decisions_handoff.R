@@ -1,0 +1,111 @@
+#' Import a saved grouped Decisions result cut
+#'
+#' @param reference Path to the original grouped OpenAI Decisions run reference
+#'   from [prepare_pairwise_decisions_run()] or [write_pairwise_decisions_run_ref()].
+#' @param handoff_sha256 Digest saved from `data.handoff_sha256` in the
+#'   original JudgmentLLM `results publish-decisions` reply.
+#' @param executable Path to the installed JudgmentLLM console from the
+#'   `comparative_decisions_result_reader` wheel in the compatibility record.
+#'   With `NULL`, use the usual [pairwisellm_backend()] discovery options.
+#' @return The `mapping_version`, `provenance`, `audit`, `scientific`, and
+#'   `model` components described by [import_pairwise_decisions_results()].
+#'   Provenance records the handoff digest and the frozen canonical export
+#'   descriptor. `provenance$run_status` is `NULL` for a saved cut.
+#'   `provenance$cut_complete` describes the scientific evidence at that cut.
+#' @details On a supported Linux filesystem, the backend verifies the original
+#'   store and reopens the published cut without opening the registry database
+#'   or writing artifacts. Keep the original store, reference, schedule and
+#'   saved handoff digest. A zero or partial cut retains all scheduled
+#'   occurrences and only the outcomes and usage recorded at that cut.
+#'   Import applies the same scientific admission as
+#'   [import_pairwise_decisions_results()] and preserves separately supplied
+#'   confidence. Use [build_bt_data()] on the admitted model rows.
+#' @seealso [import_pairwise_decisions_results()], [pairwise_decisions_status()]
+#' @export
+import_pairwise_decisions_result_cut <- function(reference, handoff_sha256, executable = NULL) {
+  if (!pairwise_sha256(handoff_sha256)) {
+    pairwise_config_error("handoff_sha256", "supply the saved SHA-256 of a published Decisions handoff")
+  }
+  ref <- pairwise_decisions_read_run_ref(reference)
+  pairwise_batch_outside_store(pairwise_base_dir(tempdir()), ref$store, "tempdir")
+  pin <- read_backend_pin()
+  role <- "comparative_decisions_result_reader"
+  reader <- pairwise_check_backend_identity(executable, pin, role, "comparative Decisions result cuts",
+                                              "pairwisellm_decisions_backend")$backend
+  opened <- pairwise_open_decisions_result_cut(ref, handoff_sha256, reader, pin[[role]]$handoff_version)
+  schemas <- reader$schemas
+  cut <- opened$cut
+  receipt <- opened$receipt
+  run_id <- ref$run_id
+  seal <- ref$source_manifest_sha256
+  pairs <- pairwise_read_decisions_schedule(ref$schedule_file)
+  schedule <- pairwise_grouped_decisions_schedule(pairs)
+  m <- pairwise_decisions_source_manifest(paste0(cut$directory, "/manifest.json"),
+                                           schemas, run_id, seal, limit = 1024L * 1024L)
+  if (!is.null(ref[["preparation_identity"]]) &&
+      !identical(ref$preparation_identity, m[["preparation_identity"]])) {
+    pairwise_decisions_run_error("the sealed preparation identity")
+  }
+  source <- pairwise_decisions_cut_source(cut$manifest, m, schedule, ref$store, ref$schedule_file)
+  pairwise_decisions_check_run_seals(ref, m, source)
+  occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
+  schedule <- pairwise_bind_decisions_occurrences(schedule, occurrences, source, schemas, run_id)
+  canonical <- pairwise_decisions_canonical(paste0(cut$directory, "/", receipt$results$relative_path),
+                                             receipt$results, receipt$result_rows)
+  mapped <- pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical, schemas, run_id, seal)
+  list(mapping_version = 2L,
+       provenance = list(backend_version = reader$version, compatibility_pin = pin[[role]],
+                         run_id = run_id, store = ref$store, source_manifest_sha256 = seal,
+                         handoff_sha256 = handoff_sha256, run_status = NULL,
+                         cut_complete = mapped$cut_complete, source = source,
+                         manifest_path = opened$manifest_path, manifest = cut$manifest,
+                         canonical_export = list(format = "jsonl", view = "canonical",
+                           result_high_water_mark = receipt$result_high_water_mark,
+                           row_count = receipt$result_rows, files = list(receipt$results))),
+       audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
+}
+
+pairwise_open_decisions_result_cut <- function(ref, digest, reader, version) {
+  fail <- function() pairwise_decisions_error("saved result handoff")
+  report <- pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"),
+                                        paste0("--handoff-sha256=", digest))
+  run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(ref$run_id))))
+  directory <- paste0(sub("/$", "", ref$store), "/runs/", run_key)
+  receipt_path <- paste0(directory, "/", pairwise_decisions_object_path(digest))
+  if (!is.null(report$run_status) || !identical(names(report$artifacts), "handoff") ||
+      !identical(report$artifacts$handoff, receipt_path) ||
+      !identical(report$data[["handoff_version"]], version) ||
+      !identical(report$data[["handoff_sha256"]], digest)) fail()
+
+  receipt <- pairwise_decisions_read_manifest(receipt_path, digest, limit = 16384L)
+  cuts <- c("result_high_water_mark", "usage_high_water_mark", "event_high_water_mark")
+  metadata_limit <- 1024L * 1024L
+  rows_limit <- 16L * metadata_limit
+  if (!backend_json_object(receipt) || !identical(receipt[["handoff_version"]], version) ||
+      !pairwise_batch_same(receipt, ref, c("run_id", "source_manifest_sha256")) ||
+      !pairwise_sha256(receipt[["bundle_id"]]) ||
+      !all(vapply(receipt[c(cuts, "result_rows")], pairwise_batch_count, logical(1L))) ||
+      (receipt$result_high_water_mark == 0) != (receipt$result_rows == 0)) fail()
+  descriptor <- receipt[["provenance_manifest"]]
+  pairwise_decisions_check_handoff_file(descriptor, "application/json", metadata_limit, fail)
+  pairwise_decisions_check_handoff_file(receipt[["results"]], "application/x-ndjson", rows_limit, fail)
+  path <- paste0(directory, "/decisions-provenance/", receipt$bundle_id, ".json")
+  manifest <- pairwise_decisions_read_manifest(path, descriptor$sha256, metadata_limit,
+                                               size = descriptor$byte_length)
+  pairwise_decisions_check_bundle(manifest, reader$schemas, ref$run_id,
+                                  ref$source_manifest_sha256, grouped = TRUE, jev = FALSE)
+  if (!pairwise_batch_same(manifest, receipt, c("bundle_id", cuts))) fail()
+  for (entry in manifest$files) {
+    media <- if (endsWith(entry$name, ".jsonl")) "application/x-ndjson" else "text/csv"
+    pairwise_decisions_check_handoff_file(entry[["artifact"]], media, rows_limit, fail)
+  }
+  list(cut = list(manifest = manifest, directory = directory, jev = FALSE),
+       receipt = receipt, manifest_path = path)
+}
+
+pairwise_decisions_check_handoff_file <- function(file, media, limit, fail) {
+  if (!backend_json_object(file) || !identical(file[["schema_version"]], 1L) ||
+      !identical(file[["media_type"]], media) || !pairwise_sha256(file[["sha256"]]) ||
+      !identical(file[["relative_path"]], pairwise_decisions_object_path(file$sha256)) ||
+      !pairwise_batch_count(file[["byte_length"]]) || file$byte_length > limit) fail()
+}

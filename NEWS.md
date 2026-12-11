@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* Import a published grouped OpenAI Decisions result cut from the original
+  run reference and saved handoff digest. Reopen zero, partial and complete
+  cuts read-only and apply the existing scientific admission rules (#351).
 * Show native OpenAI comparative Batch collection progress by default in
   interactive POSIX R sessions with the reviewed console for the route.
   Set `progress = TRUE` in scripts or `progress = FALSE` for quiet collection (#352, #354).

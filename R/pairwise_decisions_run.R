@@ -177,15 +177,19 @@ pairwise_decisions_run_target <- function(ref, backend,
   pairs <- pairwise_read_decisions_schedule(ref$schedule_file)
   schedule <- pairwise_grouped_decisions_schedule(pairs)
   source <- pairwise_decisions_schedule_source(m, schedule, ref$store, ref$schedule_file)
+  pairwise_decisions_check_run_seals(ref, m, source)
+  list(backend = backend, directory = directory, status = status,
+       settings = m[c("configuration_sha256", "generation", "execution", "capture", "allow_ties")],
+       pairs = pairs, schedule = schedule, source = source, sources = m$sources)
+}
+
+pairwise_decisions_check_run_seals <- function(ref, m, source) {
   if (!pairwise_sha256(m[["configuration_sha256"]]) ||
       (!is.null(ref$configuration_sha256) &&
        !identical(ref$configuration_sha256, m$configuration_sha256)) ||
       (!is.null(ref$schedule_sha256) && !identical(ref$schedule_sha256, source$schedule_sha256))) {
     pairwise_decisions_run_error("the saved settings and schedule seals")
   }
-  list(backend = backend, directory = directory, status = status,
-       settings = m[c("configuration_sha256", "generation", "execution", "capture", "allow_ties")],
-       pairs = pairs, schedule = schedule, source = source, sources = m$sources)
 }
 
 pairwise_decisions_run_status <- function(ref, target) {
