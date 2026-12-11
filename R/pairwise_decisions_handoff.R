@@ -167,13 +167,13 @@ pairwise_open_decisions_result_cut <- function(ref, digest, reader, version) {
                                                size = descriptor$byte_length,
                                                read_bytes = pairwise_decisions_retained_bytes)
   pairwise_decisions_check_bundle(manifest, reader$schemas, ref$run_id,
-                                  ref$source_manifest_sha256, grouped = TRUE, jev = FALSE)
+                                  ref$source_manifest_sha256, grouped = TRUE)
   if (!pairwise_batch_same(manifest, receipt, c("bundle_id", cuts))) fail()
   for (entry in manifest$files) {
     media <- if (endsWith(entry$name, ".jsonl")) "application/x-ndjson" else "text/csv"
     pairwise_decisions_check_handoff_file(entry[["artifact"]], media, rows_limit, fail)
   }
-  list(cut = list(manifest = manifest, directory = directory, jev = FALSE,
+  list(cut = list(manifest = manifest, directory = directory, provider = "openai",
                   read_bytes = pairwise_decisions_retained_bytes),
        receipt = receipt, manifest_path = path)
 }

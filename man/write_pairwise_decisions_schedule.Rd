@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_decisions_schedule.R
 \name{write_pairwise_decisions_schedule}
 \alias{write_pairwise_decisions_schedule}
-\title{Save the scientific schedule for grouped OpenAI Decisions}
+\title{Save the scientific schedule for grouped comparative Decisions}
 \usage{
 write_pairwise_decisions_schedule(pairs, pair_presentations, store, path)
 }
@@ -25,7 +25,7 @@ The schedule and bound presentation paths, invisibly, as
 \code{schedule_file} and \code{pair_presentations}.
 }
 \description{
-Save the scientific schedule for grouped OpenAI Decisions
+Save the scientific schedule for grouped comparative Decisions
 }
 \details{
 Save before dispatch and use the returned presentation path in

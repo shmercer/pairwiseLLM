@@ -1,4 +1,4 @@
-# P2 OpenAI Decisions scientific import
+# P2 comparative Decisions scientific import
 
 This [#350 slice](https://github.com/shmercer/pairwiseLLM/issues/350) starts at
 pairwiseLLM `15fdfd146c9f6b8ec6295ce65e7872d71d8e4f4e` and uses the Choice
@@ -174,3 +174,47 @@ The branch stays local until #375 is accepted.
 
 [jev-evidence]: https://github.com/shmercer/judgmentLLM/blob/59c59af275d3cb640170f955e964de6ba11d3de2/docs/typesafe-decisions.md#native-typesafe-jev-decisions
 [jev-pin]: ../../inst/judgmentllm-compatibility.json
+
+## Gemini Developer comparative Decisions
+
+The ordinary local importer also accepts V4 `gemini/decisions` runs for
+`gemini-decision-1` in `live` or `bulk_live`. Use the
+`gemini_comparative_decisions` wheel from the
+[compatibility record](../../inst/judgmentllm-compatibility.json). R checks
+the installed payload identity of accepted JudgmentLLM #204 at
+`cef14225e0fb8cc5edeb3ad447641cc62907aafa`. It verifies executable manifest 11,
+Gemini physical and acceptance evidence 4, question and canonical result 1,
+and provenance 4 for independent `pairs` or 5 with the original occurrence
+crosswalk for grouped `pair_presentations`. Use the import workflow above
+with the exact original `pairs` or saved expanded schedule, original run ID,
+store and manifest seal. The local provenance and export commands may publish
+audit files to the original store.
+
+The [Google Choice contract][google-choice] orders option keys by UTF-8 bytes
+and chooses the first key on an exact provider tie. JudgmentLLM maps
+`essay_01` and `essay_02` to the first and second presented essays and
+[accepts either supplied choice on equal wire probabilities][gemini-choice]
+because rounding can hide a provider-side difference. R retains the supplied
+winner, both probabilities in original and presented order, and the reported
+confidence. The synthetic reversal fixture covers both an exact tie selecting
+the first alias and equal wire probabilities selecting the second. It also
+retains a Gemini-accepted near tie with a smaller selected probability in the
+R audit. The existing `1e-8` rule excludes that judgment from the BT input.
+Gemini #204 exports a missing-confidence Choice as invalid without the
+otherwise attributable winner and probabilities. R retains the invalid
+disposition and its linked audit records.
+
+Original-run dispatch and recovery for Gemini comparative Decisions require
+a shared JudgmentLLM contract. The [#204 bound Gemini commands][gemini-bound]
+cover rubric runs. To enable comparative dispatch, the backend must admit
+the comparative sources to offline bound preparation, verify the original run,
+store, settings, source commitments and caller preparation identity, and issue
+proof tied to the executable manifest seal before the first send. Sealed start
+and recovery must use that same identity and send only eligible original
+attempts that never crossed the send boundary, leaving uncertain sends
+unresolved. The existing grouped OpenAI R run references and saved-cut
+workflow retain their current scope.
+
+[google-choice]: https://aistudio.google.com/docs/decisions-api#choice
+[gemini-choice]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/gemini-decisions.md#scores-and-choices
+[gemini-bound]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/cli-spec.md#gemini-decisions-bound-rubric-start-and-recovery

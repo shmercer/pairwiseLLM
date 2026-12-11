@@ -344,6 +344,12 @@ then reopens them through public R in a fresh process after the run advances.
 It checks the SQLite-free read, original store hashes, fit-ready orientation,
 usage, supplied confidence and rejection of stale or altered evidence.
 
+Issues #350 and #351 reserve 0070 for the installed Gemini comparative
+Decisions importer. Set `PAIRWISELLM_TEST_GEMINI_DECISIONS` to the verified #204
+console with its locked `google` extra. The SDK fixture blocks network access
+and supplies synthetic ties, near ties and failed answers in the original
+and reversed orientations for independent and grouped live and bulk-live cuts.
+
 Issue #352 reserves 0061 for local preparation and status of native OpenAI
 Responses, Anthropic Messages and Gemini Developer Batch through the pinned
 installed CLI. It checks both #39 study models per provider, all 13 independent

@@ -61,7 +61,7 @@ p2_decisions_map <- function(fixture, order = seq_along(fixture$rows), jev = FAL
   rows <- d$rows[order]
   canonical <- list(rows = rows, hashes = vapply(rows, p2_decisions_test_hash, ""))
   pairwiseLLM:::pairwise_decisions_map(d$pairs, d$schedule, d$source, d$questions,
-    d$physical, canonical, d$schemas, "01", d$seal, jev)
+    d$physical, canonical, d$schemas, "01", d$seal, if (jev) "typesafe" else "openai")
 }
 
 test_that("expanded grouped crosswalks are rejected before querying a run", {

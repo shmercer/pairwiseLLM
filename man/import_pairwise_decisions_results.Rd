@@ -44,7 +44,7 @@ Import a comparative Decisions result cut
 Uses the pinned console's local provenance and canonical result
 exports at the same result high-water mark. It verifies file commitments
 and joins the comparison, question and physical attempt by identity.
-Usage and cost remain in the physical audit. Grouped OpenAI \code{pair_presentations}
+Usage and cost remain in the physical audit. Grouped \code{pair_presentations}
 runs use the public version-5 provenance bundle. Its ordered occurrences,
 including members without results, must match the R schedule committed by
 the sealed presentation source filename. \code{audit$occurrences} retains
@@ -52,6 +52,11 @@ the crosswalk from original R IDs to the backend's planned identities.
 TypeSafe Jev System One import supports independent V4 live runs with
 \code{pairs}, one Choice per request and model \verb{jev-1.14.0}. It verifies the
 Jev executable manifest version 10 and provenance bundle version 3.
+Gemini Developer \verb{gemini-decision-1} import supports ordinary V4 \code{live}
+and \code{bulk_live} runs with independent \code{pairs} or grouped
+\code{pair_presentations}. It verifies the \code{gemini_comparative_decisions}
+installed build, executable manifest 11 and physical rows 4, using
+provenance bundle 4 for independent input and 5 for grouped input.
 \code{provenance$run_status} and \code{provenance$canonical_export$incomplete_source}
 describe the run at export time. \code{provenance$cut_complete} requires verified
 terminal evidence for every scheduled occurrence and reconciliation of all
@@ -61,9 +66,10 @@ submission failure in the sealed physical attempt's selected usage.
 The legacy choice rule requires the supplied winner, two probabilities
 and independent confidence. A competing probability greater than the
 winner's by more than \code{1e-8} excludes the outcome. Equal probabilities with
-an explicit winner still yield a binary result. Missing-confidence Choice
-evidence remains invalid and is retained in the audit with its omitted or
-null state. Ambiguous or unreconciled attempts block scientific selection.
+an explicit winner still yield a binary result. Missing confidence excludes
+the judgment. When the backend exports missing-confidence Choice evidence,
+the audit retains the supplied values and the omitted or null state.
+Ambiguous or unreconciled attempts block scientific selection.
 }
 \seealso{
 \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}, \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=build_bt_data]{build_bt_data()}}

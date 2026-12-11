@@ -1,4 +1,4 @@
-#' Save the scientific schedule for grouped OpenAI Decisions
+#' Save the scientific schedule for grouped comparative Decisions
 #'
 #' @param pairs Expanded `pair_presentations` schedule in source presentation,
 #'   repetition, base then reversal, and declared member order. Use the columns

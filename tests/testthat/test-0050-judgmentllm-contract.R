@@ -35,6 +35,15 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
   progress$commit <- "87f0057bb5fcbdfc464cd48ac7b09d3944145838"
   progress$wheel_sha256 <- "5bbe6f0873e7a83eca86a9d8ececc39bea046af8f2cb31bb95edcd80ba30cfd6"
   expect_identical(pin$openai_comparative_progress, progress)
+  expect_identical(pin$gemini_comparative_decisions, list(
+    name = "judgmentllm", version = "0.1.0a3",
+    commit = "cef14225e0fb8cc5edeb3ad447641cc62907aafa",
+    tree = "8c3d683263855d04949f4181c2c2c08456934e05",
+    uv_lock_sha256 = pin$backend$uv_lock_sha256, wheel = pin$backend$wheel,
+    wheel_sha256 = "b2a2d3dcb776d22623bd1fea62aa3b08a42815fe099c7653ae34a7d59d8bc7dc",
+    installed_identity_version = 1L,
+    package_payload_sha256 = "2c79def30e69be6c51cdab634daa37186ba1e9795838bd77c53e828aba961896"
+  ))
   previous <- pin$backend
   previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
   previous$wheel_sha256 <- "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"
@@ -62,7 +71,8 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     decisions_physical = 2L, decisions_question = 1L, decisions_choice_evidence = 1L,
     decisions_grouped_report = 5L, decisions_grouped_manifest = 5L, decisions_occurrence = 1L,
     decisions_jev_executable = 10L, decisions_jev_report = 3L, decisions_jev_manifest = 3L,
-    decisions_jev_physical = 3L))
+    decisions_jev_physical = 3L, decisions_gemini_executable = 11L,
+    decisions_gemini_report = 4L, decisions_gemini_manifest = 4L, decisions_gemini_physical = 4L))
 })
 
 test_that("ordinary Batch checks bounded identity metadata on the selected console", {
