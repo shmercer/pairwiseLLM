@@ -10,7 +10,8 @@ import_pairwise_decisions_results(
   store,
   source_manifest_sha256,
   executable = NULL,
-  schedule_file = NULL
+  schedule_file = NULL,
+  handoff_sha256 = NULL
 )
 }
 \arguments{
@@ -29,6 +30,10 @@ when associating the original scientific schedule with the backend run.}
 
 \item{schedule_file}{For grouped \code{pair_presentations} runs, the file saved by
 \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}} before dispatch.}
+
+\item{handoff_sha256}{For Gemini, the digest saved from the trusted version-2
+comparative publication reply from the verified \code{gemini_comparative_decisions}
+build. Required for Gemini. Omit for ordinary OpenAI and Jev imports.}
 }
 \value{
 A list with \code{mapping_version}, \code{provenance}, \code{audit}, \code{scientific}
@@ -53,14 +58,17 @@ TypeSafe Jev System One import supports independent V4 live runs with
 \code{pairs}, one Choice per request and model \verb{jev-1.14.0}. It verifies the
 Jev executable manifest version 10 and provenance bundle version 3.
 Gemini Developer \verb{gemini-decision-1} import supports grouped V4 \code{live}
-and \code{bulk_live} runs with sealed \code{pair_presentations}. It verifies the
-original manifest and the \code{gemini_comparative_decisions} installed build
-before querying the store. On a supported Linux filesystem, the backend
-publishes a verified version-2 handoff, revalidating any cached provenance.
-R records its digest and uses the frozen cut. Independent Gemini \code{pairs}
-require a backend export that verifies cached rejection-to-result links.
-\code{provenance$run_status} and \code{provenance$canonical_export$incomplete_source}
-describe the run at export time. \code{provenance$cut_complete} requires verified
+and \code{bulk_live} runs with sealed \code{pair_presentations} and an already
+published comparative V2 cut. On a supported Linux filesystem with procfs,
+R verifies the sealed route, saved schedule and exact installed build.
+The backend reopens the saved digest without opening SQLite or writing
+artifacts. The digest must come from publication by verified #204.
+The receipt carries the cut identity. Record the publisher separately.
+Independent Gemini \code{pairs} require verified backend export support.
+For ordinary exports, \code{provenance$run_status} and
+\code{provenance$canonical_export$incomplete_source} describe the run at export
+time. For a reopened cut, \code{provenance$run_status} is \code{NULL}.
+\code{provenance$cut_complete} requires verified
 terminal evidence for every scheduled occurrence and reconciliation of all
 retained attempts. Terminal invalid results can count toward completeness.
 An errored result without an observation requires a matching definitive

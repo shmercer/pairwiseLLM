@@ -177,27 +177,39 @@ The branch stays local until #375 is accepted.
 
 ## Gemini Developer comparative Decisions
 
-The local importer accepts grouped V4 `gemini/decisions` runs for
-`gemini-decision-1` in `live` or `bulk_live`. Use the
-`gemini_comparative_decisions` wheel from the
-[compatibility record](../../inst/judgmentllm-compatibility.json). R reads the
-public executable manifest at the original run location and checks its exact
-bytes against the recorded seal before launching any backend command. For
-Gemini it then checks the installed payload of accepted #204
-(`cef14225e0fb8cc5edeb3ad447641cc62907aafa`) and confirms the sealed route and
-paths through `runs status` before publication. OpenAI and Jev retain their
-existing backend compatibility and export paths.
+The importer reopens already published grouped V4 `gemini/decisions` cuts for
+`gemini-decision-1` in `live` or `bulk_live`. Keep the original run ID,
+store, executable manifest seal, expanded R schedule, and
+`data.handoff_sha256` from a trusted comparative V2 publication by the
+verified [JudgmentLLM #204 build][gemini-choice]. V2 receipts commit to the
+cut. The caller records the publisher separately and supplies the trusted
+digest from that publication.
 
-On a supported Linux filesystem, grouped Gemini uses the public comparative
-version-2 `results publish-decisions` contract. The backend revalidates cached
-companions from the selected snapshot before issuing a new receipt, including the
-Gemini rejection-to-result links. R checks that receipt and consumes the V5
-occurrence companion, manifest 11, physical and acceptance evidence 4, and
-question and canonical result 1. Use the exact saved expanded schedule, run ID,
-store and seal with the import workflow above. Publication creates derived audit
-files in the original store. The import records the handoff digest and has
-`provenance$run_status = NULL` for this frozen cut.
+```r
+cut <- import_pairwise_decisions_results(
+  expanded_pairs, run_id, store, source_manifest_sha256,
+  executable = gemini_console,
+  schedule_file = saved$schedule_file,
+  handoff_sha256 = published_digest
+)
+```
+
+On supported Linux filesystems with procfs, R checks the sealed route, reads
+the schedule through the same bounded regular-file reader used for saved
+OpenAI cuts, and checks the installed payload against
+`gemini_comparative_decisions` in the
+[compatibility record](../../inst/judgmentllm-compatibility.json).
+`results open-decisions` verifies the original store, the receipt and the
+frozen evidence without opening SQLite, looking up credentials or writing
+to the store. R binds the V5 occurrence companion to the original schedule
+and admits the selected canonical results. The digest selects the same cut
+after the run advances. `provenance$run_status` is `NULL` for the frozen cut.
 [Public manifest layout][manifest-layout] · [Comparative handoff contract][gemini-handoff]
+
+A missing or unverifiable cut stops import. First publication to a separate
+caller-selected destination requires a shared JudgmentLLM capability.
+The existing publication command writes derived artifacts to the original
+store.
 
 Independent Gemini `pairs` currently fail before the console opens the store.
 The public ordinary `results provenance` route can reuse V4 companions from a

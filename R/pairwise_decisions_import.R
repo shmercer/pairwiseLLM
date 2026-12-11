@@ -10,6 +10,9 @@
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @param schedule_file For grouped `pair_presentations` runs, the file saved by
 #'   [write_pairwise_decisions_schedule()] before dispatch.
+#' @param handoff_sha256 For Gemini, the digest saved from the trusted version-2
+#'   comparative publication reply from the verified `gemini_comparative_decisions`
+#'   build. Required for Gemini. Omit for ordinary OpenAI and Jev imports.
 #' @return A list with `mapping_version`, `provenance`, `audit`, `scientific`
 #'   and `model`. Audit holds physical attempts, linked question dispositions,
 #'   and all canonical results. Scientific rows follow the R schedule. Model
@@ -27,14 +30,17 @@
 #'   `pairs`, one Choice per request and model `jev-1.14.0`. It verifies the
 #'   Jev executable manifest version 10 and provenance bundle version 3.
 #'   Gemini Developer `gemini-decision-1` import supports grouped V4 `live`
-#'   and `bulk_live` runs with sealed `pair_presentations`. It verifies the
-#'   original manifest and the `gemini_comparative_decisions` installed build
-#'   before querying the store. On a supported Linux filesystem, the backend
-#'   publishes a verified version-2 handoff, revalidating any cached provenance.
-#'   R records its digest and uses the frozen cut. Independent Gemini `pairs`
-#'   require a backend export that verifies cached rejection-to-result links.
-#'   `provenance$run_status` and `provenance$canonical_export$incomplete_source`
-#'   describe the run at export time. `provenance$cut_complete` requires verified
+#'   and `bulk_live` runs with sealed `pair_presentations` and an already
+#'   published comparative V2 cut. On a supported Linux filesystem with procfs,
+#'   R verifies the sealed route, saved schedule and exact installed build.
+#'   The backend reopens the saved digest without opening SQLite or writing
+#'   artifacts. The digest must come from publication by verified #204.
+#'   The receipt carries the cut identity. Record the publisher separately.
+#'   Independent Gemini `pairs` require verified backend export support.
+#'   For ordinary exports, `provenance$run_status` and
+#'   `provenance$canonical_export$incomplete_source` describe the run at export
+#'   time. For a reopened cut, `provenance$run_status` is `NULL`.
+#'   `provenance$cut_complete` requires verified
 #'   terminal evidence for every scheduled occurrence and reconciliation of all
 #'   retained attempts. Terminal invalid results can count toward completeness.
 #'   An errored result without an observation requires a matching definitive
@@ -50,7 +56,8 @@
 #' @family installed backend
 #' @export
 import_pairwise_decisions_results <- function(pairs, run_id, store, source_manifest_sha256,
-                                              executable = NULL, schedule_file = NULL) {
+                                              executable = NULL, schedule_file = NULL,
+                                              handoff_sha256 = NULL) {
   grouped <- !is.null(schedule_file)
   schedule <- if (grouped) pairwise_grouped_decisions_schedule(pairs) else pairwise_decisions_schedule(pairs)
   run_id <- pairwise_value(run_id, "id", "run_id")
@@ -79,38 +86,60 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
     pairwise_decisions_error("sealed V4 route")
   }
   pairwise_decisions_check_source_manifest(m, schemas, run_id, provider)
-  source <- pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
-  backend <- if (identical(provider, "gemini")) {
-    pairwise_check_backend_identity(executable, pin, "gemini_comparative_decisions",
-      "Gemini comparative Decisions import", "pairwisellm_decisions_backend")$backend
-  } else check_installed_backend(executable, pin)
-
-  args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
-  if (identical(provider, "gemini")) {
+  gemini <- identical(provider, "gemini")
+  if (gemini) {
     if (!grouped) {
       pairwise_config_error("pairs", "independent Gemini Decisions require verified backend revalidation of cached provenance")
     }
+    if (!pairwise_sha256(handoff_sha256)) {
+      pairwise_config_error("handoff_sha256", "supply the saved digest of an already published Gemini comparative V2 cut from verified JudgmentLLM #204")
+    }
+    if (!identical(Sys.info()[["sysname"]], "Linux") || !dir.exists("/proc/self/fd")) {
+      pairwise_config_error("store", "saved Gemini Decisions cut import requires Linux with procfs")
+    }
+    pairwise_batch_outside_store(pairwise_base_dir(tempdir()), store, "tempdir")
+    pairwise_decisions_read_manifest(source_path, seal, limit = 1024L * 1024L,
+                                    read_bytes = pairwise_decisions_retained_bytes)
+    schedule$saved_bytes <- pairwise_decisions_retained_bytes(
+      pairwise_path(schedule_file, "schedule_file"), 16L * 1024L * 1024L)
+    if (is.null(schedule$saved_bytes)) pairwise_decisions_error("schedule commitment")
+  } else if (!is.null(handoff_sha256)) {
+    pairwise_config_error("handoff_sha256", "use import_pairwise_decisions_result_cut() for a saved OpenAI cut")
+  }
+  source <- pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
+
+  if (gemini) {
+    role <- "gemini_comparative_decisions"
+    backend <- pairwise_check_backend_identity(executable, pin, role,
+      "Gemini comparative Decisions import", "pairwisellm_decisions_backend")$backend
     source$mode <- m$execution$mode
-    opened <- pairwise_publish_gemini_decisions(backend, pin$gemini_comparative_decisions,
-                                                 args, run_id, store, seal, directory, m)
+    ref <- list(run_id = run_id, store = store, source_manifest_sha256 = seal)
+    opened <- tryCatch(
+      pairwise_open_decisions_result_cut(ref, handoff_sha256, backend, pin[[role]]$handoff_version,
+                                         provider = "gemini"),
+      pairwisellm_backend_command_error = function(e) {
+        pairwise_decisions_error("published Gemini comparative V2 cut for the supplied digest and original store")
+      }
+    )
     cut <- opened$cut
     manifest_path <- opened$manifest_path
     export <- list(run_status = NULL, data = pairwise_decisions_handoff_export(opened$receipt))
-    compatibility_pin <- pin$gemini_comparative_decisions
   } else {
+    role <- "backend"
+    backend <- check_installed_backend(executable, pin)
+    args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
     report <- pairwise_batch_query(backend, c("results", "provenance"),
       c(args, if (grouped) "--include-occurrences"), run_id, pairwise_decisions_error)
     cut <- pairwise_decisions_bundle(report$data, schemas, store, run_id, seal, grouped, provider)
     if (!identical(cut$directory, directory)) pairwise_decisions_error("original run directory")
     manifest_path <- report$data$manifest_path
-    compatibility_pin <- pin$backend
   }
   pairwise_decisions_check_cut_source(cut$manifest, m)
   if (grouped) {
     occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
     schedule <- pairwise_bind_decisions_occurrences(schedule, occurrences, source, schemas, run_id)
   }
-  if (identical(provider, "gemini")) {
+  if (gemini) {
     canonical <- pairwise_decisions_handoff_canonical(opened)
   } else {
     high <- cut$manifest$result_high_water_mark
@@ -121,12 +150,12 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
     canonical <- pairwise_decisions_export(export, cut$directory, store, high)
   }
   mapped <- pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical, schemas, run_id, seal)
-  provenance <- list(backend_version = backend$version, compatibility_pin = compatibility_pin,
+  provenance <- list(backend_version = backend$version, compatibility_pin = pin[[role]],
                      run_id = run_id, store = store, source_manifest_sha256 = seal,
                      run_status = export$run_status, cut_complete = mapped$cut_complete,
                      source = source, manifest_path = manifest_path, manifest = cut$manifest,
                      canonical_export = export$data)
-  if (identical(provider, "gemini")) provenance$handoff_sha256 <- opened$handoff_sha256
+  if (gemini) provenance$handoff_sha256 <- handoff_sha256
   list(mapping_version = if (grouped) 2L else 1L, provenance = provenance,
        audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
 }

@@ -133,46 +133,16 @@ pairwise_write_decisions_result_ref <- function(path, store, record) {
   invisible(path)
 }
 
-pairwise_open_decisions_result_cut <- function(ref, digest, reader, version) {
-  report <- pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"),
-                                        paste0("--handoff-sha256=", digest))
-  pairwise_read_decisions_handoff(ref, digest, reader, version, report)
-}
-
 pairwise_decisions_run_directory <- function(store, run_id) {
   run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(run_id))))
   paste0(sub("/$", "", store), "/runs/", run_key)
 }
 
-pairwise_publish_gemini_decisions <- function(backend, pin, args, run_id, store, seal, directory, m) {
-  if (!identical(Sys.info()[["sysname"]], "Linux") || !dir.exists("/proc/self/fd")) {
-    pairwise_config_error("store", "verified grouped Gemini Decisions publication requires Linux with procfs")
-  }
-  pairwise_batch_outside_store(pairwise_base_dir(tempdir()), store, "tempdir")
-  status <- pairwise_batch_query(backend, c("runs", "status"), args, run_id, pairwise_decisions_error)
-  path <- paste0(directory, "/manifest.json")
-  if (is.null(status$run_status) ||
-      !identical(status$artifacts[["store"]], store) ||
-      !identical(status$artifacts[["run_directory"]], directory) ||
-      !identical(status$artifacts[["manifest"]], path) ||
-      !identical(status$data[["task_kind"]], m$task_kind) ||
-      !pairwise_batch_same(status$data, m$generation, c("provider", "endpoint", "model"))) {
-    pairwise_decisions_error("original sealed Gemini run")
-  }
-  pairwise_decisions_read_manifest(path, seal, limit = 1024L * 1024L,
-                                  read_bytes = pairwise_decisions_retained_bytes)
-  # V2 publication freshly verifies any cached companions, including the
-  # Gemini rejection-to-result links. Ordinary provenance can reuse a cache.
-  report <- pairwise_batch_query(backend, c("results", "publish-decisions"), args, run_id,
-                                 pairwise_decisions_error)
-  ref <- list(run_id = run_id, store = store, source_manifest_sha256 = seal)
-  pairwise_read_decisions_handoff(ref, report$data[["handoff_sha256"]], backend,
-                                  pin$handoff_version, report, provider = "gemini")
-}
-
-pairwise_read_decisions_handoff <- function(ref, digest, reader, version, report, provider = "openai") {
+pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, provider = "openai") {
   fail <- function() pairwise_decisions_error("saved result handoff")
   if (!pairwise_sha256(digest)) fail()
+  report <- pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"),
+                                        paste0("--handoff-sha256=", digest))
   directory <- pairwise_decisions_run_directory(ref$store, ref$run_id)
   receipt_path <- paste0(directory, "/", pairwise_decisions_object_path(digest))
   if (!is.null(report$run_status) || !identical(names(report$artifacts), "handoff") ||
@@ -206,7 +176,7 @@ pairwise_read_decisions_handoff <- function(ref, digest, reader, version, report
   }
   list(cut = list(manifest = manifest, directory = directory, provider = provider,
                   read_bytes = pairwise_decisions_retained_bytes),
-       receipt = receipt, manifest_path = path, handoff_sha256 = digest)
+       receipt = receipt, manifest_path = path)
 }
 
 pairwise_decisions_handoff_export <- function(receipt) {

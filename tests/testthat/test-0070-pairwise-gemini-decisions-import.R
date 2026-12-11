@@ -1,4 +1,4 @@
-test_that("the installed Gemini V4 import preserves Choices and identities across orientations", {
+test_that("saved Gemini cuts reopen offline after advancement with the original store read-only", {
   executable <- Sys.getenv("PAIRWISELLM_TEST_GEMINI_DECISIONS")
   skip_if(!nzchar(executable), "Run with the verified Gemini comparative Decisions console.")
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
@@ -6,13 +6,16 @@ test_that("the installed Gemini V4 import preserves Choices and identities acros
   fixture <- normalizePath(test_path("fixtures", "compare-gemini-decisions"))
   inputs <- p2_sched1_inputs(folder, test_path("fixtures", "compare-decisions-350"))
   original <- inputs$pairs
+  pin <- pairwiseLLM:::read_backend_pin()
+  pairwiseLLM:::pairwise_check_backend_identity(executable, pin, "gemini_comparative_decisions",
+    "test fixture publication", "pairwisellm_decisions_backend")
   env <- pairwiseLLM:::backend_process_env
 
   wrong_executable <- Sys.getenv("PAIRWISELLM_TEST_GEMINI_DECISIONS_PREDECESSOR")
   run_process <- pairwiseLLM:::run_backend_process
   inventory <- function(path) {
     files <- list.files(path, recursive = TRUE, all.files = TRUE, no.. = TRUE, full.names = TRUE)
-    list(files = files, metadata = file.info(files)[c("size", "mtime")],
+    list(files = files, directories = list.dirs(path), metadata = file.info(files)[c("size", "mtime")],
          sha256 = vapply(files, function(file) {
            con <- file(file, "rb")
            on.exit(close(con))
@@ -35,54 +38,98 @@ test_that("the installed Gemini V4 import preserves Choices and identities acros
         request_grouping = list(mode = "auto", max_questions_per_request = 3L))),
       config)
 
-    # Only the synthetic producer receives a placeholder key and intercepts the SDK.
+    partial_path <- file.path(root, "partial-publication.json")
+    partial_env <- if (identical(mode, "live")) c(
+      PAIRWISE_GEMINI_PARTIAL_HANDOFF = partial_path, PAIRWISE_GEMINI_STORE = store)
+    # Only the synthetic producer receives an inert SDK placeholder.
     produced <- processx::run(executable, c("run", paste0("--config=", config),
       paste0("--store=", store), "--json"), timeout = 30000L, error_on_status = FALSE,
       env = c(env(), PYTHONPATH = fixture, GOOGLE_GENAI_HTTP_CLIENT = "httpx",
               GOOGLE_API_KEY = "synthetic-gemini-placeholder",
-              PAIRWISE_GEMINI_LEDGER = ledger))
+              PAIRWISE_GEMINI_LEDGER = ledger, partial_env))
     expect_identical(produced$status, 3L, info = paste(mode, produced$stderr))
     run <- jsonlite::parse_json(produced$stdout)
     forwards <- rep("3", 4L)
     expect_identical(readLines(ledger), forwards)
     manifest <- run$artifacts$manifest
     seal <- paste0(openssl::sha256(readBin(manifest, "raw", n = file.size(manifest))))
-    importer <- function(console = executable, digest = seal) {
-      import_pairwise_decisions_results(pairs, run$run_id, store, digest, console, saved$schedule_file)
+    # Publication is an explicit fixture operation completed before any R import.
+    published <- run_process(executable, c("results", "publish-decisions",
+      paste0("--run=", run$run_id), paste0("--store=", store), "--json"))
+    expect_identical(published$status, 0L)
+    final <- jsonlite::parse_json(published$stdout)$data$handoff_sha256
+    partial <- if (identical(mode, "live")) jsonlite::read_json(partial_path)$data$handoff_sha256
+    unlink(c(config, saved$pair_presentations))
+    importer <- function(cut = final, console = executable, seal_sha = seal,
+                         selected_store = store, schedule_file = saved$schedule_file, rows = pairs) {
+      import_pairwise_decisions_results(rows, run$run_id, selected_store, seal_sha, console,
+                                         schedule_file, handoff_sha256 = cut)
     }
-    commands <- character()
-    track <- function(expression) {
+    expected_commands <- c("--version", "installed-identity --json", "results open-decisions")
+    track <- function(expression, expected = expected_commands) {
+      commands <- character()
+      on.exit(expect_identical(commands, expected))
       with_mocked_bindings(expression, run_backend_process = function(executable, args, ...) {
         if (!identical(args[[1L]], "--read-retained")) {
-          commands <<- c(commands, paste(head(args, 2L), collapse = " "))
+          command <- paste(head(args, 2L), collapse = " ")
+          stopifnot(command %in% expected_commands, is.null(list(...)[["openai_key"]]))
+          commands <<- c(commands, command)
         }
         run_process(executable, args, ...)
       }, .package = "pairwiseLLM")
     }
     if (identical(mode, "live")) {
-      before <- inventory(store)
-      expect_error(track(importer(digest = strrep("0", 64L))), "manifest bytes")
-      expect_identical(commands, character())
-      if (nzchar(wrong_executable)) {
-        expect_error(track(importer(wrong_executable)), class = "pairwisellm_decisions_backend_build_mismatch")
-        expect_identical(commands, c("--version", "installed-identity --json"))
-        commands <- character()
-      }
-      expect_identical(inventory(store), before)
+      other <- file.path(root, "relocated")
+      dir.create(other)
+      expect_true(file.copy(store, other, recursive = TRUE))
+      relocated <- file.path(other, "store")
+      relocated_before <- inventory(relocated)
+      expect_error(track(importer(selected_store = relocated), character()), "schedule commitment")
+      expect_identical(inventory(relocated), relocated_before)
+      schedule_link <- file.path(root, "schedule-link.json")
+      expect_true(file.symlink(saved$schedule_file, schedule_link))
     }
-    cut <- track(importer())
-    expect_identical(commands, c("--version", "installed-identity --json", "runs status",
-                                 "results publish-decisions"))
-    expect_true(pairwiseLLM:::pairwise_sha256(cut$provenance$handoff_sha256))
+    before <- inventory(store)
+    entries <- c(before$files, before$directories)
+    modes <- file.info(entries)$mode
+    cut <- tryCatch({
+      Sys.chmod(before$files, "0400")
+      Sys.chmod(before$directories, "0500")
+      registry <- file.path(store, "registry.sqlite3")
+      Sys.chmod(registry, "0000")
+      if (Sys.info()[["effective_user"]] != "root") {
+        expect_true(all(file.access(entries, 2L) != 0L))
+        expect_true(file.access(registry, 4L) != 0L)
+      }
+      if (identical(mode, "live")) {
+        expect_error(track(importer(cut = NULL), character()), "already published Gemini comparative V2 cut")
+        expect_error(track(importer(cut = strrep("0", 64L))), "published Gemini comparative V2 cut")
+        expect_error(track(importer(seal_sha = strrep("0", 64L)), character()), "manifest bytes")
+        expect_error(track(importer(schedule_file = schedule_link), character()), "schedule commitment")
+        changed <- pairs
+        changed$pair_uid[c(1L, 7L)] <- changed$pair_uid[c(7L, 1L)]
+        expect_error(track(importer(rows = changed), character()), "schedule commitment")
+        if (nzchar(wrong_executable)) {
+          expect_error(track(importer(console = wrong_executable), expected_commands[1:2]),
+                       class = "pairwisellm_decisions_backend_build_mismatch")
+        }
+        earlier <- track(importer(cut = partial))
+      }
+      track(importer())
+    }, finally = Sys.chmod(entries, modes))
+    expect_identical(inventory(store), before)
+    expect_identical(cut$provenance$handoff_sha256, final)
     if (identical(mode, "live")) {
-      # The public handoff revalidates the snapshot even when the cut already exists.
-      commands <- character()
-      again <- track(importer())
-      expect_true(pairwiseLLM:::pairwise_sha256(again$provenance$handoff_sha256))
-      again$provenance$handoff_sha256 <- cut$provenance$handoff_sha256
-      expect_identical(again, cut)
-      expect_identical(commands, c("--version", "installed-identity --json", "runs status",
-                                   "results publish-decisions"))
+      expect_identical(earlier$provenance$handoff_sha256, partial)
+      expect_identical(earlier$provenance$manifest$result_high_water_mark, 3L)
+      expect_identical(cut$provenance$manifest$result_high_water_mark, 12L)
+      expect_false(earlier$provenance$cut_complete)
+      expect_null(earlier$provenance$run_status)
+      expect_identical(earlier$audit$occurrences, cut$audit$occurrences)
+      expect_identical(build_bt_data(earlier$model), build_bt_data(cut$model)[1:3, ])
+      usage <- function(x) Filter(Negate(is.null), lapply(x$audit$physical, `[[`, "selected_usage"))
+      expect_identical(vapply(usage(earlier), `[[`, 0L, "input_tokens"), 120L)
+      expect_identical(vapply(usage(cut), `[[`, 0L, "input_tokens"), rep(120L, 4L))
     }
     expect_identical(readLines(ledger), forwards)
     expect_true(cut$provenance$cut_complete)
@@ -126,7 +173,7 @@ test_that("the installed Gemini V4 import preserves Choices and identities acros
   }
 })
 
-test_that("verified independent Gemini input stops before any store command", {
+test_that("independent Gemini input stops before launching the console", {
   store <- normalizePath(withr::local_tempdir())
   rows <- tibble::tibble(pair_uid = "001", pair_id = "01", trait_id = "quality",
     left_item_id = "001", right_item_id = "002", presented_order = list(c("001", "002")))
@@ -147,27 +194,13 @@ test_that("verified independent Gemini input stops before any store command", {
   dir.create(directory, recursive = TRUE)
   manifest_path <- file.path(directory, "manifest.json")
   writeLines(pairwiseLLM:::pairwise_jsonl_line(m), manifest_path, useBytes = TRUE)
-  pin <- pairwiseLLM:::read_backend_pin()$gemini_comparative_decisions
-  commands <- character()
   local_mocked_bindings(
-    find_backend_executable = function(executable) "fixture-console",
-    run_backend_process = function(executable, args, ...) {
-      commands <<- c(commands, paste(args, collapse = " "))
-      if (identical(args, "--version")) return(list(status = 0L, stdout = "judgmentllm 0.1.0a3"))
-      stopifnot(identical(args, c("installed-identity", "--json")))
-      reply <- list(schema_version = 1L, command = "installed-identity",
-        status = "ok", run_id = NULL, run_status = NULL, error = NULL,
-        artifacts = stats::setNames(list(), character()),
-        data = list(installed_identity_version = pin$installed_identity_version,
-                    package_version = pin$version, package_payload_sha256 = pin$package_payload_sha256))
-      list(status = 0L, stdout = pairwiseLLM:::pairwise_encode_json(reply))
-    },
+    run_backend_process = function(...) stop("independent Gemini should stop before launching the backend"),
     .package = "pairwiseLLM"
   )
   seal <- p2_manifest_sha(manifest_path)
   expect_error(import_pairwise_decisions_results(rows, m$run_id, store, seal),
                "independent Gemini Decisions require verified backend revalidation")
-  expect_identical(commands, c("--version", "installed-identity --json"))
   expect_identical(list.files(store, recursive = TRUE, full.names = TRUE), manifest_path)
   expect_identical(p2_manifest_sha(manifest_path), seal)
 })

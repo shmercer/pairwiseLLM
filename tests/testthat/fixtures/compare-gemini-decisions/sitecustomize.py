@@ -3,6 +3,8 @@
 import json
 import os
 import socket
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -26,6 +28,20 @@ socket.socket.connect = connect
 import httpx2  # noqa: E402
 
 
+def publish_partial_cut(destination):
+    # Keep fixture publication outside the R importer and use the public CLI.
+    env = {name: os.environ[name] for name in ("PATH", "TMPDIR", "LANG") if name in os.environ}
+    store = os.environ["PAIRWISE_GEMINI_STORE"]
+
+    def cli(*args):
+        return subprocess.check_output(
+            [sys.argv[0], *args, f"--store={store}", "--json"], env=env, timeout=15
+        )
+
+    run, = json.loads(cli("runs", "list"))["data"]["runs"]
+    Path(destination).write_bytes(cli("results", "publish-decisions", f"--run={run['run_id']}"))
+
+
 def respond(request):
     assert str(request.url) == "https://generativelanguage.googleapis.com/v1beta/decisions"
     assert request.headers["x-goog-api-key"] == "synthetic-gemini-placeholder"
@@ -33,14 +49,12 @@ def respond(request):
     ledger = Path(os.environ["PAIRWISE_GEMINI_LEDGER"])
     previous = ledger.read_text(encoding="utf-8").splitlines() if ledger.exists() else []
     start = sum(map(int, previous))
+    partial = os.environ.get("PAIRWISE_GEMINI_PARTIAL_HANDOFF")
+    if partial and start == 3:
+        publish_partial_cut(partial)
     questions = body["questions"]
     with ledger.open("a", encoding="utf-8") as stream:
         stream.write(f"{len(questions)}\n")
-    if start == 11:
-        return httpx2.Response(400, json={"error": {
-            "code": 400, "status": "INVALID_ARGUMENT",
-            "message": "The input token count (262145) exceeds the maximum number of tokens allowed (262144).",
-        }})
     answers = {}
     for i, (key, question) in enumerate(questions.items(), start=start):
         assert question["type"] == "choice"
