@@ -116,7 +116,10 @@ The [ordinary OpenAI Responses slice](p4-openai-ordinary-batch.md) covers
 single-shard Linux Luna and Terra submit at the 2,048-token cap, local receipt
 recovery and collection with the original configured credential.
 The [Anthropic Messages preparation slice](p4-anthropic-native-preparation.md)
-uses the same R workflow for #39 Haiku and Sonnet.
+uses the same R workflow for #39 Haiku and Sonnet. The
+[ordinary Anthropic Messages slice](p4-anthropic-native-preparation.md#ordinary-submit-recover-and-collect)
+covers bounded submission, read-only receipt verification, proof-bound
+collection and named scientific cuts for both models.
 The [Gemini Developer preparation slice](p4-gemini-native-preparation.md)
 adds the two exact #39 Flash models and verifies members across sealed shards.
 

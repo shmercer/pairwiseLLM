@@ -2,56 +2,64 @@
 % Please edit documentation in R/pairwise_native_batch_submit.R
 \name{submit_pairwise_batch}
 \alias{submit_pairwise_batch}
-\title{Submit or recover an ordinary OpenAI comparative Batch job}
+\title{Submit or recover an ordinary native comparative Batch job}
 \usage{
-submit_pairwise_batch(reference, executable = NULL)
+submit_pairwise_batch(reference, executable = NULL, pairs = NULL)
 }
 \arguments{
 \item{reference}{The original reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}},
 retained outside the store with the original R schedule.}
 
 \item{executable}{Installed console from the \code{openai_comparative_ordinary}
-wheel in the package compatibility record. With \code{NULL}, use the discovery
-order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}. Verify the wheel digest at installation.}
+or \code{anthropic_comparative_ordinary} wheel in the package compatibility
+record. With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
+Verify the wheel digest at installation.}
+
+\item{pairs}{The original scientific schedule, required for Anthropic
+Messages. Its row order, occurrence IDs, presentation and lineage must
+match the saved preparation.}
 }
 \value{
 A list with the original \code{reference}, verified \code{submission_backend}
 pin, integer \code{exit_status}, \code{status} (\code{"ok"} or \code{"partial"}), \code{run_status},
 and public Batch status \code{data}. Success includes \code{data$create_receipt}
-for the original accepted job. Exit 3 preserves an unresolved outcome.
+for the original accepted job. Anthropic also returns \code{data$create_proof}
+with the complete receipt and its commitment. Save it with the original
+reference and schedule. Exit 3 preserves an unresolved outcome.
 }
 \description{
-Submit or recover an ordinary OpenAI comparative Batch job
+Submit or recover an ordinary native comparative Batch job
 }
 \details{
 This explicitly invokes the installed \verb{batch submit} once on
 Linux for an original single-shard OpenAI Responses preparation with
-\code{"gpt-6-luna"} or \code{"gpt-6.1-terra"}.
-The #39 study preparation uses independent forced choices, native
-winner output, cache off and an explicit 2,048-token output cap. Keep
+\code{"gpt-6-luna"} or \code{"gpt-6.1-terra"}, or for a bounded Anthropic Messages
+preparation with \code{"claude-haiku-5-5"} or \code{"claude-sonnet-5-5"}.
+See \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} for the admitted study settings. Keep
 the original store, RunSpec and source files in place for the first send.
 The selected console must report the reviewed installed build fingerprint.
 Use the same install for preparation, submission or recovery, collection
 and scientific import. Earlier supported references can be reopened directly.
 
-Set \code{OPENAI_API_KEY} in the invoking environment for the first send.
-The launcher passes it only to the submitting CLI child. This works in
-noninteractive scripts. JudgmentLLM journals the upload and create,
-verifies the original receipt, and controls whether a first send is allowed.
+Set \code{OPENAI_API_KEY} or the workspace-scoped \code{ANTHROPIC_API_KEY} in the
+invoking environment for the first send. The launcher passes the selected
+key only to the submitting CLI child. JudgmentLLM journals the create,
+verifies the original receipt and controls whether a first send is allowed.
 
 To recover after a partial or interrupted response, start with the
-original reference in a fresh R session with \code{OPENAI_API_KEY} unset.
+original reference in a fresh R session with the route's key unset.
 Call this function to recover a retained original receipt, including one
 written before local projection. JudgmentLLM recovers that receipt
 without credential lookup or provider requests. A consumed send with
 unclear acceptance and no verified original receipt stays unresolved.
-The R wrapper makes a single CLI call for submission or receipt recovery.
+The R wrapper makes one submit call. For Anthropic it uses the local
+read-only proof to check for and verify the original receipt.
 
 Use \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for local status and
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} with \code{credential = "ordinary"} and the
-original credential to collect. Use \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
-with the original R schedule and \code{backend_pin = "openai_comparative_ordinary"}
-to admit scientific results.
+original credential to collect. For Anthropic, supply the same schedule
+and saved create proof to collection. Use \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
+with the original schedule and selected result cut to admit scientific evidence.
 }
 \seealso{
 \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}, \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}

@@ -1,63 +1,87 @@
-#' Submit or recover an ordinary OpenAI comparative Batch job
+#' Submit or recover an ordinary native comparative Batch job
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
 #' @param executable Installed console from the `openai_comparative_ordinary`
-#'   wheel in the package compatibility record. With `NULL`, use the discovery
-#'   order in [pairwisellm_backend()]. Verify the wheel digest at installation.
+#'   or `anthropic_comparative_ordinary` wheel in the package compatibility
+#'   record. With `NULL`, use the discovery order in [pairwisellm_backend()].
+#'   Verify the wheel digest at installation.
+#' @param pairs The original scientific schedule, required for Anthropic
+#'   Messages. Its row order, occurrence IDs, presentation and lineage must
+#'   match the saved preparation.
 #' @return A list with the original `reference`, verified `submission_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`,
 #'   and public Batch status `data`. Success includes `data$create_receipt`
-#'   for the original accepted job. Exit 3 preserves an unresolved outcome.
+#'   for the original accepted job. Anthropic also returns `data$create_proof`
+#'   with the complete receipt and its commitment. Save it with the original
+#'   reference and schedule. Exit 3 preserves an unresolved outcome.
 #' @details This explicitly invokes the installed `batch submit` once on
 #'   Linux for an original single-shard OpenAI Responses preparation with
-#'   `"gpt-6-luna"` or `"gpt-6.1-terra"`.
-#'   The #39 study preparation uses independent forced choices, native
-#'   winner output, cache off and an explicit 2,048-token output cap. Keep
+#'   `"gpt-6-luna"` or `"gpt-6.1-terra"`, or for a bounded Anthropic Messages
+#'   preparation with `"claude-haiku-5-5"` or `"claude-sonnet-5-5"`.
+#'   See [prepare_pairwise_batch()] for the admitted study settings. Keep
 #'   the original store, RunSpec and source files in place for the first send.
 #'   The selected console must report the reviewed installed build fingerprint.
 #'   Use the same install for preparation, submission or recovery, collection
 #'   and scientific import. Earlier supported references can be reopened directly.
 #'
-#'   Set `OPENAI_API_KEY` in the invoking environment for the first send.
-#'   The launcher passes it only to the submitting CLI child. This works in
-#'   noninteractive scripts. JudgmentLLM journals the upload and create,
-#'   verifies the original receipt, and controls whether a first send is allowed.
+#'   Set `OPENAI_API_KEY` or the workspace-scoped `ANTHROPIC_API_KEY` in the
+#'   invoking environment for the first send. The launcher passes the selected
+#'   key only to the submitting CLI child. JudgmentLLM journals the create,
+#'   verifies the original receipt and controls whether a first send is allowed.
 #'
 #'   To recover after a partial or interrupted response, start with the
-#'   original reference in a fresh R session with `OPENAI_API_KEY` unset.
+#'   original reference in a fresh R session with the route's key unset.
 #'   Call this function to recover a retained original receipt, including one
 #'   written before local projection. JudgmentLLM recovers that receipt
 #'   without credential lookup or provider requests. A consumed send with
 #'   unclear acceptance and no verified original receipt stays unresolved.
-#'   The R wrapper makes a single CLI call for submission or receipt recovery.
+#'   The R wrapper makes one submit call. For Anthropic it uses the local
+#'   read-only proof to check for and verify the original receipt.
 #'
 #'   Use [pairwise_batch_status()] for local status and
 #'   [collect_pairwise_batch()] with `credential = "ordinary"` and the
-#'   original credential to collect. Use [import_pairwise_batch_results()]
-#'   with the original R schedule and `backend_pin = "openai_comparative_ordinary"`
-#'   to admit scientific results.
+#'   original credential to collect. For Anthropic, supply the same schedule
+#'   and saved create proof to collection. Use [import_pairwise_batch_results()]
+#'   with the original schedule and selected result cut to admit scientific evidence.
 #' @seealso [prepare_pairwise_batch()], [pairwise_batch_status()]
 #' @family native comparative Batch
 #' @export
-submit_pairwise_batch <- function(reference, executable = NULL) {
+submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
-  pairwise_require_ordinary_batch(ref)
+  anthropic <- pairwise_is_anthropic_batch(ref)
   pin <- read_backend_pin()
-  backend <- pairwise_check_ordinary_batch_backend(executable, pin)
+  if (anthropic) {
+    schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
+    chosen <- pin$anthropic_comparative_ordinary
+    backend <- pairwise_check_anthropic_batch_backend(executable, pin)
+  } else {
+    pairwise_require_ordinary_batch(ref)
+    chosen <- pin$openai_comparative_ordinary
+    backend <- pairwise_check_ordinary_batch_backend(executable, pin)
+  }
   target <- pairwise_native_batch_target(ref, backend)
-  pairwise_verify_ordinary_batch_route(target$manifest)
+  if (anthropic) {
+    pairwise_verify_anthropic_batch_scope(target$manifest)
+    pairwise_batch_verify_schedule(target$manifest, schedule)
+    original <- pairwise_anthropic_batch_proof(backend, ref, target, chosen$create_proof_version)
+  } else pairwise_verify_ordinary_batch_route(target$manifest)
+  key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
   command <- "batch submit"
   lost <- function(e) {
     stop(errorCondition(
       paste("The Batch submit response is unavailable.",
-            "Use the original reference and unset OPENAI_API_KEY for local receipt recovery."),
+            sprintf("Use the original reference and unset %s for local receipt recovery.", key_name)),
       class = "pairwisellm_batch_submit_response_lost", reference = ref
     ))
   }
+  args <- c("batch", "submit", target$args)
   process <- tryCatch(
-    run_backend_process(backend$executable, c("batch", "submit", target$args),
-                        timeout = 60, openai_key = pairwise_batch_openai_key()),
+    if (anthropic) {
+      key <- if (is.null(original)) pairwise_batch_key(key_name)
+      run_backend_process(backend$executable, args, timeout = 60, anthropic_key = key)
+    } else run_backend_process(backend$executable, args,
+                               timeout = 60, openai_key = pairwise_batch_openai_key()),
     pairwisellm_backend_process_error = lost
   )
   report <- tryCatch(pairwise_native_batch_control(process, command, ref, target),
@@ -70,8 +94,15 @@ submit_pairwise_batch <- function(reference, executable = NULL) {
         !is.null(receipt[["fence"]]) || !identical(report$data$batch$accepted_jobs, 1L)) {
       pairwise_native_batch_error("the original accepted create receipt")
     }
+    if (anthropic) {
+      proof <- pairwise_anthropic_batch_proof(backend, ref, target, chosen$create_proof_version, original)
+      if (is.null(proof) || !pairwise_batch_json_same(receipt, proof$acceptance$create_receipt)) {
+        pairwise_native_batch_error("the original accepted create receipt against its proof")
+      }
+      report$data$create_proof <- proof
+    }
   }
-  list(reference = ref, submission_backend = pin$openai_comparative_ordinary, exit_status = process$status,
+  list(reference = ref, submission_backend = chosen, exit_status = process$status,
        status = report$status, run_status = report$run_status, data = report$data)
 }
 
@@ -84,8 +115,10 @@ pairwise_check_batch_backend_identity <- function(executable, pin, role, purpose
   pairwise_check_backend_identity(executable, pin, role, purpose, "pairwisellm_batch_backend")
 }
 
-pairwise_batch_openai_key <- function() {
-  key <- Sys.getenv("OPENAI_API_KEY")
+pairwise_batch_openai_key <- function() pairwise_batch_key("OPENAI_API_KEY")
+
+pairwise_batch_key <- function(name) {
+  key <- Sys.getenv(name)
   if (nzchar(trimws(key))) key
 }
 

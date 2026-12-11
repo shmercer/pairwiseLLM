@@ -1,4 +1,106 @@
-# P4 offline Anthropic Messages comparative Batch
+# P4 Anthropic Messages comparative Batch
+
+## Ordinary submit, recover and collect
+
+The `anthropic_comparative_ordinary` pin records the exact merged
+[JudgmentLLM #210](https://github.com/shmercer/judgmentLLM/pull/210) archive,
+wheel and installed payload. Verify the wheel digest when installing it.
+Use that console throughout the ordinary workflow. The R package checks
+the installed payload identity for preparation, submission, collection and
+named cut verification.
+
+The ordinary route accepts one original shard with 1–27 comparisons and
+at most 100,000 request bytes. Use the original #39 criterion and prompt
+files, independent forced choices, cache off and an explicit output cap of
+1–2,048 tokens. Keep the output together. Omit sampling, tier and account
+scope. Omit reasoning or supply a supported effort and adaptive mode
+through `pairwise_generation()`. Keep the original inputs and store for
+the initial send. An earlier offline preparation reference remains usable
+for local status and compatible named cuts. A first send requires its
+original configuration and sealed sources.
+
+```r
+prepared <- prepare_pairwise_batch(
+  spec, pairs, "study-001", "private-store",
+  executable = ordinary_console, backend_pin = "anthropic_comparative_ordinary"
+)
+original <- list(reference = prepared$reference, pairs = pairs)
+saveRDS(original, "study-001.rds")
+
+# With the original workspace-scoped ANTHROPIC_API_KEY configured in R
+submission <- submit_pairwise_batch(
+  original$reference, executable = ordinary_console, pairs = original$pairs
+)
+if (!is.null(submission$data$create_proof)) {
+  original$create_proof <- submission$data$create_proof
+  saveRDS(original, "study-001.rds")
+}
+```
+
+For recovery after an interrupted submit, reopen the saved reference and
+schedule in a fresh R process with `ANTHROPIC_API_KEY` unset. Call
+`submit_pairwise_batch()` with those original inputs and the #210 console.
+It can recover the original proof from a committed acknowledgment before
+plain status shows an accepted job. Save the returned proof outside the
+store. If the create was consumed without a verified acknowledgment,
+exit 3 preserves the unresolved operation and subsequent calls leave that
+create unresolved. Plain `pairwise_batch_status()` stays offline.
+
+```r
+original <- readRDS("study-001.rds")
+collection <- collect_pairwise_batch(
+  original$reference, executable = ordinary_console, credential = "ordinary",
+  pairs = original$pairs, create_proof = original$create_proof, wait_seconds = 60
+)
+```
+
+Collection verifies the schedule, exact saved receipt and proof using the
+read-only CLI before R looks up the key. The collection child verifies the
+same proof for the job it will read before resolving credentials. It uses
+the original key and reads the original job. The per-pass limits are 30
+seconds and 128 rows, with the shared 86,400-second overall wait bound.
+Exit 3 can leave a partial cut. Keep using the same proof for later calls.
+
+## Publish and reopen a named cut
+
+The coordinate import below publishes a cut and its crosswalk. For a run
+prepared with an earlier compatible pin, set the ordinary Anthropic pin
+explicitly as shown. Save each chosen result-cut reference separately from
+the preparation and create proof.
+
+```r
+ref <- original$reference
+published <- import_pairwise_batch_results(
+  original$pairs, ref$run_id, ref$store, ref$source_manifest_sha256,
+  executable = ordinary_console, backend_pin = "anthropic_comparative_ordinary"
+)
+cut_ref <- verify_pairwise_batch_result_cut(
+  ref, published$provenance$manifest$bundle_id, executable = ordinary_console
+)
+saveRDS(cut_ref, "study-001-cut.rds")
+
+cut <- import_pairwise_batch_results(
+  original$pairs, reference = ref, result_cut = readRDS("study-001-cut.rds"),
+  executable = ordinary_console
+)
+```
+
+The named import is read-only and works in a fresh R session without a key.
+An earlier partial cut retains the same results as the run advances. Model
+rows follow the original, reversed and repeated schedule occurrences, with
+the supplied winner and its position in the presentation. The native
+winner schema leaves probabilities and confidence missing. Usage is recorded
+once per physical member receipt.
+
+Run installed test 0075 with the socket isolation described in the
+[installed verification procedure](p1-installed-check.md). Set
+`PAIRWISELLM_TEST_ANTHROPIC_ORDINARY` to the verified #210 console,
+`PAIRWISELLM_TEST_ANTHROPIC_SOURCE` to its verified extracted archive and
+`PAIRWISELLM_TEST_JUDGMENTLLM` to the main offline preparation console.
+The tests use synthetic responses and fault injection inside the installed
+backend fixture for both models.
+
+## Offline preparation
 
 [pairwiseLLM #352](https://github.com/shmercer/pairwiseLLM/issues/352) uses
 the [JudgmentLLM #160 public contract](https://github.com/shmercer/judgmentLLM/blob/daba1e5b0921e6bec377392594f3e963ee67a49e/docs/native-batch.md#anthropic-messages-native-comparative-preparation)
@@ -50,9 +152,8 @@ the exact saved preparation seal in `data.source_manifest_sha256`. The CLI
 reports the seal and status from the same local read.
 [JudgmentLLM #165 status contract](https://github.com/shmercer/judgmentLLM/blob/b8ba0997b3e404c36ce9e85ba3a9cc72e5c208cd/docs/native-batch.md#public-controls-and-audit-files)
 
-The initial `submitted` status has zero accepted
-jobs, all comparisons are missing in the sealed result cut, and the model
-input is empty. The public route covers offline preparation and inspection.
+The initial `submitted` status has zero accepted jobs, all comparisons are
+missing in the sealed result cut, and the model input is empty.
 
 ## Offline evidence
 

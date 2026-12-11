@@ -37,6 +37,22 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "30745f33b41556cd69486efef6c737d76ca0bb9c9514be36f64d2b84c6d8aace"
   },
+  "anthropic_comparative_ordinary": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "ecaca402e46bc52d34c8428247e45896231a4f46",
+    "tree": "30d4b405ec5670337c76c8158ed451c2c6b2106c",
+    "reviewed_source_commit": "8a14328ee8053f1dbf9588d1d3bb27f0b50df8b3",
+    "source_archive_sha256": "ed309d69b42658e7c36bfa75ea4d9c757554e92016d487cefe1f3a92611db8a7",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "335b84d04498aabc040899bc2d372429e0563027d47a956680bc64ae25f25905",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "e5af5b4aca4c6ff8c1468d747f689363553776ddb4fb44d75a06579a0b167001",
+    "create_proof_version": 1,
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "comparative_batch_result_reader": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

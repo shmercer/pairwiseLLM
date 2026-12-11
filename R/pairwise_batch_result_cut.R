@@ -28,9 +28,15 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   if (!is.null(crosswalk_store)) crosswalk_store <- pairwise_base_dir(crosswalk_store)
 
   pin <- read_backend_pin()
-  role <- "comparative_batch_result_reader"
-  expected <- pin[[role]]
-  checked <- pairwise_check_batch_backend_identity(executable, pin, role, "comparative Batch result cuts")
+  roles <- "comparative_batch_result_reader"
+  if (pairwise_is_anthropic_batch(ref)) {
+    roles <- "anthropic_comparative_ordinary"
+    if (!identical(ref$backend, pin$anthropic_comparative_ordinary)) {
+      roles <- c(roles, "comparative_batch_result_reader")
+    }
+  }
+  checked <- pairwise_check_batch_backend_identity(executable, pin, roles, "comparative Batch result cuts")
+  expected <- checked$pin
   backend <- checked$backend
   verification <- checked$identity[["named_batch_audit_verification"]]
   if (!is.list(verification) || !backend_json_object(verification) ||
