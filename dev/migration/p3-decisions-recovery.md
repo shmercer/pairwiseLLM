@@ -6,7 +6,10 @@ For an already published synthetic SCHED1 cut, use the original run reference
 and `data.handoff_sha256` saved from the publication reply. Configure the
 installed console from the `comparative_decisions_result_reader` pin using
 `PAIRWISELLM_BACKEND`, `options(pairwisellm.backend = ...)`, or `PATH`.
-Save the verified result reference to a new file outside the execution store.
+Save the verified result reference to a new path outside the execution store,
+in a stable directory on the same Linux mount. Use a path without symlinks
+or dot components and a filesystem supporting unnamed temporary files and
+hard links.
 
 ```r
 library(pairwiseLLM)

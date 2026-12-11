@@ -28,8 +28,10 @@
 #'   occurrences and only the outcomes and usage recorded at that cut.
 #'   The reference, schedule and retained artifacts must be regular files at
 #'   paths without symlinks. The saved schedule is limited to 16 MiB.
-#'   Saving requires a new destination on a local filesystem supporting hard
-#'   links. The import and save operations require an already published cut.
+#'   Saving requires a new path without symlinks, empty components, `.` or `..`.
+#'   Use a stable directory on the same Linux mount as the store, with support
+#'   for unnamed temporary files and hard links. The saved result reference is
+#'   limited to 16 KiB. Both operations require an already published cut.
 #'   First publication to a separate destination requires backend support.
 #'   Import applies the same scientific admission as
 #'   [import_pairwise_decisions_results()] and preserves separately supplied
@@ -100,10 +102,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
                                              pairwise_decisions_retained_bytes)
   mapped <- pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical, schemas, run_id, seal)
   if (!is.null(reference_out)) {
-    destination <- pairwise_path(reference_out, "reference_out")
-    parent <- pairwise_base_dir(dirname(destination))
-    pairwise_batch_outside_store(parent, ref$store, "reference_out")
-    pairwise_write_decisions_record(file.path(parent, basename(destination)),
+    pairwise_write_decisions_result_ref(reference_out, ref$store,
       list(kind = "pairwise_grouped_decisions_result_cut", schema_version = 1L, run = ref,
            handoff_sha256 = handoff_sha256, bundle_id = receipt$bundle_id))
   }
@@ -117,6 +116,25 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
                            result_high_water_mark = receipt$result_high_water_mark,
                            row_count = receipt$result_rows, files = list(receipt$results))),
        audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
+}
+
+pairwise_write_decisions_result_ref <- function(path, store, record) {
+  path <- pairwise_path(path, "reference_out")
+  helper <- backend_exec_helper()
+  result <- if (!is.null(helper)) tryCatch(
+    run_backend_process(helper, c("--write-reference", store, path, pairwise_jsonl_line(record)),
+                        max_output_bytes = 4096L),
+    pairwisellm_backend_process_error = function(e) NULL
+  )
+  if (!identical(result$status, 0L)) {
+    stop(errorCondition(
+      paste("Could not save the Decisions result reference.",
+            "Use a new path outside the original execution store on the same supported Linux mount,",
+            "without symlinks, empty components, or dot components."),
+      class = "pairwisellm_file_write_failed"
+    ))
+  }
+  invisible(path)
 }
 
 pairwise_open_decisions_result_cut <- function(ref, digest, reader, version) {

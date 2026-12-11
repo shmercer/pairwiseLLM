@@ -50,8 +50,10 @@ store and schedule. A zero or partial cut retains all scheduled
 occurrences and only the outcomes and usage recorded at that cut.
 The reference, schedule and retained artifacts must be regular files at
 paths without symlinks. The saved schedule is limited to 16 MiB.
-Saving requires a new destination on a local filesystem supporting hard
-links. The import and save operations require an already published cut.
+Saving requires a new path without symlinks, empty components, \code{.} or \code{..}.
+Use a stable directory on the same Linux mount as the store, with support
+for unnamed temporary files and hard links. The saved result reference is
+limited to 16 KiB. Both operations require an already published cut.
 First publication to a separate destination requires backend support.
 Import applies the same scientific admission as
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} and preserves separately supplied
