@@ -412,6 +412,20 @@ The 0071 publication round trip requires the actual #206 trusted-ancestor
 conditions. In an environment with remapped ancestor owners, 0072 can still
 verify the pinned external reader and reject digestless recovery.
 
+Issue #351 reserves 0074 for the installed Gemini Developer ordinary live
+route. Set `PAIRWISELLM_TEST_GEMINI_DECISIONS_LIVE` to the exact #209 console
+with its locked `google` extra. The synthetic SDK fixture blocks networking
+and covers a normal grouped run with minimal capture. With full capture it
+exits after the preparation seal, a forward without an acknowledgment, and
+a retained response receipt. It
+checks the original attempt identities and forwards, unchanged source
+hashes, and read-only scientific import through #388. Set
+`PAIRWISELLM_TEST_DECISIONS_EXTERNAL_CUT` to the #206 console for the
+same-version refusal checks.
+The preparation binding case checks that a valid OpenAI config and a config
+changed before prepare leave the run ID reusable. A change during source
+freezing retains the unsealed reservation.
+
 ## One real-path #206 recovery witness
 
 On Pop!_OS or another ordinary non-root Linux host, run the following from

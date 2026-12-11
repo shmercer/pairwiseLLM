@@ -10,8 +10,9 @@
 #'   execution store and the cut directory.
 #' @param source_quiescent Set to `TRUE` to confirm the original store is cleanly
 #'   closed and will stay quiescent throughout publication.
-#' @param executable Installed console from the verified
-#'   `comparative_decisions_external_cut` wheel in the compatibility record.
+#' @param executable Installed console from the verified wheel in the
+#'   compatibility record. Use `gemini_comparative_decisions_live` for a bound
+#'   Gemini live run and `comparative_decisions_external_cut` for earlier runs.
 #'   With `NULL`, use the usual [pairwisellm_backend()] discovery options.
 #' @param handoff_sha256 Optional exact digest from the original publication
 #'   reply. When omitted for recovery, hash the bounded `handoff.json` in the
@@ -65,7 +66,7 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
   pairwise_batch_outside_store(reference_out, destination, "reference_out")
   pairwise_check_decisions_output(reference_out, target$ref$store, "reference_out")
   pairwise_check_decisions_output(destination, target$ref$store, "destination")
-  reader <- pairwise_external_decisions_reader(executable)
+  reader <- pairwise_external_decisions_reader(executable, target)
   reply <- pairwise_decisions_run_query(reader$backend, target$ref, c("results", "publish-decisions"),
     c(paste0("--destination=", destination), "--source-quiescent"))
   digest <- reply$data[["handoff_sha256"]]
@@ -89,7 +90,7 @@ recover_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
     handoff_sha256 <- paste0(openssl::sha256(bytes))
   }
   pairwise_external_decisions_import(target, destination, handoff_sha256,
-    pairwise_external_decisions_reader(executable), reference_out)
+    pairwise_external_decisions_reader(executable, target), reference_out)
 }
 
 pairwise_external_decisions_target <- function(run_id, store, seal, schedule_file) {
@@ -124,6 +125,9 @@ pairwise_external_decisions_target <- function(run_id, store, seal, schedule_fil
   schedule$saved_bytes <- saved_schedule
   source <- pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
   source$mode <- m$execution$mode
+  if (identical(provider, "gemini") && !is.null(m[["bound_start_identity_sha256"]])) {
+    source$bound_gemini <- TRUE
+  }
   ref <- list(run_id = run_id, store = store, source_manifest_sha256 = seal, schedule_file = schedule_file,
               configuration_sha256 = m[["configuration_sha256"]], schedule_sha256 = source$schedule_sha256)
   pairwise_decisions_check_run_seals(ref, m, source)
@@ -142,9 +146,13 @@ pairwise_external_decisions_destination <- function(destination, store) {
   destination
 }
 
-pairwise_external_decisions_reader <- function(executable) {
+pairwise_external_decisions_reader <- function(executable, target = NULL) {
   pin <- read_backend_pin()
-  role <- "comparative_decisions_external_cut"
+  role <- if (isTRUE(target$source[["bound_gemini"]])) {
+    "gemini_comparative_decisions_live"
+  } else {
+    "comparative_decisions_external_cut"
+  }
   reader <- pairwise_check_backend_identity(executable, pin, role, "external comparative Decisions cuts",
                                              "pairwisellm_decisions_backend")$backend
   list(backend = reader, pin = pin[[role]])
@@ -167,7 +175,7 @@ pairwise_import_external_decisions_ref <- function(saved, digest, executable, re
   if (!identical(destination, saved$destination) ||
       !pairwise_batch_same(ref, target$ref, run_fields)) fail()
   pairwise_external_decisions_import(target, destination, saved$handoff_sha256,
-    pairwise_external_decisions_reader(executable), reference_out, saved$bundle_id)
+    pairwise_external_decisions_reader(executable, target), reference_out, saved$bundle_id)
 }
 
 pairwise_external_decisions_import <- function(target, destination, digest, reader, reference_out,

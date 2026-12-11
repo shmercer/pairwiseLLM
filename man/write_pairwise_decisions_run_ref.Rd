@@ -4,7 +4,7 @@
 \alias{write_pairwise_decisions_run_ref}
 \alias{pairwise_decisions_status}
 \alias{recover_pairwise_decisions_run}
-\title{Save, inspect and recover an original grouped OpenAI Decisions run}
+\title{Inspect and recover an original grouped comparative Decisions run}
 \usage{
 write_pairwise_decisions_run_ref(
   run_id,
@@ -32,7 +32,9 @@ manifest.}
 
 \item{path}{New file in which to save the versioned JSON reference.}
 
-\item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+\item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
+Bound Gemini references require the exact \code{gemini_comparative_decisions_live}
+build in the compatibility record.}
 
 \item{reference}{Path to a saved reference file.}
 }
@@ -43,7 +45,7 @@ detail. Recovery returns that status, the original R \code{pairs}, the ordered
 backend \code{occurrences} and the V5 \code{provenance} cut manifest.
 }
 \description{
-Save, inspect and recover an original grouped OpenAI Decisions run
+Inspect and recover an original grouped comparative Decisions run
 }
 \details{
 Keep the reference, schedule and original store together. The
@@ -51,8 +53,9 @@ reference records their absolute locations and the seals for the
 executable manifest, configuration and schedule. Record the ID and
 executable seal from the original dispatch. Associating an interrupted
 launch also requires an independently recorded ID and seal.
-This writer produces a version-1 reference for local inspection and
-export. Paid start requires the current version-3 reference from
+The writer supports grouped OpenAI live runs and produces a version-1
+reference for local inspection and export. Paid start requires a
+version-3 reference from
 \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}} or its proven preparation recovery.
 
 Status only queries local state and verifies the saved commitments.
@@ -65,9 +68,9 @@ R session without credentials, the original config or the dispatch inputs.
 
 Recovery is limited to local inspection and export. It returns planned
 identities and provenance, including for interrupted and partial runs.
-Use \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} to verify and admit recorded
-outcomes. This interface supports grouped
-RunSpec V4 OpenAI Decisions with execution mode \code{live}.
+Status and recovery also support bound, grouped RunSpec V4 Gemini
+Developer Decisions with execution mode \code{live}. Use the explicit
+\code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} workflow for scientific import.
 }
 \seealso{
 \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}, \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}},

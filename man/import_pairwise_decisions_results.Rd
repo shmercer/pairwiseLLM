@@ -57,7 +57,7 @@ the crosswalk from original R IDs to the backend's planned identities.
 TypeSafe Jev System One import supports independent V4 live runs with
 \code{pairs}, one Choice per request and model \verb{jev-1.14.0}. It verifies the
 Jev executable manifest version 10 and provenance bundle version 3.
-Gemini Developer \verb{gemini-decision-1} import supports grouped V4 \code{live}
+Gemini Developer \code{gemini-decision-1} import supports grouped V4 \code{live}
 and \code{bulk_live} runs with sealed \code{pair_presentations} and an already
 published comparative V2 cut. On a supported Linux filesystem with procfs,
 R verifies the sealed route, saved schedule and exact installed build.
@@ -80,6 +80,8 @@ an explicit winner still yield a binary result. Missing confidence excludes
 the judgment. When the backend exports missing-confidence Choice evidence,
 the audit retains the supplied values and the omitted or null state.
 Ambiguous or unreconciled attempts block scientific selection.
+For a bound Gemini live run, use \code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}}
+and \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}} with the original schedule.
 }
 \seealso{
 \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}, \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=build_bt_data]{build_bt_data()}}

@@ -19,7 +19,8 @@ backend_process_error <- function(message, class, ...) {
 # The child receives a complete allowlisted environment.
 run_backend_process <- function(executable, args, timeout = 30, max_output_bytes = 1048576L,
                                 max_stdout_bytes = max_output_bytes, openai_key = NULL,
-                                openai_batch_keyring = FALSE, stderr_callback = NULL) {
+                                openai_batch_keyring = FALSE, stderr_callback = NULL,
+                                gemini_env = character()) {
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
@@ -34,6 +35,13 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
   if (openai_batch_keyring) {
     stopifnot(identical(args[1:2], c("batch", "collect")), is.null(openai_key),
               any(grepl("^--openai-keyring-seal=[0-9a-f]{64}$", args)))
+  }
+  if (length(gemini_env)) {
+    stopifnot(identical(args[1:2], c("runs", "start")), is.null(openai_key),
+              any(grepl("^--preparation-seal=[0-9a-f]{64}$", args)),
+              is.character(gemini_env), !anyNA(gemini_env), !anyDuplicated(names(gemini_env)),
+              !is.null(names(gemini_env)),
+              all(names(gemini_env) %in% c("GOOGLE_API_KEY", "GEMINI_API_KEY")))
   }
   limits <- list(stdout = max_stdout_bytes, stderr = max_output_bytes)
   for (limit in limits) {
@@ -88,6 +96,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     if (!regular) launch_error()
     env <- backend_process_env()
     if (!is.null(openai_key)) env["OPENAI_API_KEY"] <- openai_key
+    if (length(gemini_env)) env[names(gemini_env)] <- gemini_env
     if (openai_batch_keyring) {
       address <- Sys.getenv("DBUS_SESSION_BUS_ADDRESS", unset = NA_character_)
       if (!is.na(address)) env["DBUS_SESSION_BUS_ADDRESS"] <- address

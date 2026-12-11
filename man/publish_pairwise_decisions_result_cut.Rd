@@ -45,8 +45,9 @@ execution store and the cut directory.}
 \item{source_quiescent}{Set to \code{TRUE} to confirm the original store is cleanly
 closed and will stay quiescent throughout publication.}
 
-\item{executable}{Installed console from the verified
-\code{comparative_decisions_external_cut} wheel in the compatibility record.
+\item{executable}{Installed console from the verified wheel in the
+compatibility record. Use \code{gemini_comparative_decisions_live} for a bound
+Gemini live run and \code{comparative_decisions_external_cut} for earlier runs.
 With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery options.}
 
 \item{handoff_sha256}{Optional exact digest from the original publication

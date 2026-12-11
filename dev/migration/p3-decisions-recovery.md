@@ -1,4 +1,4 @@
-# P3 bound grouped OpenAI Decisions
+# P3 bound grouped comparative Decisions
 
 ## Import from a published cut
 
@@ -51,8 +51,11 @@ managed bulk-live run, use the original dispatch's run ID and executable
 manifest digest with the schedule saved before dispatch. The exact
 `comparative_decisions_external_cut` wheel is pinned in the
 [compatibility record](../../inst/judgmentllm-compatibility.json).
-The publication and reopen operations use the public [JudgmentLLM #206
-contract][external-cut].
+The publication and reopen operations use the public [external handoff
+contract][external-cut]. Use `gemini_comparative_decisions_live` for cuts
+from the bound Gemini live route below. Its manifest includes the bound
+preparation commitment, which #209 validates when reopening a cut.
+Historical cuts continue to use `comparative_decisions_external_cut`.
 
 ```r
 cut <- publish_pairwise_decisions_result_cut(
@@ -94,7 +97,7 @@ function for a new destination if no cut survived.
 
 [v5-open]: https://github.com/shmercer/judgmentLLM/blob/56f716700d660ea33c13f1b040d26910cc8bd8f2/docs/cli-spec.md#grouped-decisions-result-handoff
 
-## Prepare and start the original schedule
+## Prepare and start the original OpenAI schedule
 
 The installed [JudgmentLLM bound preparation contract][prepare] supports RunSpec V4
 `openai/decisions` live pairwise runs with explicit `pair_presentations` and
@@ -161,6 +164,69 @@ is single-use even if a process stops before returning an envelope. Ambiguous
 sends remain unresolved. Recovering the schedule and audit uses local reads
 and immutable exports. Scientific admission still uses
 `import_pairwise_decisions_results()` on the original run.
+
+## Prepare, start and recover the original Gemini schedule
+
+Use the installed [JudgmentLLM #209 console][gemini-live] with its locked
+`google` extra. The `gemini_comparative_decisions_live` pin records the
+merged commit, source tree, wheel digest and installed payload identity.
+R verifies that identity before calling the store commands.
+
+The offline [preparation plan][gemini-binding] verifies the effective Gemini
+Developer Decisions route and binds the exact root config bytes before R saves
+the intent. Prepare enforces that binding before reserving the run ID. A route
+mismatch caught by the plan leaves the reference path and run ID available.
+If prepare refuses an initial change after intent was saved, keep that intent
+and use a new reference path for the same unused run ID. A source-integrity
+failure after reservation can leave a `created` run without a seal. Keep that
+record and its original intent for investigation.
+
+Save the grouped schedule and use its returned presentation file in a
+RunSpec V4 for `gemini/decisions`, model `gemini-decision-1`, with
+`execution.mode = "live"` and `execution.request_grouping.mode = "auto"`.
+
+```r
+prepared <- prepare_pairwise_decisions_run(
+  "gemini-config.json", "study-gemini-001", store, saved$schedule_file,
+  "gemini-run.json", executable = gemini_console, provider = "gemini"
+)
+
+# Explicit operation that can incur provider charges.
+started <- start_pairwise_decisions_run("gemini-run.json", executable = gemini_console)
+```
+
+Keep the original config, dispatch inputs, R schedule, preparation intent,
+version-3 reference and store. If the local prepare reply is lost,
+`recover_pairwise_decisions_preparation()` uses the saved identity and
+original preparation proof. The first start checks the sealed schedule and
+records the original start in the store before invoking the CLI. The CLI
+checks the original configuration, source bytes, store and request
+commitments before credential resolution. The start process receives the
+Gemini Developer environment variables and JudgmentLLM resolves
+`GOOGLE_API_KEY` before `GEMINI_API_KEY`.
+
+After an interrupted start, use `pairwise_decisions_status()` and
+`recover_pairwise_decisions_run()` for local status and the original
+occurrence crosswalk. To recover execution, explicitly call
+`start_pairwise_decisions_run("gemini-run.json", executable = gemini_console, recover = TRUE)`.
+The CLI reopens the same run and reconciles original receipts. It can send
+eligible untouched requests from the same schedule, so this call can incur
+charges. Successful attempts retain their identities, results and usage.
+Use `capture = "full"` when you need the backend to replay a retained
+response after a process stops before normalization. With minimal capture,
+that interruption can leave the outcome unresolved even when physical usage
+is known. Ambiguous sends stay unresolved. Gemini Developer account
+continuity across processes is unverified.
+
+Use the [separate research cut workflow](#publish-a-separate-research-cut)
+with `prepared$status$reference$source_manifest_sha256` and the original
+schedule. The cut retains one usage record per physical request with usage
+evidence. Scientific admission uses the supplied winner, orientation,
+probabilities and reported confidence under the existing rules. The audit
+retains Choice evidence with omitted or null confidence.
+
+[gemini-live]: https://github.com/shmercer/judgmentLLM/blob/92ecc53a44eb14fd274b9e91f0b193fa0e53fa7b/docs/cli-spec.md#gemini-decisions-bound-comparative-start-and-recovery
+[gemini-binding]: https://github.com/shmercer/judgmentLLM/blob/92ecc53a44eb14fd274b9e91f0b193fa0e53fa7b/docs/cli-spec.md#verify-the-route-before-preparing
 
 ## Historical references and intents
 

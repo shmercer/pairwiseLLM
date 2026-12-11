@@ -1,4 +1,4 @@
-#' Save, inspect and recover an original grouped OpenAI Decisions run
+#' Inspect and recover an original grouped comparative Decisions run
 #'
 #' @param run_id Exact JudgmentLLM run ID recorded for the original dispatch.
 #' @param store Original local JudgmentLLM store.
@@ -9,6 +9,8 @@
 #' @param path New file in which to save the versioned JSON reference.
 #' @param reference Path to a saved reference file.
 #' @param executable Installed console path for [pairwisellm_backend()].
+#'   Bound Gemini references require the exact `gemini_comparative_decisions_live`
+#'   build in the compatibility record.
 #' @return The writer invisibly returns the reference path. Status returns the
 #'   reference, durable run state, sealed settings and the CLI's local status
 #'   detail. Recovery returns that status, the original R `pairs`, the ordered
@@ -18,8 +20,9 @@
 #'   executable manifest, configuration and schedule. Record the ID and
 #'   executable seal from the original dispatch. Associating an interrupted
 #'   launch also requires an independently recorded ID and seal.
-#'   This writer produces a version-1 reference for local inspection and
-#'   export. Paid start requires the current version-3 reference from
+#'   The writer supports grouped OpenAI live runs and produces a version-1
+#'   reference for local inspection and export. Paid start requires a
+#'   version-3 reference from
 #'   [prepare_pairwise_decisions_run()] or its proven preparation recovery.
 #'
 #'   Status only queries local state and verifies the saved commitments.
@@ -32,9 +35,9 @@
 #'
 #'   Recovery is limited to local inspection and export. It returns planned
 #'   identities and provenance, including for interrupted and partial runs.
-#'   Use [import_pairwise_decisions_results()] to verify and admit recorded
-#'   outcomes. This interface supports grouped
-#'   RunSpec V4 OpenAI Decisions with execution mode `live`.
+#'   Status and recovery also support bound, grouped RunSpec V4 Gemini
+#'   Developer Decisions with execution mode `live`. Use the explicit
+#'   [publish_pairwise_decisions_result_cut()] workflow for scientific import.
 #' @seealso [prepare_pairwise_decisions_run()], [write_pairwise_decisions_schedule()],
 #'   [import_pairwise_decisions_results()]
 #' @family installed backend
@@ -58,7 +61,7 @@ write_pairwise_decisions_run_ref <- function(run_id, store, source_manifest_sha2
 #' @export
 pairwise_decisions_status <- function(reference, executable = NULL) {
   ref <- pairwise_decisions_read_run_ref(reference)
-  target <- pairwise_decisions_run_target(ref, pairwisellm_backend(executable))
+  target <- pairwise_decisions_run_target(ref, pairwise_decisions_run_backend(ref, executable))
   pairwise_decisions_run_status(ref, target)
 }
 
@@ -66,7 +69,7 @@ pairwise_decisions_status <- function(reference, executable = NULL) {
 #' @export
 recover_pairwise_decisions_run <- function(reference, executable = NULL) {
   ref <- pairwise_decisions_read_run_ref(reference)
-  target <- pairwise_decisions_run_target(ref, pairwisellm_backend(executable))
+  target <- pairwise_decisions_run_target(ref, pairwise_decisions_run_backend(ref, executable))
   pairwise_decisions_run_recovery(ref, target)
 }
 
@@ -80,7 +83,8 @@ pairwise_decisions_run_cut <- function(ref, target) {
   seal <- ref$source_manifest_sha256
   report <- pairwise_decisions_run_query(target$backend, ref, c("results", "provenance"),
                                         "--include-occurrences")
-  cut <- pairwise_decisions_bundle(report$data, schemas, ref$store, ref$run_id, seal, grouped = TRUE)
+  cut <- pairwise_decisions_bundle(report$data, schemas, ref$store, ref$run_id, seal,
+                                   grouped = TRUE, provider = target$settings$generation$provider)
   if (!identical(cut$directory, target$directory)) pairwise_decisions_run_error("the original run directory")
   source <- pairwise_decisions_source(cut, target$schedule, schemas, ref$run_id, seal,
                                      ref$store, ref$schedule_file)
@@ -95,7 +99,7 @@ pairwise_write_decisions_record <- function(path, record) {
 
 pairwise_decisions_run_error <- function(part) {
   stop(errorCondition(
-    sprintf("Could not verify %s for the original grouped OpenAI Decisions run.", part),
+    sprintf("Could not verify %s for the original grouped Decisions run.", part),
     class = "pairwisellm_unverified_decisions_run"
   ))
 }
@@ -116,13 +120,14 @@ pairwise_decisions_validate_run_ref <- function(ref) {
     wheel = "judgmentllm-0.1.0a3-py3-none-any.whl",
     wheel_sha256 = "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb")
   version <- if (backend_json_object(ref)) ref[["schema_version"]]
+  gemini <- identical(version, 3L) && identical(ref$backend, pin$gemini_comparative_decisions_live)
   if (identical(version, 3L)) fields <- c(fields, "preparation_identity")
   if (!backend_json_object(ref) || !setequal(names(ref), fields) ||
       !identical(ref$kind, "pairwise_grouped_decisions_run") ||
       !is.integer(version) || length(version) != 1L || !version %in% 1:3 ||
       (identical(version, 3L) &&
-       (!identical(ref$backend, pin$backend) || !pairwise_id(ref$preparation_identity))) ||
-      !(identical(ref$backend, pin$backend) ||
+       (!(gemini || identical(ref$backend, pin$backend)) || !pairwise_id(ref$preparation_identity))) ||
+      !(gemini || identical(ref$backend, pin$backend) ||
         identical(ref$backend, pin$previous_backends$grouped_decisions_preparation) ||
         identical(ref$backend, pin$previous_backends$batch_occurrence_crosswalk) ||
         identical(ref$backend, pin$previous_backends$gemini_preparation) ||
@@ -136,6 +141,18 @@ pairwise_decisions_validate_run_ref <- function(ref) {
     pairwise_decisions_run_error("the saved reference")
   }
   ref
+}
+
+pairwise_decisions_run_provider <- function(ref) {
+  if (identical(ref$backend, read_backend_pin()$gemini_comparative_decisions_live)) "gemini" else "openai"
+}
+
+pairwise_decisions_run_backend <- function(ref, executable) {
+  if (identical(pairwise_decisions_run_provider(ref), "openai")) {
+    return(pairwisellm_backend(executable))
+  }
+  pairwise_check_backend_identity(executable, read_backend_pin(), "gemini_comparative_decisions_live",
+    "bound grouped Gemini comparative Decisions", "pairwisellm_decisions_backend")$backend
 }
 
 pairwise_decisions_run_query <- function(backend, ref, command, extra = character()) {
@@ -158,7 +175,15 @@ pairwise_decisions_run_target <- function(ref, backend,
     pairwise_decisions_run_error("the original run directory")
   }
 
-  m <- pairwise_decisions_source_manifest(manifest, backend$schemas, ref$run_id, ref$source_manifest_sha256)
+  provider <- pairwise_decisions_run_provider(ref)
+  m <- pairwise_decisions_source_manifest(manifest, backend$schemas, ref$run_id, ref$source_manifest_sha256,
+                                           provider = provider)
+  if (identical(provider, "gemini") &&
+      (!identical(m$execution[["mode"]], "live") ||
+       !identical(m$execution$request_grouping[["mode"]], "auto") ||
+       !pairwise_sha256(m[["bound_start_identity_sha256"]]))) {
+    pairwise_decisions_run_error("the sealed ordinary live Gemini preparation")
+  }
   data <- status$data
   decisions <- data[["decisions"]]
   if (!is.null(data[["preparation"]]) &&
