@@ -1,5 +1,40 @@
 # P3 bound grouped OpenAI Decisions
 
+## Import from a published cut
+
+Keep the original run reference and the digest returned by the reviewed
+JudgmentLLM console. Publication is explicit and publishes evidence in the
+original store. Save `data.handoff_sha256` from its JSON reply.
+
+```sh
+judgmentllm results publish-decisions --run study-run-001 --store /path/to/store --json
+```
+
+In a fresh R session, select the console from the
+`comparative_decisions_result_reader` pin and open that digest.
+
+```r
+cut <- import_pairwise_decisions_result_cut("decisions-run.json", saved_digest,
+                                           executable = "/path/to/judgmentllm")
+criterion <- cut$model[cut$model$trait_id == "overall_writing_quality", ]
+bt <- build_bt_data(criterion)
+```
+
+The [JudgmentLLM #202 handoff][v5-open] requires the original store generation
+and supports Linux with procfs and filesystem creation identity, including ext4.
+It verifies the V5 provenance and exact canonical JSONL for the saved result,
+usage and event marks. Reopening works after the run advances and reads no
+registry database. Keep the original schedule with the reference. All planned
+occurrences remain available at zero and partial cuts. R reads the reference,
+schedule and verified artifacts through pinned regular-file descriptors on
+Linux, rejects symlink paths and hashes the bytes it parses.
+`cut$provenance$cut_complete` means every scheduled occurrence has reconciled
+terminal evidence. Outcomes excluded from the model can still count toward
+completeness. See `cut$audit$physical` for original request-level usage. The
+ordinary import continues to use local export commands.
+
+[v5-open]: https://github.com/shmercer/judgmentLLM/blob/56f716700d660ea33c13f1b040d26910cc8bd8f2/docs/cli-spec.md#grouped-decisions-result-handoff
+
 ## Prepare and start the original schedule
 
 The installed [JudgmentLLM bound preparation contract][prepare] supports RunSpec V4

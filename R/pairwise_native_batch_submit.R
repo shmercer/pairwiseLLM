@@ -81,39 +81,7 @@ pairwise_check_ordinary_batch_backend <- function(executable, pin) {
 }
 
 pairwise_check_batch_backend_identity <- function(executable, pin, role, purpose) {
-  pin$backend <- expected <- pin[[role]]
-  backend <- check_installed_backend(executable, pin)
-  command <- "installed-identity"
-  report <- tryCatch({
-    result <- run_backend_process(backend$executable, c(command, "--json"),
-                                  timeout = 5, max_output_bytes = 4096L)
-    if (identical(result$status, 0L)) parse_backend_control(result$stdout, command)
-  }, pairwisellm_backend_process_error = function(e) NULL,
-     pairwisellm_invalid_backend_control = function(e) NULL,
-     pairwisellm_unsupported_backend_schema = function(e) NULL)
-  reinstall <- paste0("Install the reviewed ", role, " wheel ",
-                      "from judgmentllm-compatibility.json and select its console ",
-                      "with `executable` or the pairwisellm.backend option.")
-  data <- report$data
-  if (!identical(report$status, "ok") || !is.null(report$error) ||
-      !is.null(report$run_id) || !is.null(report$run_status) || length(report$artifacts) ||
-      !identical(data[["installed_identity_version"]], expected$installed_identity_version) ||
-      !identical(data[["package_version"]], backend$version) ||
-      !pairwise_sha256(data[["package_payload_sha256"]])) {
-    stop(errorCondition(
-      paste0("Could not verify the installed JudgmentLLM build for ", purpose, ". ", reinstall),
-      class = "pairwisellm_batch_backend_identity_unavailable"
-    ))
-  }
-  observed <- data[["package_payload_sha256"]]
-  if (!identical(observed, expected$package_payload_sha256)) {
-    stop(errorCondition(
-      sprintf("Wrong JudgmentLLM build for %s at version %s. %s", purpose, backend$version, reinstall),
-      class = "pairwisellm_batch_backend_build_mismatch", package_version = backend$version,
-      expected_payload_sha256 = expected$package_payload_sha256, observed_payload_sha256 = observed
-    ))
-  }
-  list(backend = backend, identity = data)
+  pairwise_check_backend_identity(executable, pin, role, purpose, "pairwisellm_batch_backend")
 }
 
 pairwise_batch_openai_key <- function() {

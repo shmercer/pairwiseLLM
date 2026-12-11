@@ -29,12 +29,17 @@ def reject_network(*args, **kwargs):
     raise AssertionError("Network access in Decisions fixture")
 
 
-def capture_partial_cut(store, output, *options):
+def capture_partial_cut(store, output, *options, operation="provenance", executable=None):
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"OPENAI_API_KEY", "PYTHONPATH"}}
+
     def cli(*args):
-        return subprocess.check_output([sys.argv[0], *args, f"--store={store}", "--json"])
+        return subprocess.check_output(
+            [executable or sys.argv[0], *args, f"--store={store}", "--json"], env=env
+        )
 
     run, = json.loads(cli("runs", "list"))["data"]["runs"]
-    Path(output).write_bytes(cli("results", "provenance", f"--run={run['run_id']}", *options))
+    Path(output).write_bytes(cli("results", operation, f"--run={run['run_id']}", *options))
 
 
 def respond(request):
@@ -58,6 +63,14 @@ def respond(request):
                 os.environ["PAIRWISE_DECISIONS_CUT_STORE"],
                 os.environ["PAIRWISE_DECISIONS_CUT_PATH"] + str(calls),
                 "--include-occurrences",
+            )
+        handoff = os.environ.get("PAIRWISE_DECISIONS_PARTIAL_HANDOFF")
+        if handoff and calls == 1:
+            capture_partial_cut(
+                os.environ["PAIRWISE_DECISIONS_CUT_STORE"],
+                handoff,
+                operation="publish-decisions",
+                executable=os.environ["PAIRWISE_DECISIONS_HANDOFF_EXECUTABLE"],
             )
     else:
         assert len(questions) == (13 if mode == "grouped" else 1)

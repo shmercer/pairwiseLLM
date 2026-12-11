@@ -38,7 +38,7 @@
 #'   an explicit winner still yield a binary result. Missing-confidence Choice
 #'   evidence remains invalid and is retained in the audit with its omitted or
 #'   null state. Ambiguous or unreconciled attempts block scientific selection.
-#' @seealso [write_pairwise_pairs()], [build_bt_data()]
+#' @seealso [import_pairwise_decisions_result_cut()], [write_pairwise_pairs()], [build_bt_data()]
 #' @family installed backend
 #' @export
 import_pairwise_decisions_results <- function(pairs, run_id, store, source_manifest_sha256,
@@ -69,10 +69,7 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
   export <- query("export", c("--format=jsonl", "--view=canonical",
                              paste0("--high-water-mark=", format(high, scientific = FALSE, trim = TRUE))))
   canonical <- pairwise_decisions_export(export, cut$directory, store, high)
-  physical <- pairwise_decisions_companion(cut, "physical.jsonl")
-  questions <- pairwise_decisions_companion(cut, "questions.jsonl")
-  mapped <- pairwise_decisions_map(pairs, schedule, source, questions, physical, canonical,
-                                   schemas, run_id, seal, cut$jev)
+  mapped <- pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical, schemas, run_id, seal)
   list(mapping_version = if (grouped) 2L else 1L,
        provenance = list(backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
                          run_id = run_id, store = store, source_manifest_sha256 = seal,
@@ -81,6 +78,13 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
                          manifest_path = report$data$manifest_path, manifest = cut$manifest,
                          canonical_export = export$data),
        audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
+}
+
+pairwise_decisions_admit_cut <- function(cut, pairs, schedule, source, canonical, schemas, run_id, seal) {
+  physical <- pairwise_decisions_companion(cut, "physical.jsonl")
+  questions <- pairwise_decisions_companion(cut, "questions.jsonl")
+  pairwise_decisions_map(pairs, schedule, source, questions, physical, canonical,
+                         schemas, run_id, seal, cut$jev)
 }
 
 pairwise_decisions_error <- function(part) {
@@ -116,50 +120,56 @@ pairwise_decisions_schedule <- function(pairs) {
 pairwise_decisions_bundle <- function(data, schemas, store, run_id, seal, grouped = FALSE) {
   fail <- function() pairwise_decisions_error("provenance cut")
   m <- data[["manifest"]]
-  cuts <- c("result_high_water_mark", "usage_high_water_mark", "event_high_water_mark")
-  versions <- c("physical_row_version", "question_row_version", "normalized_result_schema")
   jev <- !grouped && identical(data[["provenance_report_version"]], schemas$decisions_jev_report)
   report_version <- if (grouped) schemas$decisions_grouped_report else if (jev) {
     schemas$decisions_jev_report
   } else schemas$decisions_report
-  manifest_version <- if (grouped) schemas$decisions_grouped_manifest else if (jev) {
-    schemas$decisions_jev_manifest
-  } else schemas$decisions_manifest
-  physical_version <- if (jev) schemas$decisions_jev_physical else schemas$decisions_physical
-  if (!backend_json_object(m) || !identical(data[["provenance_report_version"]], report_version) ||
-      !identical(m[["schema_version"]], 1L) ||
-      !identical(m[["provenance_manifest_version"]], manifest_version) ||
-      !identical(unname(m[versions]), list(physical_version, schemas$decisions_question,
-                                          schemas$normalized_result)) ||
-      !identical(m[["run_id"]], run_id) || !identical(m[["source_manifest_sha256"]], seal) ||
-      !all(vapply(cuts, function(k) pairwise_batch_count(m[[k]]), logical(1L))) ||
-      !pairwise_sha256(m[["bundle_id"]]) || !identical(data[["bundle_id"]], m$bundle_id) ||
-      !pairwise_batch_array(m[["files"]]) || !pairwise_string(data[["manifest_path"]])) fail()
-  if (grouped) {
-    names <- pairwise_decisions_field(m$files, function(x) x[["name"]])
-    if (anyDuplicated(names) ||
-        !setequal(names, c("questions.jsonl", "questions.csv", "physical.jsonl", "physical.csv",
-                           "occurrences.jsonl"))) fail()
-  }
+  if (!identical(data[["provenance_report_version"]], report_version) ||
+      !pairwise_string(data[["manifest_path"]])) fail()
+  pairwise_decisions_check_bundle(m, schemas, run_id, seal, grouped, jev)
+  if (!identical(data[["bundle_id"]], m$bundle_id)) fail()
   path <- pairwise_path(data$manifest_path, "manifest_path")
   prefix <- paste0(sub("/$", "", store), "/runs/")
   suffix <- paste0("/decisions-provenance/", m$bundle_id, ".json")
   if (!startsWith(path, prefix) || !endsWith(path, suffix)) fail()
   directory <- substr(path, 1L, nchar(path) - nchar(suffix))
   if (!pairwise_sha256(substring(directory, nchar(prefix) + 1L))) fail()
-  # The manifest on disk and the CLI envelope must describe the same cut.
-  sorted <- function(x) {
-    if (!is.list(x)) return(x)
-    if (!is.null(names(x))) x <- x[order(names(x), method = "radix")]
-    lapply(x, sorted)
-  }
-  if (!identical(sorted(pairwise_decisions_read_manifest(path)), sorted(m))) fail()
+  if (!pairwise_batch_json_same(pairwise_decisions_read_manifest(path), m)) fail()
   list(manifest = m, directory = directory, jev = jev)
 }
 
-pairwise_decisions_read_manifest <- function(path, seal = NULL) {
-  bytes <- pairwise_batch_read_bytes(path, 8L * 1024L * 1024L, archive = FALSE)
-  if (!length(bytes) || length(bytes) > 8L * 1024L * 1024L || any(bytes == as.raw(0L)) ||
+pairwise_decisions_check_bundle <- function(m, schemas, run_id, seal, grouped, jev) {
+  fail <- function() pairwise_decisions_error("provenance cut")
+  cuts <- c("result_high_water_mark", "usage_high_water_mark", "event_high_water_mark")
+  versions <- c("physical_row_version", "question_row_version", "normalized_result_schema")
+  manifest_version <- if (grouped) schemas$decisions_grouped_manifest else if (jev) {
+    schemas$decisions_jev_manifest
+  } else schemas$decisions_manifest
+  physical_version <- if (jev) schemas$decisions_jev_physical else schemas$decisions_physical
+  if (!backend_json_object(m) || !identical(m[["schema_version"]], 1L) ||
+      !identical(m[["provenance_manifest_version"]], manifest_version) ||
+      !identical(unname(m[versions]), list(physical_version, schemas$decisions_question,
+                                          schemas$normalized_result)) ||
+      !identical(m[["run_id"]], run_id) || !identical(m[["source_manifest_sha256"]], seal) ||
+      !all(vapply(cuts, function(k) pairwise_batch_count(m[[k]]), logical(1L))) ||
+      !pairwise_sha256(m[["bundle_id"]]) || !pairwise_batch_array(m[["files"]])) fail()
+  if (grouped) {
+    names <- pairwise_decisions_field(m$files, function(x) x[["name"]])
+    if (anyDuplicated(names) ||
+        !setequal(names, c("questions.jsonl", "questions.csv", "physical.jsonl", "physical.csv",
+                           "occurrences.jsonl"))) fail()
+  }
+}
+
+pairwise_decisions_read_bytes <- function(path, limit) {
+  pairwise_batch_read_bytes(path, limit, archive = FALSE)
+}
+
+pairwise_decisions_read_manifest <- function(path, seal = NULL, limit = 8L * 1024L * 1024L,
+                                              size = NULL, read_bytes = pairwise_decisions_read_bytes) {
+  bytes <- read_bytes(path, limit)
+  if (!length(bytes) || length(bytes) > limit || (!is.null(size) && length(bytes) != size) ||
+      any(bytes == as.raw(0L)) ||
       (!is.null(seal) && !pairwise_batch_matches_sha(bytes, seal))) {
     pairwise_decisions_error("manifest bytes")
   }
@@ -168,8 +178,10 @@ pairwise_decisions_read_manifest <- function(path, seal = NULL) {
   pairwise_decisions_jsonl_record(line)
 }
 
-pairwise_decisions_source_manifest <- function(path, schemas, run_id, seal, jev = FALSE) {
-  m <- pairwise_decisions_read_manifest(path, seal)
+pairwise_decisions_source_manifest <- function(path, schemas, run_id, seal, jev = FALSE,
+                                                limit = 8L * 1024L * 1024L,
+                                                read_bytes = pairwise_decisions_read_bytes) {
+  m <- pairwise_decisions_read_manifest(path, seal, limit, read_bytes = read_bytes)
   version <- if (jev) schemas$decisions_jev_executable else schemas$decisions_executable
   provider <- if (jev) "typesafe" else "openai"
   endpoint <- if (jev) "systemone" else "decisions"
@@ -203,8 +215,12 @@ pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal,
                                       store = NULL, schedule_file = NULL) {
   m <- pairwise_decisions_source_manifest(paste0(cut$directory, "/manifest.json"), schemas,
                                            run_id, seal, jev = isTRUE(cut$jev))
-  if (!backend_json_object(cut$manifest[["totals"]]) ||
-      !identical(cut$manifest$totals[["logical_tasks"]], m$logical_task_count)) {
+  pairwise_decisions_cut_source(cut$manifest, m, schedule, store, schedule_file)
+}
+
+pairwise_decisions_cut_source <- function(manifest, m, schedule, store, schedule_file) {
+  if (!backend_json_object(manifest[["totals"]]) ||
+      !identical(manifest$totals[["logical_tasks"]], m$logical_task_count)) {
     pairwise_decisions_error("schedule commitment")
   }
   pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
@@ -243,7 +259,9 @@ pairwise_decisions_companion <- function(cut, name) {
       !identical(a[["media_type"]], "application/x-ndjson") || !pairwise_sha256(a[["sha256"]]) ||
       !identical(a[["relative_path"]], pairwise_decisions_object_path(a$sha256))) fail()
   lapply(pairwise_decisions_lines(paste0(cut$directory, "/", a$relative_path),
-                                 a, entry[["rows"]], fail), pairwise_decisions_jsonl_record)
+                                 a, entry[["rows"]], fail,
+                                 read_bytes = cut$read_bytes %||% pairwise_decisions_read_bytes),
+         pairwise_decisions_jsonl_record)
 }
 
 pairwise_decisions_object_path <- function(digest) {
@@ -264,16 +282,24 @@ pairwise_decisions_export <- function(report, directory, store, high) {
       !identical(a$path, report$artifacts[["export"]])) fail()
   path <- pairwise_path(a$path, "export")
   if (!identical(path, paste0(directory, "/", pairwise_decisions_object_path(a$sha256)))) fail()
-  lines <- pairwise_decisions_lines(path, a, data[["row_count"]], fail)
+  pairwise_decisions_canonical(path, a, data[["row_count"]])
+}
+
+pairwise_decisions_canonical <- function(path, artifact, row_count,
+                                         read_bytes = pairwise_decisions_read_bytes) {
+  lines <- pairwise_decisions_lines(path, artifact, row_count,
+                                    function() pairwise_decisions_error("canonical result export"),
+                                    read_bytes)
   rows <- lapply(lines, pairwise_decisions_jsonl_record)
   hashes <- vapply(seq_along(lines), function(i) pairwise_decisions_result_hash(lines[[i]], rows[[i]]), "")
   list(rows = rows, hashes = hashes)
 }
 
-pairwise_decisions_lines <- function(path, artifact, rows, fail) {
+pairwise_decisions_lines <- function(path, artifact, rows, fail,
+                                     read_bytes = pairwise_decisions_read_bytes) {
   size <- artifact[["byte_length"]]
   if (!pairwise_batch_count(size) || size >= .Machine$integer.max || !pairwise_batch_count(rows)) fail()
-  bytes <- pairwise_batch_read_bytes(path, size, archive = FALSE)
+  bytes <- read_bytes(path, size)
   if (length(bytes) != size || !pairwise_batch_matches_sha(bytes, artifact$sha256) ||
       any(bytes == as.raw(0L))) fail()
   text <- rawToChar(bytes)

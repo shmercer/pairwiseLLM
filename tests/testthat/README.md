@@ -337,6 +337,13 @@ Set `PAIRWISELLM_TEST_JEV_JUDGMENTLLM` to the pinned installed console with the
 locked `typesafe` extra. One synthetic run covers both foreign-key positions
 and the stricter R probability-sum admission for reported and missing confidence.
 
+Issue #351 reserves 0068 for grouped comparative Decisions saved-cut import.
+Set `PAIRWISELLM_TEST_DECISIONS_RESULT_READER` to the exact #202 console.
+The installed test publishes zero, in-flight partial and terminal SCHED1 cuts,
+then reopens them through public R in a fresh process after the run advances.
+It checks the SQLite-free read, original store hashes, fit-ready orientation,
+usage, supplied confidence and rejection of stale or altered evidence.
+
 Issue #352 reserves 0061 for local preparation and status of native OpenAI
 Responses, Anthropic Messages and Gemini Developer Batch through the pinned
 installed CLI. It checks both #39 study models per provider, all 13 independent

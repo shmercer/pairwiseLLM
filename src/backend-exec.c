@@ -1,6 +1,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <string.h>
+int read_retained_file(char *path, const char *limit);
+#endif
 
 /* processx supplies its poll connection as fd 3. Keep launch status out of
    stdout and stderr, and close this descriptor when execv succeeds. */
@@ -15,6 +19,10 @@ static int notify(char byte)
 
 int main(int argc, char *argv[])
 {
+#ifdef __linux__
+    if (argc == 4 && strcmp(argv[1], "--read-retained") == 0)
+        return read_retained_file(argv[2], argv[3]);
+#endif
     if (argc < 2 || argv[1][0] != '/' ||
         fcntl(3, F_SETFD, FD_CLOEXEC) == -1 || !notify(1))
         _exit(125);

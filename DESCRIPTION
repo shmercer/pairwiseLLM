@@ -193,6 +193,7 @@ Collate:
     'pairwise_batch_research.R'
     'pairwise_batch_result_cut.R'
     'pairwise_decisions_bound.R'
+    'pairwise_decisions_handoff.R'
     'pairwise_decisions_import.R'
     'pairwise_decisions_run.R'
     'pairwise_decisions_schedule.R'
