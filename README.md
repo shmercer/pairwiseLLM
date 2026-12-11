@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: daf37ce4fe6f05665e1143a4dab3b337 -->
+<!-- README-source-md5: 44b922d1206fe5d8ea5288d889dbaf50 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -44,6 +44,14 @@ The development function `collect_pairwise_batch()` shows local
 collection progress in interactive POSIX R sessions with the reviewed
 JudgmentLLM console. Use `progress = TRUE` in scripts or
 `progress = FALSE` for quiet collection.
+
+For development research exports,
+`publish_pairwise_decisions_result_cut()` saves a grouped OpenAI or
+Gemini comparative Decisions cut and a reference for exact offline
+reopening. Follow the [separate research cut
+workflow](dev/migration/p3-decisions-recovery.md#publish-a-separate-research-cut)
+for the verified JudgmentLLM wheel and source and destination
+requirements.
 
 ## Installation
 

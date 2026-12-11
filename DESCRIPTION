@@ -195,6 +195,7 @@ Collate:
     'pairwise_decisions_bound.R'
     'pairwise_decisions_handoff.R'
     'pairwise_decisions_import.R'
+    'pairwise_decisions_publication.R'
     'pairwise_decisions_run.R'
     'pairwise_decisions_schedule.R'
     'pairwise_files.R'

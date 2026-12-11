@@ -82,7 +82,9 @@ contract](p2-decisions-import.md) covers V4 `pairs` and frozen scientific admiss
 
 The [grouped OpenAI Decisions slice](p3-decisions-recovery.md) covers bound
 preparation, explicit start, and fresh-session recovery of the original run
-and schedule.
+and schedule. The [research export](p3-decisions-recovery.md#publish-a-separate-research-cut)
+covers separate publication and exact saved-cut reopen for grouped OpenAI and
+Gemini comparisons.
 
 - **Scope.** High-level live adapters, backend-managed bulk and Decisions
   modes, durable run references, local status, supported cancellation,

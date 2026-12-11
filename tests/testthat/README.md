@@ -394,3 +394,10 @@ for reopening and importing a native Batch run whose crosswalk exceeds 8 MiB.
 fixtures and forced chunk boundaries. 0063 contains
 [opt-in research fixtures](../../dev/migration/p2-batch-import.md#large-companions-and-snapshots-368)
 for a synthetic audit companion and for a paged R snapshot, each above 64 MiB.
+
+Issue #351 uses 0071 for the separate comparative Decisions cut. Set
+`PAIRWISELLM_TEST_DECISIONS_EXTERNAL_CUT` to the installed #206 console
+recorded in `inst/judgmentllm-compatibility.json` and run as a non-root Linux
+user. The synthetic producer has a blocked network. The test checkpoints a
+disposable SQLite copy to construct the publication source and uses a Python
+audit hook to reject SQLite opens in fresh-session import.

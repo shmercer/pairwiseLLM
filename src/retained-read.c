@@ -146,8 +146,9 @@ static int still_at_path(int proc, int fd, const char *path, size_t length)
    and a single mount make the store prefix unambiguous, including bind aliases. */
 static int write_reference(const char *store, const char *path, const char *bytes)
 {
-    size_t size = strlen(bytes), store_length = strlen(store);
-    if (size == 0 || size > 16 * 1024 || !reference_path(store) || !reference_path(path) ||
+    size_t size = bytes == NULL ? 0 : strlen(bytes), store_length = strlen(store);
+    if ((bytes != NULL && (size == 0 || size > 16 * 1024)) ||
+        !reference_path(store) || !reference_path(path) ||
         (strncmp(path, store, store_length) == 0 &&
          (path[store_length] == '/' || path[store_length] == '\0')))
         return 1;
@@ -172,6 +173,11 @@ static int write_reference(const char *store, const char *path, const char *byte
         !still_at_path(proc, parent, path, parent_length))
         return 1;
 
+    if (bytes == NULL) {
+        struct stat existing;
+        return !(fstatat(parent, name, &existing, AT_SYMLINK_NOFOLLOW) == -1 && errno == ENOENT);
+    }
+
     /* The staged file has no name to replace. linkat() publishes the complete
        inode at most once and cannot replace any existing destination entry. */
     int file = openat(parent, ".", O_TMPFILE | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
@@ -188,6 +194,17 @@ static int write_reference(const char *store, const char *path, const char *byte
         linkat(proc, descriptor, parent, name, AT_SYMLINK_FOLLOW) == 0);
 }
 #endif
+
+int check_retained_reference(const char *store, const char *path)
+{
+#if defined(O_TMPFILE) && defined(STATX_MNT_ID) && defined(PROC_SUPER_MAGIC)
+    return write_reference(store, path, NULL);
+#else
+    (void) store;
+    (void) path;
+    return 1;
+#endif
+}
 
 int write_retained_reference(const char *store, const char *path, const char *bytes)
 {

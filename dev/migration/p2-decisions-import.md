@@ -206,10 +206,8 @@ and admits the selected canonical results. The digest selects the same cut
 after the run advances. `provenance$run_status` is `NULL` for the frozen cut.
 [Public manifest layout][manifest-layout] · [Comparative handoff contract][gemini-handoff]
 
-A missing or unverifiable cut stops import. First publication to a separate
-caller-selected destination requires a shared JudgmentLLM capability.
-The existing publication command writes derived artifacts to the original
-store.
+A missing or unverifiable cut stops import. For a separate research cut with a
+saved R reference, use the explicit [#206 publication workflow](p3-decisions-recovery.md#publish-a-separate-research-cut).
 
 Independent Gemini `pairs` currently fail before the console opens the store.
 The public ordinary `results provenance` route can reuse V4 companions from a
