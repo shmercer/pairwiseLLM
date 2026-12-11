@@ -177,18 +177,36 @@ The branch stays local until #375 is accepted.
 
 ## Gemini Developer comparative Decisions
 
-The ordinary local importer also accepts V4 `gemini/decisions` runs for
+The local importer accepts grouped V4 `gemini/decisions` runs for
 `gemini-decision-1` in `live` or `bulk_live`. Use the
 `gemini_comparative_decisions` wheel from the
-[compatibility record](../../inst/judgmentllm-compatibility.json). R checks
-the installed payload identity of accepted JudgmentLLM #204 at
-`cef14225e0fb8cc5edeb3ad447641cc62907aafa`. It verifies executable manifest 11,
-Gemini physical and acceptance evidence 4, question and canonical result 1,
-and provenance 4 for independent `pairs` or 5 with the original occurrence
-crosswalk for grouped `pair_presentations`. Use the import workflow above
-with the exact original `pairs` or saved expanded schedule, original run ID,
-store and manifest seal. The local provenance and export commands may publish
-audit files to the original store.
+[compatibility record](../../inst/judgmentllm-compatibility.json). R reads the
+public executable manifest at the original run location and checks its exact
+bytes against the recorded seal before launching any backend command. For
+Gemini it then checks the installed payload of accepted #204
+(`cef14225e0fb8cc5edeb3ad447641cc62907aafa`) and confirms the sealed route and
+paths through `runs status` before publication. OpenAI and Jev retain their
+existing backend compatibility and export paths.
+
+On a supported Linux filesystem, grouped Gemini uses the public comparative
+version-2 `results publish-decisions` contract. The backend revalidates cached
+companions from the selected snapshot before issuing a new receipt, including the
+Gemini rejection-to-result links. R checks that receipt and consumes the V5
+occurrence companion, manifest 11, physical and acceptance evidence 4, and
+question and canonical result 1. Use the exact saved expanded schedule, run ID,
+store and seal with the import workflow above. Publication creates derived audit
+files in the original store. The import records the handoff digest and has
+`provenance$run_status = NULL` for this frozen cut.
+[Public manifest layout][manifest-layout] · [Comparative handoff contract][gemini-handoff]
+
+Independent Gemini `pairs` currently fail before the console opens the store.
+The public ordinary `results provenance` route can reuse V4 companions from a
+previous build without checking the rejection-to-result links added in #204.
+The missing shared contract is a public verified export for independent V4
+Gemini comparisons that checks those links and validates cached companions at
+the selected result, event and usage cut before returning them. A verified
+independent handoff or a strengthened ordinary provenance command could supply
+that guarantee.
 
 The [Google Choice contract][google-choice] orders option keys by UTF-8 bytes
 and chooses the first key on an exact provider tie. JudgmentLLM maps
@@ -218,3 +236,6 @@ workflow retain their current scope.
 [google-choice]: https://aistudio.google.com/docs/decisions-api#choice
 [gemini-choice]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/gemini-decisions.md#scores-and-choices
 [gemini-bound]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/cli-spec.md#gemini-decisions-bound-rubric-start-and-recovery
+
+[manifest-layout]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/persistence-contracts.md#artifacts-and-hashing
+[gemini-handoff]: https://github.com/shmercer/judgmentLLM/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/data-contracts.md#comparative-decisions-result-handoff-v2

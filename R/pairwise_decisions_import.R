@@ -26,11 +26,13 @@
 #'   TypeSafe Jev System One import supports independent V4 live runs with
 #'   `pairs`, one Choice per request and model `jev-1.14.0`. It verifies the
 #'   Jev executable manifest version 10 and provenance bundle version 3.
-#'   Gemini Developer `gemini-decision-1` import supports ordinary V4 `live`
-#'   and `bulk_live` runs with independent `pairs` or grouped
-#'   `pair_presentations`. It verifies the `gemini_comparative_decisions`
-#'   installed build, executable manifest 11 and physical rows 4, using
-#'   provenance bundle 4 for independent input and 5 for grouped input.
+#'   Gemini Developer `gemini-decision-1` import supports grouped V4 `live`
+#'   and `bulk_live` runs with sealed `pair_presentations`. It verifies the
+#'   original manifest and the `gemini_comparative_decisions` installed build
+#'   before querying the store. On a supported Linux filesystem, the backend
+#'   publishes a verified version-2 handoff, revalidating any cached provenance.
+#'   R records its digest and uses the frozen cut. Independent Gemini `pairs`
+#'   require a backend export that verifies cached rejection-to-result links.
 #'   `provenance$run_status` and `provenance$canonical_export$incomplete_source`
 #'   describe the run at export time. `provenance$cut_complete` requires verified
 #'   terminal evidence for every scheduled occurrence and reconciliation of all
@@ -57,39 +59,75 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
   if (!pairwise_sha256(seal)) {
     pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the executable manifest")
   }
-  backend <- pairwisellm_backend(executable)
-  schemas <- backend$schemas
-  args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
-  query <- function(command, extra = character()) {
-    pairwise_batch_query(backend, c("results", command), c(args, extra), run_id,
-                         pairwise_decisions_error)
-  }
-  report <- query("provenance", if (grouped) "--include-occurrences" else character())
-  cut <- pairwise_decisions_bundle(report$data, schemas, store, run_id, seal, grouped,
-                                  allow_gemini = TRUE)
   pin <- read_backend_pin()
-  role <- if (identical(cut$provider, "gemini")) "gemini_comparative_decisions" else "backend"
-  if (identical(role, "gemini_comparative_decisions")) {
-    pairwise_check_backend_identity(backend$executable, pin, role, "Gemini comparative Decisions import",
-                                    "pairwisellm_decisions_backend")
+  schemas <- pin$schemas
+  directory <- pairwise_decisions_run_directory(store, run_id)
+  source_path <- paste0(directory, "/manifest.json")
+  # The public manifest artifact uses the same hashed run layout as a saved cut.
+  # Identify the route without asking an unverified console to open the store.
+  require_backend_package("fs")
+  if (!isTRUE(backend_file_type(source_path) == "file") ||
+      !all(backend_file_type(c(dirname(directory), directory)) %in% "directory")) {
+    pairwise_decisions_error("original run identity")
   }
-  source <- pairwise_decisions_source(cut, schedule, schemas, run_id, seal, store, schedule_file)
+  m <- pairwise_decisions_read_manifest(source_path, seal)
+  if (!backend_json_object(m) || !backend_json_object(m[["generation"]])) {
+    pairwise_decisions_error("sealed V4 route")
+  }
+  provider <- m$generation[["provider"]]
+  if (!pairwise_string(provider) || !provider %in% c("openai", "typesafe", "gemini")) {
+    pairwise_decisions_error("sealed V4 route")
+  }
+  pairwise_decisions_check_source_manifest(m, schemas, run_id, provider)
+  source <- pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
+  backend <- if (identical(provider, "gemini")) {
+    pairwise_check_backend_identity(executable, pin, "gemini_comparative_decisions",
+      "Gemini comparative Decisions import", "pairwisellm_decisions_backend")$backend
+  } else check_installed_backend(executable, pin)
+
+  args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
+  if (identical(provider, "gemini")) {
+    if (!grouped) {
+      pairwise_config_error("pairs", "independent Gemini Decisions require verified backend revalidation of cached provenance")
+    }
+    source$mode <- m$execution$mode
+    opened <- pairwise_publish_gemini_decisions(backend, pin$gemini_comparative_decisions,
+                                                 args, run_id, store, seal, directory, m)
+    cut <- opened$cut
+    manifest_path <- opened$manifest_path
+    export <- list(run_status = NULL, data = pairwise_decisions_handoff_export(opened$receipt))
+    compatibility_pin <- pin$gemini_comparative_decisions
+  } else {
+    report <- pairwise_batch_query(backend, c("results", "provenance"),
+      c(args, if (grouped) "--include-occurrences"), run_id, pairwise_decisions_error)
+    cut <- pairwise_decisions_bundle(report$data, schemas, store, run_id, seal, grouped, provider)
+    if (!identical(cut$directory, directory)) pairwise_decisions_error("original run directory")
+    manifest_path <- report$data$manifest_path
+    compatibility_pin <- pin$backend
+  }
+  pairwise_decisions_check_cut_source(cut$manifest, m)
   if (grouped) {
     occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
     schedule <- pairwise_bind_decisions_occurrences(schedule, occurrences, source, schemas, run_id)
   }
-  high <- cut$manifest$result_high_water_mark
-  export <- query("export", c("--format=jsonl", "--view=canonical",
-                             paste0("--high-water-mark=", format(high, scientific = FALSE, trim = TRUE))))
-  canonical <- pairwise_decisions_export(export, cut$directory, store, high)
+  if (identical(provider, "gemini")) {
+    canonical <- pairwise_decisions_handoff_canonical(opened)
+  } else {
+    high <- cut$manifest$result_high_water_mark
+    export <- pairwise_batch_query(backend, c("results", "export"),
+      c(args, "--format=jsonl", "--view=canonical",
+        paste0("--high-water-mark=", format(high, scientific = FALSE, trim = TRUE))),
+      run_id, pairwise_decisions_error)
+    canonical <- pairwise_decisions_export(export, cut$directory, store, high)
+  }
   mapped <- pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical, schemas, run_id, seal)
-  list(mapping_version = if (grouped) 2L else 1L,
-       provenance = list(backend_version = backend$version, compatibility_pin = pin[[role]],
-                         run_id = run_id, store = store, source_manifest_sha256 = seal,
-                         run_status = export$run_status, cut_complete = mapped$cut_complete,
-                         source = source,
-                         manifest_path = report$data$manifest_path, manifest = cut$manifest,
-                         canonical_export = export$data),
+  provenance <- list(backend_version = backend$version, compatibility_pin = compatibility_pin,
+                     run_id = run_id, store = store, source_manifest_sha256 = seal,
+                     run_status = export$run_status, cut_complete = mapped$cut_complete,
+                     source = source, manifest_path = manifest_path, manifest = cut$manifest,
+                     canonical_export = export$data)
+  if (identical(provider, "gemini")) provenance$handoff_sha256 <- opened$handoff_sha256
+  list(mapping_version = if (grouped) 2L else 1L, provenance = provenance,
        audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
 }
 
@@ -131,19 +169,12 @@ pairwise_decisions_schedule <- function(pairs) {
 }
 
 pairwise_decisions_bundle <- function(data, schemas, store, run_id, seal, grouped = FALSE,
-                                      allow_gemini = FALSE) {
+                                      provider = "openai") {
   fail <- function() pairwise_decisions_error("provenance cut")
   m <- data[["manifest"]]
-  if (!backend_json_object(m)) fail()
-  provider <- "openai"
-  if (allow_gemini && identical(m[["physical_row_version"]], schemas$decisions_gemini_physical)) {
-    provider <- "gemini"
-  } else if (!grouped && identical(data[["provenance_report_version"]], schemas$decisions_jev_report)) {
-    provider <- "typesafe"
-  }
-  report_version <- if (grouped) schemas$decisions_grouped_report else switch(provider,
-    openai = schemas$decisions_report, typesafe = schemas$decisions_jev_report,
-    gemini = schemas$decisions_gemini_report)
+  report_version <- if (grouped) schemas$decisions_grouped_report else if (identical(provider, "typesafe")) {
+    schemas$decisions_jev_report
+  } else schemas$decisions_report
   if (!identical(data[["provenance_report_version"]], report_version) ||
       !pairwise_string(data[["manifest_path"]])) fail()
   pairwise_decisions_check_bundle(m, schemas, run_id, seal, grouped, provider)
@@ -167,9 +198,10 @@ pairwise_decisions_check_bundle <- function(m, schemas, run_id, seal, grouped, p
   fail <- function() pairwise_decisions_error("provenance cut")
   cuts <- c("result_high_water_mark", "usage_high_water_mark", "event_high_water_mark")
   versions <- c("physical_row_version", "question_row_version", "normalized_result_schema")
-  manifest_version <- if (grouped) schemas$decisions_grouped_manifest else switch(provider,
-    openai = schemas$decisions_manifest, typesafe = schemas$decisions_jev_manifest,
-    gemini = schemas$decisions_gemini_manifest)
+  if (!grouped && identical(provider, "gemini")) fail()
+  manifest_version <- if (grouped) schemas$decisions_grouped_manifest else if (identical(provider, "typesafe")) {
+    schemas$decisions_jev_manifest
+  } else schemas$decisions_manifest
   physical_version <- pairwise_decisions_physical_version(schemas, provider)
   if (!backend_json_object(m) || !identical(m[["schema_version"]], 1L) ||
       !identical(m[["provenance_manifest_version"]], manifest_version) ||
@@ -207,6 +239,11 @@ pairwise_decisions_source_manifest <- function(path, schemas, run_id, seal, prov
                                                 limit = 8L * 1024L * 1024L,
                                                 read_bytes = pairwise_decisions_read_bytes) {
   m <- pairwise_decisions_read_manifest(path, seal, limit, read_bytes = read_bytes)
+  pairwise_decisions_check_source_manifest(m, schemas, run_id, provider)
+  m
+}
+
+pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provider) {
   version <- switch(provider, openai = schemas$decisions_executable,
                     typesafe = schemas$decisions_jev_executable, gemini = schemas$decisions_gemini_executable)
   endpoint <- if (identical(provider, "typesafe")) "systemone" else "decisions"
@@ -242,7 +279,6 @@ pairwise_decisions_source_manifest <- function(path, schemas, run_id, seal, prov
       pairwise_decisions_error("independent single-question TypeSafe Jev route")
     }
   }
-  m
 }
 
 pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal,
@@ -253,13 +289,15 @@ pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal,
 }
 
 pairwise_decisions_cut_source <- function(manifest, m, schedule, store, schedule_file) {
+  pairwise_decisions_check_cut_source(manifest, m)
+  pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
+}
+
+pairwise_decisions_check_cut_source <- function(manifest, m) {
   if (!backend_json_object(manifest[["totals"]]) ||
       !identical(manifest$totals[["logical_tasks"]], m$logical_task_count)) {
     pairwise_decisions_error("schedule commitment")
   }
-  source <- pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
-  if (identical(m$generation$provider, "gemini")) source$mode <- m$execution$mode
-  source
 }
 
 pairwise_decisions_schedule_source <- function(m, schedule, store, schedule_file) {

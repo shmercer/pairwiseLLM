@@ -42,7 +42,8 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     uv_lock_sha256 = pin$backend$uv_lock_sha256, wheel = pin$backend$wheel,
     wheel_sha256 = "b2a2d3dcb776d22623bd1fea62aa3b08a42815fe099c7653ae34a7d59d8bc7dc",
     installed_identity_version = 1L,
-    package_payload_sha256 = "2c79def30e69be6c51cdab634daa37186ba1e9795838bd77c53e828aba961896"
+    package_payload_sha256 = "2c79def30e69be6c51cdab634daa37186ba1e9795838bd77c53e828aba961896",
+    handoff_version = 2L
   ))
   previous <- pin$backend
   previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
@@ -72,7 +73,7 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     decisions_grouped_report = 5L, decisions_grouped_manifest = 5L, decisions_occurrence = 1L,
     decisions_jev_executable = 10L, decisions_jev_report = 3L, decisions_jev_manifest = 3L,
     decisions_jev_physical = 3L, decisions_gemini_executable = 11L,
-    decisions_gemini_report = 4L, decisions_gemini_manifest = 4L, decisions_gemini_physical = 4L))
+    decisions_gemini_physical = 4L))
 })
 
 test_that("ordinary Batch checks bounded identity metadata on the selected console", {

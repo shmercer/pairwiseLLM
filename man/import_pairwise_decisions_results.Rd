@@ -52,11 +52,13 @@ the crosswalk from original R IDs to the backend's planned identities.
 TypeSafe Jev System One import supports independent V4 live runs with
 \code{pairs}, one Choice per request and model \verb{jev-1.14.0}. It verifies the
 Jev executable manifest version 10 and provenance bundle version 3.
-Gemini Developer \verb{gemini-decision-1} import supports ordinary V4 \code{live}
-and \code{bulk_live} runs with independent \code{pairs} or grouped
-\code{pair_presentations}. It verifies the \code{gemini_comparative_decisions}
-installed build, executable manifest 11 and physical rows 4, using
-provenance bundle 4 for independent input and 5 for grouped input.
+Gemini Developer \verb{gemini-decision-1} import supports grouped V4 \code{live}
+and \code{bulk_live} runs with sealed \code{pair_presentations}. It verifies the
+original manifest and the \code{gemini_comparative_decisions} installed build
+before querying the store. On a supported Linux filesystem, the backend
+publishes a verified version-2 handoff, revalidating any cached provenance.
+R records its digest and uses the frozen cut. Independent Gemini \code{pairs}
+require a backend export that verifies cached rejection-to-result links.
 \code{provenance$run_status} and \code{provenance$canonical_export$incomplete_source}
 describe the run at export time. \code{provenance$cut_complete} requires verified
 terminal evidence for every scheduled occurrence and reconciliation of all
