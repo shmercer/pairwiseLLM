@@ -1,0 +1,197 @@
+#' Publish a grouped comparative Decisions research cut
+#'
+#' @param run_id Exact JudgmentLLM run ID recorded at dispatch.
+#' @param store Original local JudgmentLLM execution store.
+#' @param source_manifest_sha256 SHA-256 of the original sealed executable manifest.
+#' @param schedule_file Original file from [write_pairwise_decisions_schedule()].
+#' @param destination New cut directory for publication, or the exact directory
+#'   reserved for the original publication attempt when recovering.
+#' @param reference_out New file in an existing directory outside both the
+#'   execution store and the cut directory.
+#' @param source_quiescent Set to `TRUE` to confirm the original store is cleanly
+#'   closed and will stay quiescent throughout publication.
+#' @param executable Installed console from the verified
+#'   `comparative_decisions_external_cut` wheel in the compatibility record.
+#'   With `NULL`, use the usual [pairwisellm_backend()] discovery options.
+#' @param handoff_sha256 Optional exact digest from the original publication
+#'   reply. When omitted for recovery, hash the bounded `handoff.json` in the
+#'   trusted directory reserved exclusively for the original attempt. The cut
+#'   and its parent must still be caller-owned and free of group or other write
+#'   access. Their ancestors must still meet the publication trust requirements.
+#' @return The verified cut, as in [import_pairwise_decisions_result_cut()],
+#'   with `provenance$destination` and `provenance$handoff_sha256`. The
+#'   reference file pins the selected destination, receipt, bundle and
+#'   original run and schedule seals for a fresh R session.
+#' @details Publication uses the original, checkpointed registry for one
+#'   immutable read transaction. The registry and its directory must already be
+#'   non-writable by the publishing process and free of WAL, SHM and rollback
+#'   journals. Stop writers and cleanly close the store before publication.
+#'   Keep its contents, paths and mount topology stable, including across
+#'   accounts and filesystem aliases. Reads can advance access timestamps.
+#'
+#'   Use stable paths without symlinks or dot components on the same local Linux
+#'   mount with procfs. The cut's parent must already exist, be owned by the
+#'   caller and have no group or other write access. JudgmentLLM checks trusted
+#'   ancestors, overlap and atomic no-replace publication. The filesystem must
+#'   support directory sync and atomic no-replace rename for the cut, and
+#'   unnamed temporary files and hard links for the reference. The reference
+#'   cannot be written into a backing directory also mounted inside the store
+#'   or cut.
+#'
+#'   Supports verified auto-grouped V4 OpenAI live and Gemini Developer live
+#'   or managed bulk-live comparative Decisions. The cut and its reference
+#'   preserve zero, partial and complete selections and use the existing
+#'   scientific admission rules. Keep the original store, schedule, external cut
+#'   and saved reference. Reopen uses verified files and requires neither
+#'   SQLite access nor provider execution.
+#'
+#'   If the reply or reference save is interrupted after publication, recover
+#'   the exact surviving cut with `recover_pairwise_decisions_result_cut()`.
+#'   Recovery requires the original identifiers and reserved destination. It
+#'   verifies the pinned receipt and files, then saves a new reference. If the
+#'   cut directory is absent, an explicit publication can use that new path.
+#' @seealso [import_pairwise_decisions_result_cut()], [write_pairwise_decisions_schedule()]
+#' @family saved comparative Decisions cuts
+#' @export
+publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest_sha256, schedule_file,
+                                                  destination, reference_out, source_quiescent = FALSE,
+                                                  executable = NULL) {
+  if (!identical(source_quiescent, TRUE)) {
+    pairwise_config_error("source_quiescent", "confirm the original store is cleanly closed and quiescent")
+  }
+  target <- pairwise_external_decisions_target(run_id, store, source_manifest_sha256, schedule_file)
+  destination <- pairwise_external_decisions_destination(destination, target$ref$store)
+  reference_out <- pairwise_path(reference_out, "reference_out")
+  pairwise_batch_outside_store(reference_out, destination, "reference_out")
+  pairwise_check_decisions_output(reference_out, target$ref$store, "reference_out")
+  pairwise_check_decisions_output(destination, target$ref$store, "destination")
+  reader <- pairwise_external_decisions_reader(executable)
+  reply <- pairwise_decisions_run_query(reader$backend, target$ref, c("results", "publish-decisions"),
+    c(paste0("--destination=", destination), "--source-quiescent"))
+  digest <- reply$data[["handoff_sha256"]]
+  pairwise_decisions_handoff_reply(reply, destination, digest, reader$pin$handoff_version)
+  pairwise_external_decisions_import(target, destination, digest, reader, reference_out)
+}
+
+#' @rdname publish_pairwise_decisions_result_cut
+#' @export
+recover_pairwise_decisions_result_cut <- function(run_id, store, source_manifest_sha256, schedule_file,
+                                                  destination, reference_out, handoff_sha256 = NULL,
+                                                  executable = NULL) {
+  target <- pairwise_external_decisions_target(run_id, store, source_manifest_sha256, schedule_file)
+  destination <- pairwise_external_decisions_destination(destination, target$ref$store)
+  reference_out <- pairwise_path(reference_out, "reference_out")
+  if (is.null(handoff_sha256)) {
+    bytes <- pairwise_read_retained_bytes(c("--read-recovery-receipt", destination), 16384L)
+    if (!length(bytes)) {
+      pairwise_decisions_error("publication recovery receipt in the trusted cut directory")
+    }
+    handoff_sha256 <- paste0(openssl::sha256(bytes))
+  }
+  pairwise_external_decisions_import(target, destination, handoff_sha256,
+    pairwise_external_decisions_reader(executable), reference_out)
+}
+
+pairwise_external_decisions_target <- function(run_id, store, seal, schedule_file) {
+  pairwise_decisions_cut_linux("store")
+  if (!pairwise_id(run_id) || !pairwise_sha256(seal)) {
+    pairwise_config_error("run_id", "supply the original run ID and SHA-256 of its sealed executable manifest")
+  }
+  store <- pairwise_path(store, "store")
+  if (!identical(store, pairwise_base_dir(store))) {
+    pairwise_config_error("store", "use the original store path without symlinks or dot components")
+  }
+  pairwise_batch_outside_store(pairwise_base_dir(tempdir()), store, "tempdir")
+  schedule_file <- pairwise_path(schedule_file, "schedule_file")
+  path <- paste0(pairwise_decisions_run_directory(store, run_id), "/manifest.json")
+  m <- pairwise_decisions_read_manifest(path, seal, limit = 1024L * 1024L,
+                                       read_bytes = pairwise_decisions_retained_bytes)
+  provider <- if (backend_json_object(m) && backend_json_object(m[["generation"]])) {
+    m$generation[["provider"]]
+  }
+  if (!pairwise_string(provider) || !provider %in% c("openai", "gemini")) {
+    pairwise_decisions_error("sealed grouped OpenAI or Gemini route")
+  }
+  pairwise_decisions_check_source_manifest(m, read_backend_pin()$schemas, run_id, provider)
+  grouping <- m$execution[["request_grouping"]]
+  if (!backend_json_object(grouping) || !identical(grouping[["mode"]], "auto")) {
+    pairwise_decisions_error("sealed automatic grouping")
+  }
+  saved_schedule <- pairwise_decisions_retained_bytes(schedule_file, 16L * 1024L * 1024L)
+  if (!length(saved_schedule)) pairwise_decisions_error("schedule commitment")
+  pairs <- pairwise_decode_decisions_schedule(saved_schedule)
+  schedule <- pairwise_grouped_decisions_schedule(pairs)
+  schedule$saved_bytes <- saved_schedule
+  source <- pairwise_decisions_schedule_source(m, schedule, store, schedule_file)
+  source$mode <- m$execution$mode
+  ref <- list(run_id = run_id, store = store, source_manifest_sha256 = seal, schedule_file = schedule_file,
+              configuration_sha256 = m[["configuration_sha256"]], schedule_sha256 = source$schedule_sha256)
+  pairwise_decisions_check_run_seals(ref, m, source)
+  list(ref = ref, provider = provider, manifest = m, pairs = pairs, schedule = schedule, source = source)
+}
+
+pairwise_external_decisions_destination <- function(destination, store) {
+  destination <- pairwise_path(destination, "destination")
+  if (grepl("//|/([.]|[.][.])(/|$)|/$", destination)) {
+    pairwise_config_error("destination", "use a path without empty or dot components")
+  }
+  pairwise_batch_outside_store(destination, store, "destination")
+  if (startsWith(store, paste0(destination, "/"))) {
+    pairwise_config_error("destination", "use a directory separate from the original execution store")
+  }
+  destination
+}
+
+pairwise_external_decisions_reader <- function(executable) {
+  pin <- read_backend_pin()
+  role <- "comparative_decisions_external_cut"
+  reader <- pairwise_check_backend_identity(executable, pin, role, "external comparative Decisions cuts",
+                                             "pairwisellm_decisions_backend")$backend
+  list(backend = reader, pin = pin[[role]])
+}
+
+pairwise_import_external_decisions_ref <- function(saved, digest, executable, reference_out) {
+  fail <- function() pairwise_decisions_error("saved external result reference")
+  fields <- c("kind", "schema_version", "run", "handoff_sha256", "bundle_id", "destination")
+  ref <- saved$run
+  run_fields <- c("run_id", "store", "source_manifest_sha256", "schedule_file",
+                  "configuration_sha256", "schedule_sha256")
+  if (!setequal(names(saved), fields) || !backend_json_object(ref) ||
+      !setequal(names(ref), run_fields) || !pairwise_sha256(saved$handoff_sha256) ||
+      !pairwise_sha256(saved$bundle_id) || !pairwise_sha256(ref$configuration_sha256) ||
+      !pairwise_sha256(ref$schedule_sha256) ||
+      (!is.null(digest) && !identical(digest, saved$handoff_sha256))) fail()
+  target <- pairwise_external_decisions_target(ref$run_id, ref$store, ref$source_manifest_sha256,
+                                                ref$schedule_file)
+  destination <- pairwise_external_decisions_destination(saved$destination, target$ref$store)
+  if (!identical(destination, saved$destination) ||
+      !pairwise_batch_same(ref, target$ref, run_fields)) fail()
+  pairwise_external_decisions_import(target, destination, saved$handoff_sha256,
+    pairwise_external_decisions_reader(executable), reference_out, saved$bundle_id)
+}
+
+pairwise_external_decisions_import <- function(target, destination, digest, reader, reference_out,
+                                                bundle_id = NULL) {
+  ref <- target$ref
+  if (!is.null(reference_out)) {
+    reference_out <- pairwise_path(reference_out, "reference_out")
+    pairwise_check_decisions_output(reference_out, ref$store, "reference_out", cut = destination)
+  }
+  opened <- pairwise_open_decisions_result_cut(ref, digest, reader$backend, reader$pin$handoff_version,
+                                               target$provider, destination)
+  if (!is.null(bundle_id) && !identical(bundle_id, opened$receipt$bundle_id)) {
+    pairwise_decisions_error("bundle ID in the saved result reference")
+  }
+  pairwise_decisions_check_cut_source(opened$cut$manifest, target$manifest)
+  mapped <- pairwise_map_decisions_result_cut(opened, target$pairs, target$schedule, target$source,
+                                              reader$backend$schemas, ref)
+  if (!is.null(reference_out)) {
+    pairwise_write_decisions_result_ref(reference_out, ref$store,
+      list(kind = "pairwise_grouped_decisions_result_cut", schema_version = 2L, run = ref,
+           handoff_sha256 = digest, bundle_id = opened$receipt$bundle_id, destination = destination),
+      cut = destination)
+  }
+  value <- pairwise_decisions_result_cut_value(mapped, opened, ref, target$source, reader$backend, reader$pin)
+  value$provenance$destination <- destination
+  value
+}

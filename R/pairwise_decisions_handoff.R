@@ -2,12 +2,14 @@
 #'
 #' @param reference Path to a saved result reference, or to the original
 #'   grouped OpenAI Decisions run reference from [prepare_pairwise_decisions_run()]
-#'   or [write_pairwise_decisions_run_ref()].
+#'   or [write_pairwise_decisions_run_ref()]. Use a saved result reference from
+#'   [publish_pairwise_decisions_result_cut()] to reopen an external cut.
 #' @param handoff_sha256 Digest saved from `data.handoff_sha256` in the
 #'   original JudgmentLLM `results publish-decisions` reply. Required with
 #'   a run reference. With a result reference, omit it or supply the same digest.
-#' @param executable Path to the installed JudgmentLLM console from the
-#'   `comparative_decisions_result_reader` wheel in the compatibility record.
+#' @param executable Path to the verified installed JudgmentLLM console.
+#'   Use the `comparative_decisions_external_cut` wheel for an external cut or
+#'   the `comparative_decisions_result_reader` wheel for an in-store OpenAI cut.
 #'   With `NULL`, use the usual [pairwisellm_backend()] discovery options.
 #' @param reference_out Optional new file in an existing directory outside the
 #'   original execution store. Save the verified result reference there after
@@ -24,32 +26,37 @@
 #'   or writing artifacts. A result reference records the verified handoff
 #'   digest, bundle ID and original run reference together. It selects the
 #'   same cut after the run advances. Keep the saved reference, original
-#'   store and schedule. A zero or partial cut retains all scheduled
+#'   store and schedule, and the external cut directory when applicable.
+#'   A zero or partial cut retains all scheduled
 #'   occurrences and only the outcomes and usage recorded at that cut.
 #'   The reference, schedule and retained artifacts must be regular files at
 #'   paths without symlinks. The saved schedule is limited to 16 MiB.
 #'   Saving requires a new path without symlinks, empty components, `.` or `..`.
 #'   Use a stable directory on the same Linux mount as the store, with support
 #'   for unnamed temporary files and hard links. The saved result reference is
-#'   limited to 16 KiB. Both operations require an already published cut.
-#'   First publication to a separate destination requires backend support.
+#'   limited to 16 KiB. An original bare run reference may be up to 8 MiB.
+#'   Both operations require an already published cut.
 #'   Import applies the same scientific admission as
 #'   [import_pairwise_decisions_results()] and preserves separately supplied
 #'   confidence. Use [build_bt_data()] on the admitted model rows.
 #' @seealso [import_pairwise_decisions_results()], [pairwise_decisions_status()]
+#' @family saved comparative Decisions cuts
 #' @export
 import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NULL, executable = NULL,
                                                  reference_out = NULL) {
-  if (!identical(Sys.info()[["sysname"]], "Linux") || !dir.exists("/proc/self/fd")) {
-    pairwise_config_error("reference", "saved Decisions cut import requires Linux with procfs")
-  }
+  pairwise_decisions_cut_linux("reference")
   if (!is.null(handoff_sha256) && !pairwise_sha256(handoff_sha256)) {
     pairwise_config_error("handoff_sha256", "supply the saved SHA-256 of a published Decisions handoff")
   }
-  saved <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"),
-                                             read_bytes = pairwise_decisions_retained_bytes)
+  limit <- 8L * 1024L * 1024L
+  bytes <- pairwise_decisions_retained_bytes(pairwise_path(reference, "reference"), limit)
+  saved <- pairwise_decisions_decode_manifest(bytes, limit = limit)
   result_reference <- backend_json_object(saved) &&
     identical(saved[["kind"]], "pairwise_grouped_decisions_result_cut")
+  if (result_reference && length(bytes) > 16384L) pairwise_decisions_error("saved result reference size")
+  if (result_reference && identical(saved$schema_version, 2L) && "destination" %in% names(saved)) {
+    return(pairwise_import_external_decisions_ref(saved, handoff_sha256, executable, reference_out))
+  }
   if (result_reference) {
     fields <- c("kind", "schema_version", "run", "handoff_sha256", "bundle_id")
     if (!setequal(names(saved), fields) || !identical(saved$schema_version, 1L) ||
@@ -95,42 +102,64 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
   }
   source <- pairwise_decisions_cut_source(cut$manifest, m, schedule, ref$store, ref$schedule_file)
   pairwise_decisions_check_run_seals(ref, m, source)
-  occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
-  schedule <- pairwise_bind_decisions_occurrences(schedule, occurrences, source, schemas, run_id)
-  canonical <- pairwise_decisions_handoff_canonical(opened)
-  mapped <- pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical, schemas, run_id, seal)
+  mapped <- pairwise_map_decisions_result_cut(opened, pairs, schedule, source, schemas, ref)
   if (!is.null(reference_out)) {
     pairwise_write_decisions_result_ref(reference_out, ref$store,
       list(kind = "pairwise_grouped_decisions_result_cut", schema_version = 1L, run = ref,
            handoff_sha256 = handoff_sha256, bundle_id = receipt$bundle_id))
   }
+  pairwise_decisions_result_cut_value(mapped, opened, ref, source, reader, pin[[role]])
+}
+
+pairwise_decisions_cut_linux <- function(field) {
+  if (!identical(Sys.info()[["sysname"]], "Linux") || !dir.exists("/proc/self/fd")) {
+    pairwise_config_error(field, "saved Decisions cuts require Linux with procfs")
+  }
+}
+
+pairwise_map_decisions_result_cut <- function(opened, pairs, schedule, source, schemas, ref) {
+  cut <- opened$cut
+  occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
+  schedule <- pairwise_bind_decisions_occurrences(schedule, occurrences, source, schemas, ref$run_id)
+  canonical <- pairwise_decisions_handoff_canonical(opened)
+  pairwise_decisions_admit_cut(cut, pairs, schedule, source, canonical,
+                              schemas, ref$run_id, ref$source_manifest_sha256)
+}
+
+pairwise_decisions_result_cut_value <- function(mapped, opened, ref, source, reader, pin) {
   list(mapping_version = 2L,
-       provenance = list(backend_version = reader$version, compatibility_pin = pin[[role]],
-                         run_id = run_id, store = ref$store, source_manifest_sha256 = seal,
-                         handoff_sha256 = handoff_sha256, run_status = NULL,
+       provenance = list(backend_version = reader$version, compatibility_pin = pin,
+                         run_id = ref$run_id, store = ref$store,
+                         source_manifest_sha256 = ref$source_manifest_sha256,
+                         handoff_sha256 = opened$handoff_sha256, run_status = NULL,
                          cut_complete = mapped$cut_complete, source = source,
-                         manifest_path = opened$manifest_path, manifest = cut$manifest,
-                         canonical_export = pairwise_decisions_handoff_export(receipt)),
+                         manifest_path = opened$manifest_path, manifest = opened$cut$manifest,
+                         canonical_export = pairwise_decisions_handoff_export(opened$receipt)),
        audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
 }
 
-pairwise_write_decisions_result_ref <- function(path, store, record) {
-  path <- pairwise_path(path, "reference_out")
+pairwise_check_decisions_output <- function(path, store, field, record = NULL, cut = NULL) {
   helper <- backend_exec_helper()
+  args <- if (is.null(record)) c("--check-reference", store, path) else {
+    c("--write-reference", store, path, pairwise_jsonl_line(record))
+  }
   result <- if (!is.null(helper)) tryCatch(
-    run_backend_process(helper, c("--write-reference", store, path, pairwise_jsonl_line(record)),
-                        max_output_bytes = 4096L),
+    run_backend_process(helper, c(args, cut), max_output_bytes = 4096L),
     pairwisellm_backend_process_error = function(e) NULL
   )
   if (!identical(result$status, 0L)) {
     stop(errorCondition(
-      paste("Could not save the Decisions result reference.",
+      paste(sprintf("Could not use '%s' for a Decisions result cut.", field),
             "Use a new path outside the original execution store on the same supported Linux mount,",
-            "without symlinks, empty components, or dot components."),
+            "without symlinks, empty components, dot components, or mount aliases into protected paths."),
       class = "pairwisellm_file_write_failed"
     ))
   }
   invisible(path)
+}
+
+pairwise_write_decisions_result_ref <- function(path, store, record, cut = NULL) {
+  pairwise_check_decisions_output(pairwise_path(path, "reference_out"), store, "reference_out", record, cut)
 }
 
 pairwise_decisions_run_directory <- function(store, run_id) {
@@ -138,17 +167,18 @@ pairwise_decisions_run_directory <- function(store, run_id) {
   paste0(sub("/$", "", store), "/runs/", run_key)
 }
 
-pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, provider = "openai") {
-  fail <- function() pairwise_decisions_error("saved result handoff")
-  if (!pairwise_sha256(digest)) fail()
+pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, provider = "openai",
+                                               destination = NULL) {
+  if (!pairwise_sha256(digest)) pairwise_decisions_error("saved result handoff")
   report <- pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"),
-                                        paste0("--handoff-sha256=", digest))
-  directory <- pairwise_decisions_run_directory(ref$store, ref$run_id)
-  receipt_path <- paste0(directory, "/", pairwise_decisions_object_path(digest))
-  if (!is.null(report$run_status) || !identical(names(report$artifacts), "handoff") ||
-      !identical(report$artifacts$handoff, receipt_path) ||
-      !identical(report$data[["handoff_version"]], version) ||
-      !identical(report$data[["handoff_sha256"]], digest)) fail()
+    c(paste0("--handoff-sha256=", digest), if (!is.null(destination)) paste0("--destination=", destination)))
+  directory <- destination %||% pairwise_decisions_run_directory(ref$store, ref$run_id)
+  receipt_path <- pairwise_decisions_handoff_reply(report, directory, digest, version)
+  fail <- function() pairwise_decisions_error("saved result handoff")
+  if (!is.null(destination)) {
+    bytes <- pairwise_decisions_retained_bytes(paste0(directory, "/handoff.json"), 16384L)
+    if (!pairwise_batch_matches_sha(bytes, digest)) fail()
+  }
 
   receipt <- pairwise_decisions_read_manifest(receipt_path, digest, limit = 16384L,
                                                read_bytes = pairwise_decisions_retained_bytes)
@@ -176,7 +206,17 @@ pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, pro
   }
   list(cut = list(manifest = manifest, directory = directory, provider = provider,
                   read_bytes = pairwise_decisions_retained_bytes),
-       receipt = receipt, manifest_path = path)
+       receipt = receipt, manifest_path = path, handoff_sha256 = digest)
+}
+
+pairwise_decisions_handoff_reply <- function(report, directory, digest, version) {
+  if (!pairwise_sha256(digest)) pairwise_decisions_error("saved result handoff")
+  path <- paste0(directory, "/", pairwise_decisions_object_path(digest))
+  if (!is.null(report$run_status) || !identical(names(report$artifacts), "handoff") ||
+      !identical(report$artifacts$handoff, path) ||
+      !identical(report$data[["handoff_version"]], version) ||
+      !identical(report$data[["handoff_sha256"]], digest)) pairwise_decisions_error("saved result handoff")
+  path
 }
 
 pairwise_decisions_handoff_export <- function(receipt) {
@@ -191,6 +231,10 @@ pairwise_decisions_handoff_canonical <- function(opened) {
 }
 
 pairwise_decisions_retained_bytes <- function(path, limit) {
+  pairwise_read_retained_bytes(c("--read-retained", path, as.character(as.integer(limit))), limit)
+}
+
+pairwise_read_retained_bytes <- function(args, limit) {
   require_backend_package("fs")
   helper <- backend_exec_helper()
   if (is.null(helper)) {
@@ -198,8 +242,7 @@ pairwise_decisions_retained_bytes <- function(path, limit) {
                           "pairwisellm_backend_launch_failed")
   }
   result <- tryCatch(
-    run_backend_process(helper, c("--read-retained", path, as.character(as.integer(limit))),
-                        max_stdout_bytes = max(1L, limit), max_output_bytes = 4096L),
+    run_backend_process(helper, args, max_stdout_bytes = max(1L, limit), max_output_bytes = 4096L),
     pairwisellm_backend_process_error = function(e) NULL
   )
   if (identical(result$status, 0L)) charToRaw(result$stdout)

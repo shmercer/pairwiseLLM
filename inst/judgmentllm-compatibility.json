@@ -74,6 +74,18 @@
     "package_payload_sha256": "2c79def30e69be6c51cdab634daa37186ba1e9795838bd77c53e828aba961896",
     "handoff_version": 2
   },
+  "comparative_decisions_external_cut": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "e795356ca142e2a2c4c3568a31a5443e8c5cae0c",
+    "tree": "b000d7badd2099fb0a32914dd3892c8b91b9cdab",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "eda77703872c3734e44fcf96ffacaea373a75c051791cc78bab1ce5701975ea8",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "95e6acd67b4be57ce5773136efae60e160847a9af6bf62e24d122d374a2df746",
+    "handoff_version": 2
+  },
   "openai_comparative_progress": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

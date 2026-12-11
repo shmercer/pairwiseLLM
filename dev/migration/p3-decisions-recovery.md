@@ -31,12 +31,6 @@ To select another published cut, use the original run reference and that cut's
 digest. Keep the saved result reference, original schedule and store. The
 original run reference remains available for status and recovery.
 
-First publication to a separate destination is blocked on a shared backend
-capability. The reviewed console's `results publish-decisions` takes the
-original `--store` and writes the handoff and derived artifacts there.
-`results open-decisions` can verify those already published artifacts with the
-store read-only. R can save a reference to that verified cut separately.
-
 The [JudgmentLLM #202 handoff][v5-open] requires the original store generation
 and supports Linux with procfs and filesystem creation identity, including ext4.
 It verifies the V5 provenance and exact canonical JSONL for the saved result,
@@ -49,6 +43,54 @@ Linux, rejects symlink paths and hashes the bytes it parses.
 terminal evidence. Outcomes excluded from the model can still count toward
 completeness. See `cut$audit$physical` for original request-level usage. The
 ordinary import continues to use local export commands.
+
+## Publish a separate research cut
+
+For an existing auto-grouped V4 OpenAI live or Gemini Developer live or
+managed bulk-live run, use the original dispatch's run ID and executable
+manifest digest with the schedule saved before dispatch. The exact
+`comparative_decisions_external_cut` wheel is pinned in the
+[compatibility record](../../inst/judgmentllm-compatibility.json).
+The publication and reopen operations use the public [JudgmentLLM #206
+contract][external-cut].
+
+```r
+cut <- publish_pairwise_decisions_result_cut(
+  run_id, store, source_manifest_sha256, saved$schedule_file,
+  destination = "research-cut", reference_out = "research-cut.json",
+  source_quiescent = TRUE, executable = publication_console
+)
+```
+
+Confirm quiescence only after writers have stopped and the original store has
+been checkpointed and cleanly closed. The original registry and its directory
+must already be non-writable by the publishing process, with no SQLite
+sidecars. Keep the source and destination paths and mounts stable throughout the
+operation. On the same supported Linux mount, choose a new directory under an
+existing caller-owned parent with no group or other write access and a new
+reference file outside both the execution store and the cut. Use stable,
+unambiguous paths without symlinks. An outside reference path must also be
+outside the backing directories mounted in the store or cut. Ordinary reads
+can advance access timestamps.
+
+In a fresh R session, call
+`import_pairwise_decisions_result_cut("research-cut.json", executable = publication_console)`.
+Keep the original store, schedule and external directory. The saved reference
+pins the exact V2 handoff and V5 bundle, including the result, event and usage
+marks, with the same occurrence and scientific checks used for saved cuts.
+Reopen verifies the files without opening SQLite.
+
+If a publication reply or reference save is interrupted, use
+`recover_pairwise_decisions_result_cut()` with the original run, seal, schedule
+and exact directory reserved for that attempt. Supply the received handoff
+digest if available. Otherwise the function hashes the bounded `handoff.json`
+in that trusted directory and verifies the selection before saving a new
+reference. Digestless recovery requires the cut and its parent to remain
+caller-owned and free of group or other write access, with trusted ancestors.
+Use a digest saved from the original reply if directory trust has been lost. Recovery only opens the surviving cut. Use the explicit publication
+function for a new destination if no cut survived.
+
+[external-cut]: https://github.com/shmercer/judgmentLLM/blob/e795356ca142e2a2c4c3568a31a5443e8c5cae0c/docs/cli-spec.md#grouped-decisions-result-handoff
 
 [v5-open]: https://github.com/shmercer/judgmentLLM/blob/56f716700d660ea33c13f1b040d26910cc8bd8f2/docs/cli-spec.md#grouped-decisions-result-handoff
 

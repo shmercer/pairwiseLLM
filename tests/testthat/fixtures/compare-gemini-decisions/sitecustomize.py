@@ -1,11 +1,28 @@
 """Return positional Choice fixtures through the installed Gemini SDK offline."""
 
+import asyncio
 import json
 import os
 import socket
 import subprocess
 import sys
 from pathlib import Path
+
+
+class FixtureLoopPolicy(asyncio.DefaultEventLoopPolicy):
+    """Keep the fake SDK transport responsive when sandbox wakeups are delayed."""
+
+    def new_event_loop(self):
+        loop = super().new_event_loop()
+
+        def tick():
+            loop.call_later(0.03, tick)
+
+        tick()
+        return loop
+
+
+asyncio.set_event_loop_policy(FixtureLoopPolicy())
 
 
 def no_network(*args, **kwargs):
@@ -72,7 +89,7 @@ def respond(request):
             del answers[key]["confidence"]
     return httpx2.Response(200, json={
         "answers": dict(reversed(tuple(answers.items()))),
-        "usage": {"total_input_tokens": 120, "total_output_tokens": 0},
+        "usage": {"total_input_tokens": 120, "total_output_tokens": 0, "total_tokens": 120},
     })
 
 

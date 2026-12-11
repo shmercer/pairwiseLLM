@@ -38,4 +38,17 @@ test_that("the Decisions result reference writer creates only supported outside 
   expect_identical(list.files(os_path(parent)), "cut.json")
   expect_true(nzchar(Sys.readlink(existing)))
   expect_false(file.exists("cut.json"))
+
+  cut <- file.path(folder, "external")
+  expect_true(dir.create(cut))
+  check <- pairwiseLLM:::pairwise_check_decisions_output
+  write <- pairwiseLLM:::pairwise_write_decisions_result_ref
+  in_cut <- file.path(cut, "reference.json")
+  sibling <- file.path(folder, "external-reference.json")
+  expect_error(check(in_cut, store, "reference_out", cut = cut), class = "pairwisellm_file_write_failed")
+  expect_error(write(in_cut, store, record, cut), class = "pairwisellm_file_write_failed")
+  expect_false(file.exists(in_cut))
+  expect_identical(check(sibling, store, "reference_out", cut = cut), sibling)
+  expect_identical(write(sibling, store, record, cut), sibling)
+  expect_identical(read(sibling), bytes)
 })

@@ -394,3 +394,55 @@ for reopening and importing a native Batch run whose crosswalk exceeds 8 MiB.
 fixtures and forced chunk boundaries. 0063 contains
 [opt-in research fixtures](../../dev/migration/p2-batch-import.md#large-companions-and-snapshots-368)
 for a synthetic audit companion and for a paged R snapshot, each above 64 MiB.
+
+Issue #351 uses 0071 for the separate comparative Decisions cut. Set
+`PAIRWISELLM_TEST_DECISIONS_EXTERNAL_CUT` to the installed #206 console
+recorded in `inst/judgmentllm-compatibility.json` and run as a non-root Linux
+user. The synthetic producer has a blocked network. The test checkpoints a
+disposable SQLite copy to construct the publication source and uses a Python
+audit hook to reject SQLite opens in fresh-session import.
+
+
+For the #351 review, 0072 exercises the production mountinfo parser against
+synthetic backing paths and checks the four request-level Gemini input,
+output and total token records on external reopen. With the #206 console also
+configured, 0068 verifies refusal of digestless recovery after a substitution
+using genuine cuts from the same run at different watermarks. The mountinfo fixture requires a C compiler and makes no mounts.
+The 0071 publication round trip requires the actual #206 trusted-ancestor
+conditions. In an environment with remapped ancestor owners, 0072 can still
+verify the pinned external reader and reject digestless recovery.
+
+## One real-path #206 recovery witness
+
+On Pop!_OS or another ordinary non-root Linux host, run the following from
+the review checkout. Point `console` at the installed wheel pinned under
+`comparative_decisions_external_cut`. This runs 0073 only, with a fresh
+scratch library and an allowlisted environment. It fails if the witness is
+skipped.
+
+```sh
+console=/absolute/path/to/verified-206/bin/judgmentllm
+scratch=$(mktemp -d /tmp/p351-recovery.XXXXXXXX)
+trap 'rm -rf -- "$scratch"' EXIT
+mkdir -m 700 "$scratch/home" "$scratch/library"
+r_libs=$(Rscript --vanilla -e 'cat(paste(.libPaths(), collapse = .Platform$path.sep))')
+env -i PATH="$PATH" LANG=C.UTF-8 HOME="$scratch/home" TMPDIR="$scratch" \
+  R_LIBS="$scratch/library:$r_libs" R CMD INSTALL --clean --library="$scratch/library" .
+env -i PATH="$PATH" LANG=C.UTF-8 HOME="$scratch/home" TMPDIR="$scratch" \
+  R_LIBS="$scratch/library:$r_libs" PAIRWISELLM_TEST_DECISIONS_EXTERNAL_CUT="$console" \
+  PAIRWISELLM_TEST_DECISIONS_WITNESS_ROOT="$scratch" Rscript --vanilla -e '
+    library(pairwiseLLM)
+    r <- as.data.frame(testthat::test_dir("tests/testthat", filter = "^0073-", stop_on_failure = TRUE))
+    stopifnot(nrow(r) == 1L, !any(r$skipped))
+  '
+```
+
+The witness checks ancestry by inspecting Linux directory ownership and mode
+bits independently of recovery. It discards a successful publication reply,
+recovers the exact digest, and checks all three watermarks on fresh-session
+reopen. Offline cancellation advances the event watermark for the later cut.
+After the same reserved parent becomes writable by others, the test
+substitutes the later cut and verifies digestless refusal. All permission
+changes affect the disposable fixture. When ancestor ownership is remapped,
+the independent check and the pinned backend refusal identify the affected
+ancestor and no positive witness is recorded.

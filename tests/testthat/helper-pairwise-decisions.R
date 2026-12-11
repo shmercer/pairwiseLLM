@@ -34,3 +34,52 @@ p3_bound_fixture <- function(folder, fixture, store_name = "bound store") {
   write_pairwise_spec(spec, config)
   list(inputs = inputs, store = store, saved = saved, config = config)
 }
+
+
+expect_external_gemini_usage <- function(cut) {
+  physical <- cut$audit$physical
+  expect_length(physical, 4L)
+  usage <- lapply(physical, `[[`, "selected_usage")
+  for (field in c("input_tokens", "output_tokens", "total_tokens")) {
+    expected <- if (identical(field, "output_tokens")) 0L else 120L
+    counts <- vapply(usage, `[[`, 0L, field)
+    expect_identical(counts, rep(expected, 4L))
+    expect_identical(sum(counts), 4L * expected)
+  }
+}
+
+
+materialize_pairwise_external_fixture <- function(reply, directory, path) {
+  # Copy genuine V2 evidence for a file-only reopen in a namespace where the
+  # separate publisher cannot qualify trusted Linux ancestor ownership.
+  dir.create(path, mode = "0700")
+  expect_true(all(file.copy(file.path(directory, c("objects", "decisions-provenance")),
+    path, recursive = TRUE)))
+  expect_true(file.copy(reply$artifacts$handoff, file.path(path, "handoff.json")))
+  expect_identical(p2_manifest_sha(file.path(path, "handoff.json")), reply$data$handoff_sha256)
+  reply$data$handoff_sha256
+}
+
+
+p3_publication_ancestry_issue <- function(path, python) {
+  # Inspect the actual ownership independently of publication and recovery.
+  script <- paste(c(
+    "import os, pathlib, stat, sys",
+    "parent = pathlib.Path(sys.argv[1])",
+    "uid = os.geteuid()",
+    "for path in (parent, *parent.parents):",
+    "    info = path.lstat()",
+    "    mode = info.st_mode",
+    "    shared = mode & (stat.S_IWGRP | stat.S_IWOTH)",
+    "    trusted = (info.st_uid == uid and not shared) if path == parent else (",
+    "        info.st_uid in (0, uid) and (not shared or mode & stat.S_ISVTX))",
+    "    if not stat.S_ISDIR(mode) or not trusted:",
+    "        print(f'Untrusted publication path {path} has uid {info.st_uid}, '",
+    "              f'mode {stat.S_IMODE(mode):04o}; caller uid {uid}.')",
+    "        break"
+  ), collapse = "\n")
+  checked <- processx::run(python, c("-I", "-c", script, path),
+    env = pairwiseLLM:::backend_process_env())
+  issue <- trimws(checked$stdout)
+  if (nzchar(issue)) issue
+}

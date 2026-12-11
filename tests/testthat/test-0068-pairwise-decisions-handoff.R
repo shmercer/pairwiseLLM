@@ -30,7 +30,7 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   skip_if(!nzchar(executable), "Run with the verified comparative Decisions result reader.")
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
   producer <- Sys.getenv("PAIRWISELLM_TEST_JUDGMENTLLM", executable)
-  folder <- withr::local_tempdir()
+  folder <- normalizePath(withr::local_tempdir())
   fixture <- normalizePath(test_path("fixtures", "compare-decisions-350"))
   bound <- p3_bound_fixture(folder, fixture)
   store <- bound$store
@@ -39,12 +39,14 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   prepared <- prepare_pairwise_decisions_run(bound$config, run_id, store, bound$saved$schedule_file,
                                              reference, producer)
   ref <- prepared$status$reference
-  publish <- function() {
-    result <- processx::run(executable, c("results", "publish-decisions", paste0("--run=", run_id),
+  publish <- function(console = executable) {
+    result <- processx::run(console, c("results", "publish-decisions", paste0("--run=", run_id),
                                          paste0("--store=", store), "--json"))
     jsonlite::parse_json(result$stdout)
   }
   zero <- publish()
+  external_console <- Sys.getenv("PAIRWISELLM_TEST_DECISIONS_EXTERNAL_CUT")
+  if (nzchar(external_console)) external_zero <- publish(external_console)
   partial_path <- file.path(folder, "partial.json")
   forwards <- file.path(folder, "forwards")
   env <- pairwiseLLM:::backend_process_env
@@ -58,6 +60,40 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   expect_identical(started$exit_status, 3L)
   partial <- jsonlite::read_json(partial_path)
   full <- publish()
+  if (nzchar(external_console)) {
+    external_full <- publish(external_console)
+    parent <- file.path(folder, "reserved-exports")
+    dir.create(parent, mode = "0700")
+    destination <- file.path(parent, "selected")
+    alternate <- file.path(parent, "later")
+    directory <- pairwiseLLM:::pairwise_decisions_run_directory(store, run_id)
+    original_digest <- materialize_pairwise_external_fixture(external_zero, directory, destination)
+    later_digest <- materialize_pairwise_external_fixture(external_full, directory, alternate)
+    expect_false(identical(original_digest, later_digest))
+
+    recover <- function(digest, name) {
+      recover_pairwise_decisions_result_cut(run_id, store, ref$source_manifest_sha256,
+        bound$saved$schedule_file, destination, file.path(folder, name),
+        handoff_sha256 = digest, executable = external_console)
+    }
+    earlier_cut <- recover(original_digest, "earlier.json")
+    expect_identical(earlier_cut$provenance$manifest$result_high_water_mark, 0L)
+
+    parked <- file.path(parent, "original")
+    expect_true(file.rename(destination, parked))
+    expect_true(Sys.chmod(parent, "0777"))
+    expect_true(file.rename(alternate, destination))
+    expect_error(with_mocked_bindings(recover(NULL, "would-substitute.json"),
+      pairwise_external_decisions_reader = function(...) stop("the console must not run"),
+      .package = "pairwiseLLM"), "trusted cut directory")
+    expect_false(file.exists(file.path(folder, "would-substitute.json")))
+    expect_identical(p2_manifest_sha(file.path(parked, "handoff.json")), original_digest)
+    expect_error(recover(original_digest, "wrong-original.json"), class = "pairwisellm_backend_command_error")
+    later_cut <- recover(later_digest, "later.json")
+    expect_identical(later_cut$provenance$manifest$result_high_water_mark, 12L)
+    expect_identical(later_cut$provenance$handoff_sha256, later_digest)
+    expect_identical(later_cut$audit$occurrences, earlier_cut$audit$occurrences)
+  }
   pins <- vapply(list(zero, partial, full), function(x) x$data$handoff_sha256, "")
   expect_length(unique(pins), 3L)
   expect_identical(readLines(forwards), rep(c("sched1_partial 2", "sched1_partial 1"), 4L))
@@ -221,6 +257,14 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   expect_identical(import_pairwise_decisions_result_cut(bad, pins[[2L]], executable,
     reference_out = legacy_result_ref), cuts[[2L]])
   expect_identical(reopen_saved(legacy_result_ref), cuts[[2L]])
+  # The legacy writer accepts bare references larger than the saved-cut cap.
+  # Pad a genuine run reference and verify the same handoff and scientific cut.
+  padded <- file.path(folder, "large-bare-run.json")
+  writeLines(c(strrep(" ", 16384L), readLines(bad)), padded)
+  expect_gt(file.size(padded), 16384)
+  expect_identical(reopen(path = padded), cuts[[2L]])
+  writeLines(c(strrep(" ", 16384L), readLines(legacy_result_ref)), padded)
+  expect_error(reopen_saved(padded), "saved result reference size")
   replacement <- file.path(folder, "replacement")
   dir.create(replacement)
   expect_true(file.copy(store, replacement, recursive = TRUE))
