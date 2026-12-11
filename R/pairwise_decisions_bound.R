@@ -1,7 +1,7 @@
-#' Prepare and start a bound grouped OpenAI Decisions run
+#' Prepare and start a bound grouped comparative Decisions run
 #'
-#' @param config Path to the original RunSpec V4 file for OpenAI Decisions
-#'   live comparisons with explicit `pair_presentations` and auto grouping.
+#' @param config Path to the original RunSpec V4 file for ordinary live
+#'   Decisions comparisons with explicit `pair_presentations` and auto grouping.
 #' @param run_id Caller-selected unused run ID.
 #' @param store Existing local JudgmentLLM store.
 #' @param schedule_file Original schedule from [write_pairwise_decisions_schedule()].
@@ -9,7 +9,14 @@
 #' @param reference Path for the new sealed run reference. Keep it with the
 #'   schedule and the intent saved at this path with `.prepare.json` appended.
 #' @param executable Installed console path for [pairwisellm_backend()].
+#' @param provider `"openai"` for the existing OpenAI route or `"gemini"` for
+#'   Gemini Developer Decisions with model `gemini-decision-1`. Gemini requires
+#'   the exact `gemini_comparative_decisions_live` build in the compatibility
+#'   record, installed with its `google` extra.
 #' @param timeout Maximum seconds to wait for the paid start command.
+#' @param recover Set to `TRUE` to recover the original Gemini execution after
+#'   a start was recorded. This can send eligible, previously untouched requests
+#'   from the original schedule and incur charges.
 #' @return Successful preparation and recovery return verified status, pairs,
 #'   occurrences and provenance, as in [recover_pairwise_decisions_run()].
 #'   A pre-proof intent with no reference returns local status diagnostics
@@ -25,47 +32,70 @@
 #'   Reference publication and start reservation share a per-run lock
 #'   in the original store and require the optional package filelock (>= 1.0.2).
 #'   These operations are local and make no provider calls.
+#'   For Gemini, an offline plan verifies the resolved route and the exact
+#'   configuration digest before saving the intent. Prepare checks that binding
+#'   before reserving the run ID. If the initial check refuses the configuration,
+#'   correct it and use the same unused ID with a new reference path if an intent
+#'   was saved. A later source-integrity failure can leave an unsealed run in
+#'   state `"created"`. That record retains its run ID.
 #'
 #'   `start_pairwise_decisions_run()` can incur provider charges. Keep the
 #'   version-3 reference and the original config, input files and store.
-#'   Start requires the current exact backend tuple in the reference.
+#'   Start uses the route and backend tuple from the reference.
 #'   Versions 1 and 2 support local status, audit and export. The installed
 #'   CLI rechecks the original file and store commitments before dispatch.
-#'   Only the start process receives `OPENAI_API_KEY` from the R environment.
+#'   Only the start process receives the route's environment variables.
+#'   OpenAI uses `OPENAI_API_KEY`. JudgmentLLM resolves `GOOGLE_API_KEY` and
+#'   `GEMINI_API_KEY` for Gemini Developer in that order.
 #'
 #'   A prepared run can show `"submitted"` with zero provider invocations.
 #'   Start requires clean local submission and invocation evidence. Before
 #'   launching, R writes an exclusive start record in the original store.
 #'   Keep that record with the store and use this interface as its sole start
-#'   entry point. A start request consumes the record even if the process dies
-#'   or its reply is lost. Inspect `start_requested` and the backend's
+#'   entry point. The record survives a process exit or lost reply.
+#'   Inspect `start_requested` and the backend's
 #'   `submission_certainty` and `decisions` metadata through
-#'   [pairwise_decisions_status()]. Recover the same schedule and available
-#'   audit with [recover_pairwise_decisions_run()] and import recorded outcomes
-#'   explicitly with [import_pairwise_decisions_results()].
+#'   [pairwise_decisions_status()]. [recover_pairwise_decisions_run()] reads the
+#'   same schedule and available audit without executing comparisons.
+#'   For Gemini, `recover = TRUE` checks the original start record and reopens
+#'   the original execution with its seal. The backend recovers retained receipts,
+#'   preserves successful attempts and holds ambiguous sends unresolved.
+#'   Use `capture = "full"` to retain replayable responses for recovery before
+#'   normalization. With minimal capture, an interruption before normalization
+#'   can leave an outcome unresolved even when physical usage is known.
+#'   Account continuity across Gemini processes is unverified. Use
+#'   [publish_pairwise_decisions_result_cut()] to explicitly save Gemini
+#'   outcomes for scientific import. For OpenAI the start is single-use and
+#'   [import_pairwise_decisions_results()] imports recorded outcomes.
 #' @seealso [pairwisellm_backend()], [write_pairwise_decisions_schedule()],
 #'   [write_pairwise_decisions_run_ref()]
 #' @family bound grouped Decisions
 #' @export
 prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file, reference,
-                                          executable = NULL) {
+                                          executable = NULL, provider = "openai") {
   require_backend_package("filelock", "1.0.2")
+  provider <- pairwise_value(provider, c("choice", "openai", "gemini"), "provider")
+  pin <- read_backend_pin()
   config <- pairwise_path(config, "config")
   config <- pairwise_path_utf8(normalizePath(pairwise_os_path(config), winslash = "/", mustWork = TRUE))
   reference <- pairwise_path(reference, "reference")
   intent <- list(kind = "pairwise_grouped_decisions_preparation", schema_version = 2L,
-    backend = read_backend_pin()$backend, run_id = pairwise_value(run_id, "id", "run_id"),
+    backend = if (identical(provider, "gemini")) pin$gemini_comparative_decisions_live else pin$backend,
+    run_id = pairwise_value(run_id, "id", "run_id"),
     store = pairwise_base_dir(store), config = config,
     config_sha256 = pairwise_decisions_file_sha(config),
     schedule_file = pairwise_path(schedule_file, "schedule_file"))
   intent$schedule_sha256 <- pairwise_decisions_file_sha(intent$schedule_file)
   pairwise_grouped_decisions_schedule(pairwise_read_decisions_schedule(intent$schedule_file))
-  backend <- pairwisellm_backend(executable)
+  backend <- pairwise_decisions_run_backend(intent, executable)
   intent_path <- paste0(reference, ".prepare.json")
   if (pairwise_decisions_record_exists(reference) || pairwise_decisions_record_exists(intent_path)) {
     pairwise_decisions_run_error("a new reference and preparation intent path")
   }
   pairwise_decisions_require_no_start(intent)
+  binding_args <- if (identical(provider, "gemini")) {
+    pairwise_decisions_prepare_binding_args(backend, intent, provider)
+  }
   identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"))
   if (!identical(identity$artifacts[["store"]], intent$store) ||
       !identical(identity$data[["preparation_identity_version"]], backend$schemas$decisions_preparation_identity) ||
@@ -75,13 +105,52 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
   intent$preparation_identity <- identity$data$preparation_identity
   pairwise_write_decisions_record(intent_path, intent)
   launch <- pairwise_decisions_launch(backend, intent, "prepare",
-    c(paste0("--config=", config), paste0("--preparation-identity=", intent$preparation_identity)))
+    c(paste0("--config=", config), paste0("--preparation-identity=", intent$preparation_identity),
+      binding_args))
   if (!identical(launch$exit_status, 0L) || !identical(launch$report$status, "ok") ||
       !is.null(launch$report$error)) {
     pairwise_backend_command_error("runs prepare", launch$exit_status, launch$report$error$category)
   }
   seal <- pairwise_decisions_preparation_seal(launch$report, intent, backend)
+  if (identical(provider, "gemini") &&
+      !identical(seal, pairwise_decisions_original_preparation_seal(intent, backend))) {
+    pairwise_decisions_run_error("the original preparation proof")
+  }
   pairwise_decisions_complete_preparation(reference, intent, backend, seal)
+}
+
+pairwise_decisions_prepare_binding_args <- function(backend, intent, provider) {
+  args <- c("plan", paste0("--config=", intent$config), "--preparation-binding", "--json")
+  process <- run_backend_process(backend$executable, args)
+  reply <- parse_backend_control(process$stdout, "plan")
+  if (!is.null(reply$run_id) || !is.null(reply$run_status) || length(reply$artifacts)) {
+    pairwise_backend_protocol_error("plan", process$status)
+  }
+  if (!identical(process$status, 0L)) {
+    if (!identical(reply$status, "error") || is.null(reply$error)) {
+      pairwise_backend_protocol_error("plan", process$status)
+    }
+    pairwise_backend_command_error("plan", process$status, reply$error$category)
+  }
+  binding <- reply$data[["preparation_binding"]]
+  fields <- c("binding_version", "provider", "endpoint", "config_sha256")
+  if (!identical(reply$status, "ok") || !is.null(reply$error) ||
+      !backend_json_object(binding) || !setequal(names(binding), fields) ||
+      !identical(binding$binding_version, intent$backend$preparation_binding_version) ||
+      !pairwise_id(binding$provider) || !pairwise_id(binding$endpoint) ||
+      !pairwise_sha256(binding$config_sha256)) {
+    pairwise_backend_protocol_error("plan", process$status)
+  }
+  if (!identical(binding$provider, provider) || !identical(binding$endpoint, "decisions") ||
+      !identical(reply$data[["task_kind"]], "pairwise")) {
+    pairwise_config_error("config", "expected the gemini/decisions comparative route")
+  }
+  if (!identical(binding$config_sha256, intent$config_sha256)) {
+    pairwise_decisions_run_error("the unchanged configuration in the preparation plan")
+  }
+  c(paste0("--expect-provider=", binding$provider),
+    paste0("--expect-endpoint=", binding$endpoint),
+    paste0("--expect-config-sha256=", binding$config_sha256))
 }
 
 #' @rdname prepare_pairwise_decisions_run
@@ -99,7 +168,7 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
         pairwise_decisions_run_error("the reference matching the saved preparation intent")
       }
     }
-    target <- pairwise_decisions_run_target(ref, pairwisellm_backend(executable))
+    target <- pairwise_decisions_run_target(ref, pairwise_decisions_run_backend(ref, executable))
     if (is.null(target$status$data[["preparation"]])) {
       pairwise_decisions_run_error("the sealed bound preparation")
     }
@@ -108,7 +177,7 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
   intent <- pairwise_decisions_read_preparation_intent(intent_path)
   historical <- identical(intent$schema_version, 1L)
   if (!historical) require_backend_package("filelock", "1.0.2")
-  backend <- pairwisellm_backend(executable)
+  backend <- pairwise_decisions_run_backend(intent, executable)
   if (historical) {
     status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
     data <- status$data
@@ -117,6 +186,11 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
                 original_preparation_verified = FALSE, data = data))
   }
   pairwise_decisions_require_no_start(intent)
+  seal <- pairwise_decisions_original_preparation_seal(intent, backend)
+  pairwise_decisions_complete_preparation(reference, intent, backend, seal)
+}
+
+pairwise_decisions_original_preparation_seal <- function(intent, backend) {
   proof <- pairwise_decisions_run_query(backend, intent, c("runs", "preparation-proof"),
     paste0("--preparation-identity=", intent$preparation_identity))
   if (!identical(proof$artifacts[["store"]], intent$store) ||
@@ -125,7 +199,7 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
       !pairwise_sha256(proof$data[["source_manifest_sha256"]])) {
     pairwise_decisions_run_error("the original preparation proof")
   }
-  pairwise_decisions_complete_preparation(reference, intent, backend, proof$data$source_manifest_sha256)
+  proof$data$source_manifest_sha256
 }
 
 pairwise_decisions_read_preparation_intent <- function(path) {
@@ -138,7 +212,9 @@ pairwise_decisions_read_preparation_intent <- function(path) {
   if (!backend_json_object(intent) || !setequal(names(intent), fields) ||
       !identical(intent$kind, "pairwise_grouped_decisions_preparation") ||
       (legacy && !identical(intent$backend, pin$previous_backends$grouped_decisions_preparation)) ||
-      (!legacy && (!identical(intent$schema_version, 2L) || !identical(intent$backend, pin$backend) ||
+      (!legacy && (!identical(intent$schema_version, 2L) ||
+                   !(identical(intent$backend, pin$backend) ||
+                     identical(intent$backend, pin$gemini_comparative_decisions_live)) ||
                    !pairwise_id(intent$preparation_identity))) ||
       !pairwise_id(intent$run_id) || !pairwise_sha256(intent$config_sha256) ||
       !pairwise_sha256(intent$schedule_sha256) ||
@@ -152,39 +228,67 @@ pairwise_decisions_read_preparation_intent <- function(path) {
 
 #' @rdname prepare_pairwise_decisions_run
 #' @export
-start_pairwise_decisions_run <- function(reference, executable = NULL, timeout = 300) {
+start_pairwise_decisions_run <- function(reference, executable = NULL, timeout = 300, recover = FALSE) {
   if (!pairwise_number(timeout) || timeout <= 0) {
     pairwise_config_error("timeout", "supply a positive number of seconds")
   }
+  recover <- pairwise_value(recover, "logical", "recover")
   ref <- pairwise_decisions_read_run_ref(reference)
-  if (!identical(ref$backend, read_backend_pin()$backend)) {
+  gemini <- identical(pairwise_decisions_run_provider(ref), "gemini")
+  if (!gemini && !identical(ref$backend, read_backend_pin()$backend)) {
     pairwise_decisions_start_blocked("Paid start requires the current exact JudgmentLLM backend tuple.")
   }
   if (!identical(ref$schema_version, 3L)) {
     pairwise_decisions_start_blocked("Paid start requires a current version-3 preparation reference.")
   }
   require_backend_package("filelock", "1.0.2")
-  backend <- pairwisellm_backend(executable)
+  if (recover && !gemini) {
+    pairwise_config_error("recover", "sealed execution recovery requires a Gemini Decisions live reference")
+  }
+  backend <- pairwise_decisions_run_backend(ref, executable)
+  if (gemini) {
+    lock <- pairwise_decisions_acquire_start_lock(ref)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
   target <- pairwise_decisions_run_target(ref, backend)
   status <- target$status
-  pairwise_decisions_require_no_start(ref)
-  if (is.null(status$data[["preparation"]]) || !pairwise_decisions_unstarted(target)) {
-    pairwise_decisions_start_blocked("The original preparation has no verified clean start state.")
+  if (recover) {
+    start_path <- pairwise_decisions_start_path(ref)
+    if (!pairwise_decisions_record_exists(start_path) ||
+        !identical(pairwise_decisions_read_run_ref(start_path), ref)) {
+      pairwise_decisions_start_blocked("Recovery requires the original Gemini start record.")
+    }
+  } else {
+    pairwise_decisions_require_no_start(ref)
+    if (is.null(status$data[["preparation"]]) || !pairwise_decisions_unstarted(target)) {
+      pairwise_decisions_start_blocked("The original preparation has no verified clean start state.")
+    }
   }
   pairwise_decisions_run_cut(ref, target)
 
-  key <- Sys.getenv("OPENAI_API_KEY")
-  if (!nzchar(trimws(key))) {
+  key <- if (!gemini) Sys.getenv("OPENAI_API_KEY")
+  if (!gemini && !nzchar(trimws(key))) {
     stop(errorCondition("Set OPENAI_API_KEY to authorize an OpenAI Decisions start.",
                         class = "pairwisellm_decisions_missing_key"))
   }
   # The same store/run always uses one claim, even with a copied reference.
-  tryCatch(pairwise_decisions_write_unstarted(ref, pairwise_decisions_start_path(ref)),
-    pairwisellm_file_write_failed = function(e) {
+  if (!recover) {
+    start_path <- pairwise_decisions_start_path(ref)
+    tryCatch({
+      if (gemini) pairwise_write_decisions_record(start_path, ref)
+      else pairwise_decisions_write_unstarted(ref, start_path)
+    }, pairwisellm_file_write_failed = function(e) {
       pairwise_decisions_start_blocked("Could not reserve the single start for this run.")
     })
-  launch <- pairwise_decisions_launch(backend, ref, "start",
-    paste0("--preparation-seal=", ref$source_manifest_sha256), timeout, key)
+  }
+  seal_arg <- paste0("--preparation-seal=", ref$source_manifest_sha256)
+  launch <- if (gemini) {
+    gemini_env <- Sys.getenv(c("GOOGLE_API_KEY", "GEMINI_API_KEY"), unset = NA_character_)
+    pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout,
+                               gemini_env = gemini_env[!is.na(gemini_env)])
+  } else {
+    pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout, key)
+  }
   report <- launch$report
   ok <- identical(launch$exit_status, 0L) && identical(report$status, "ok") && is.null(report$error)
   partial <- identical(launch$exit_status, 3L) && identical(report$status, "partial") &&
@@ -220,12 +324,17 @@ pairwise_decisions_lock_start <- function(path) {
   filelock::lock(path, exclusive = TRUE, timeout = 10000L)
 }
 
-pairwise_decisions_write_unstarted <- function(ref, path) {
+pairwise_decisions_acquire_start_lock <- function(ref) {
   lock_path <- paste0(pairwise_decisions_start_path(ref), ".lock")
   lock <- tryCatch(pairwise_decisions_lock_start(lock_path), error = function(e) NULL)
   if (is.null(lock)) {
     pairwise_decisions_start_blocked("Could not acquire the publication and start lock for this run.")
   }
+  lock
+}
+
+pairwise_decisions_write_unstarted <- function(ref, path) {
+  lock <- pairwise_decisions_acquire_start_lock(ref)
   # Keep the lock file in place so every process locks the same object.
   on.exit(filelock::unlock(lock))
   pairwise_decisions_require_no_start(ref)
@@ -282,7 +391,8 @@ pairwise_decisions_file_sha <- function(path) {
   paste0(openssl::sha256(bytes))
 }
 
-pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 30, key = NULL) {
+pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 30, key = NULL,
+                                      gemini_env = character()) {
   command <- c("runs", operation)
   args <- c(command, paste0("--run=", ref$run_id), paste0("--store=", ref$store), extra, "--json")
   lost <- function(e) {
@@ -296,7 +406,11 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
     ))
   }
   tryCatch({
-    result <- run_backend_process(backend$executable, args, timeout = timeout, openai_key = key)
+    if (length(gemini_env)) {
+      result <- run_backend_process(backend$executable, args, timeout = timeout, gemini_env = gemini_env)
+    } else {
+      result <- run_backend_process(backend$executable, args, timeout = timeout, openai_key = key)
+    }
     list(exit_status = result$status, report = parse_backend_control(result$stdout, paste(command, collapse = " ")))
   }, pairwisellm_backend_process_error = lost, pairwisellm_invalid_backend_control = lost)
 }

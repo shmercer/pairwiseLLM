@@ -4,7 +4,7 @@
 \alias{prepare_pairwise_decisions_run}
 \alias{recover_pairwise_decisions_preparation}
 \alias{start_pairwise_decisions_run}
-\title{Prepare and start a bound grouped OpenAI Decisions run}
+\title{Prepare and start a bound grouped comparative Decisions run}
 \usage{
 prepare_pairwise_decisions_run(
   config,
@@ -12,16 +12,22 @@ prepare_pairwise_decisions_run(
   store,
   schedule_file,
   reference,
-  executable = NULL
+  executable = NULL,
+  provider = "openai"
 )
 
 recover_pairwise_decisions_preparation(reference, executable = NULL)
 
-start_pairwise_decisions_run(reference, executable = NULL, timeout = 300)
+start_pairwise_decisions_run(
+  reference,
+  executable = NULL,
+  timeout = 300,
+  recover = FALSE
+)
 }
 \arguments{
-\item{config}{Path to the original RunSpec V4 file for OpenAI Decisions
-live comparisons with explicit \code{pair_presentations} and auto grouping.}
+\item{config}{Path to the original RunSpec V4 file for ordinary live
+Decisions comparisons with explicit \code{pair_presentations} and auto grouping.}
 
 \item{run_id}{Caller-selected unused run ID.}
 
@@ -35,7 +41,16 @@ schedule and the intent saved at this path with \code{.prepare.json} appended.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
+\item{provider}{\code{"openai"} for the existing OpenAI route or \code{"gemini"} for
+Gemini Developer Decisions with model \code{gemini-decision-1}. Gemini requires
+the exact \code{gemini_comparative_decisions_live} build in the compatibility
+record, installed with its \code{google} extra.}
+
 \item{timeout}{Maximum seconds to wait for the paid start command.}
+
+\item{recover}{Set to \code{TRUE} to recover the original Gemini execution after
+a start was recorded. This can send eligible, previously untouched requests
+from the original schedule and incur charges.}
 }
 \value{
 Successful preparation and recovery return verified status, pairs,
@@ -46,7 +61,7 @@ Start returns local status information with the CLI's \code{exit_status},
 including exit 3 for partial or held work.
 }
 \description{
-Prepare and start a bound grouped OpenAI Decisions run
+Prepare and start a bound grouped comparative Decisions run
 }
 \details{
 Preparation saves a public JudgmentLLM identity before a single
@@ -58,24 +73,41 @@ conflicting proof or a recorded start request blocks publication.
 Reference publication and start reservation share a per-run lock
 in the original store and require the optional package filelock (>= 1.0.2).
 These operations are local and make no provider calls.
+For Gemini, an offline plan verifies the resolved route and the exact
+configuration digest before saving the intent. Prepare checks that binding
+before reserving the run ID. If the initial check refuses the configuration,
+correct it and use the same unused ID with a new reference path if an intent
+was saved. A later source-integrity failure can leave an unsealed run in
+state \code{"created"}. That record retains its run ID.
 
 \code{start_pairwise_decisions_run()} can incur provider charges. Keep the
 version-3 reference and the original config, input files and store.
-Start requires the current exact backend tuple in the reference.
+Start uses the route and backend tuple from the reference.
 Versions 1 and 2 support local status, audit and export. The installed
 CLI rechecks the original file and store commitments before dispatch.
-Only the start process receives \code{OPENAI_API_KEY} from the R environment.
+Only the start process receives the route's environment variables.
+OpenAI uses \code{OPENAI_API_KEY}. JudgmentLLM resolves \code{GOOGLE_API_KEY} and
+\code{GEMINI_API_KEY} for Gemini Developer in that order.
 
 A prepared run can show \code{"submitted"} with zero provider invocations.
 Start requires clean local submission and invocation evidence. Before
 launching, R writes an exclusive start record in the original store.
 Keep that record with the store and use this interface as its sole start
-entry point. A start request consumes the record even if the process dies
-or its reply is lost. Inspect \code{start_requested} and the backend's
+entry point. The record survives a process exit or lost reply.
+Inspect \code{start_requested} and the backend's
 \code{submission_certainty} and \code{decisions} metadata through
-\code{\link[=pairwise_decisions_status]{pairwise_decisions_status()}}. Recover the same schedule and available
-audit with \code{\link[=recover_pairwise_decisions_run]{recover_pairwise_decisions_run()}} and import recorded outcomes
-explicitly with \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}.
+\code{\link[=pairwise_decisions_status]{pairwise_decisions_status()}}. \code{\link[=recover_pairwise_decisions_run]{recover_pairwise_decisions_run()}} reads the
+same schedule and available audit without executing comparisons.
+For Gemini, \code{recover = TRUE} checks the original start record and reopens
+the original execution with its seal. The backend recovers retained receipts,
+preserves successful attempts and holds ambiguous sends unresolved.
+Use \code{capture = "full"} to retain replayable responses for recovery before
+normalization. With minimal capture, an interruption before normalization
+can leave an outcome unresolved even when physical usage is known.
+Account continuity across Gemini processes is unverified. Use
+\code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} to explicitly save Gemini
+outcomes for scientific import. For OpenAI the start is single-use and
+\code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} imports recorded outcomes.
 }
 \seealso{
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}, \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}},

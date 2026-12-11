@@ -44,6 +44,48 @@ socket.socket.connect = connect
 
 import httpx2  # noqa: E402
 
+bound = os.environ.get("PAIRWISE_GEMINI_BOUND") == "1"
+fault = os.environ.get("PAIRWISE_GEMINI_FAULT", "")
+
+if bound:
+    from judgmentllm import preparation
+    from judgmentllm.execution.session import ExecutionSession
+
+    command = sys.argv[1:3]
+    if command != ["runs", "start"] and any(
+        name in os.environ for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY")
+    ):
+        os._exit(87)
+    if "OPENAI_API_KEY" in os.environ:
+        os._exit(87)
+
+    preparation_checkpoint = preparation._checkpoint
+
+    def stop_preparation(stage, *args):
+        if command == ["runs", "prepare"]:
+            if stage == fault:
+                os._exit(79)
+            if fault == "change_config_during_freeze" and stage == "source_open":
+                config = Path(next(arg.removeprefix("--config=") for arg in sys.argv
+                                   if arg.startswith("--config=")))
+                with config.open("ab") as stream:
+                    stream.write(b"\n")
+        return preparation_checkpoint(stage, *args)
+
+    execution_checkpoint = ExecutionSession.checkpoint
+
+    def stop_execution(self, stage, *args):
+        if stage == fault:
+            # Interrupt the last receipt so the next process can reconcile it
+            # with no untouched requests or SDK placeholder.
+            ledger = Path(os.environ["PAIRWISE_GEMINI_LEDGER"])
+            if stage != "after_evidence_receipt" or len(ledger.read_text().splitlines()) == 4:
+                os._exit(79)
+        return execution_checkpoint(self, stage, *args)
+
+    preparation._checkpoint = stop_preparation
+    ExecutionSession.checkpoint = stop_execution
+
 
 def publish_partial_cut(destination):
     # Keep fixture publication outside the R importer and use the public CLI.
@@ -72,6 +114,13 @@ def respond(request):
     questions = body["questions"]
     with ledger.open("a", encoding="utf-8") as stream:
         stream.write(f"{len(questions)}\n")
+    if bound:
+        assert body["model"] == "gemini-decision-1" and len(questions) == 3
+        assert request.headers["x-goog-api-key"] != os.environ.get("GEMINI_API_KEY")
+        with ledger.with_suffix(".jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(list(questions)) + "\n")
+        if fault == "forward":
+            os._exit(79)
     answers = {}
     for i, (key, question) in enumerate(questions.items(), start=start):
         assert question["type"] == "choice"
@@ -86,7 +135,10 @@ def respond(request):
         answers[key] = dict(type="choice", choice=winner, confidence=confidence,
                             probabilities={"essay_02": second, "essay_01": first})
         if i >= 6 and case == 2:
-            del answers[key]["confidence"]
+            if bound and i == 11:
+                answers[key]["confidence"] = None
+            else:
+                del answers[key]["confidence"]
     return httpx2.Response(200, json={
         "answers": dict(reversed(tuple(answers.items()))),
         "usage": {"total_input_tokens": 120, "total_output_tokens": 0, "total_tokens": 120},

@@ -86,6 +86,20 @@
     "package_payload_sha256": "95e6acd67b4be57ce5773136efae60e160847a9af6bf62e24d122d374a2df746",
     "handoff_version": 2
   },
+  "gemini_comparative_decisions_live": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "92ecc53a44eb14fd274b9e91f0b193fa0e53fa7b",
+    "tree": "3ddfae434315510f0ab07cfe59b3461684abdeb9",
+    "source_archive_sha256": "97427a9ccc3df7f9107af9b8068df976e7fa1574343c756e136fc3212dd6560b",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "07ff7d7db2fbf48b5b2bf4ff6897060038e2f0193e331b1054631a301a671bd7",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "267d9eb5c309a53d5d00a2ef88d11aa8f6aa775ce4b5c25e8fca71457eb3c499",
+    "preparation_binding_version": 1,
+    "handoff_version": 2
+  },
   "openai_comparative_progress": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

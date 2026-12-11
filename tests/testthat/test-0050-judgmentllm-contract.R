@@ -45,6 +45,18 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     package_payload_sha256 = "2c79def30e69be6c51cdab634daa37186ba1e9795838bd77c53e828aba961896",
     handoff_version = 2L
   ))
+  expect_identical(pin$gemini_comparative_decisions_live, list(
+    name = "judgmentllm", version = "0.1.0a3",
+    commit = "92ecc53a44eb14fd274b9e91f0b193fa0e53fa7b",
+    tree = "3ddfae434315510f0ab07cfe59b3461684abdeb9",
+    source_archive_sha256 = "97427a9ccc3df7f9107af9b8068df976e7fa1574343c756e136fc3212dd6560b",
+    uv_lock_sha256 = pin$backend$uv_lock_sha256, wheel = pin$backend$wheel,
+    wheel_sha256 = "07ff7d7db2fbf48b5b2bf4ff6897060038e2f0193e331b1054631a301a671bd7",
+    installed_identity_version = 1L,
+    package_payload_sha256 = "267d9eb5c309a53d5d00a2ef88d11aa8f6aa775ce4b5c25e8fca71457eb3c499",
+    preparation_binding_version = 1L,
+    handoff_version = 2L
+  ))
   previous <- pin$backend
   previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
   previous$wheel_sha256 <- "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"

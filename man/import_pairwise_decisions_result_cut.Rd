@@ -22,8 +22,10 @@ original JudgmentLLM \verb{results publish-decisions} reply. Required with
 a run reference. With a result reference, omit it or supply the same digest.}
 
 \item{executable}{Path to the verified installed JudgmentLLM console.
-Use the \code{comparative_decisions_external_cut} wheel for an external cut or
-the \code{comparative_decisions_result_reader} wheel for an in-store OpenAI cut.
+Use the \code{gemini_comparative_decisions_live} wheel for a bound Gemini live
+external cut, the \code{comparative_decisions_external_cut} wheel for earlier
+external cuts, or \code{comparative_decisions_result_reader} for an in-store
+OpenAI cut.
 With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery options.}
 
 \item{reference_out}{Optional new file in an existing directory outside the

@@ -52,6 +52,8 @@
 #'   the judgment. When the backend exports missing-confidence Choice evidence,
 #'   the audit retains the supplied values and the omitted or null state.
 #'   Ambiguous or unreconciled attempts block scientific selection.
+#'   For a bound Gemini live run, use [publish_pairwise_decisions_result_cut()]
+#'   and [import_pairwise_decisions_result_cut()] with the original schedule.
 #' @seealso [import_pairwise_decisions_result_cut()], [write_pairwise_pairs()], [build_bt_data()]
 #' @family installed backend
 #' @export
@@ -90,6 +92,9 @@ import_pairwise_decisions_results <- function(pairs, run_id, store, source_manif
   if (gemini) {
     if (!grouped) {
       pairwise_config_error("pairs", "independent Gemini Decisions require verified backend revalidation of cached provenance")
+    }
+    if (!is.null(m[["bound_start_identity_sha256"]])) {
+      pairwise_config_error("store", "use the external result cut workflow for a bound Gemini run")
     }
     if (!pairwise_sha256(handoff_sha256)) {
       pairwise_config_error("handoff_sha256", "supply the saved digest of an already published Gemini comparative V2 cut from verified JudgmentLLM #204")
@@ -574,7 +579,7 @@ pairwise_decisions_submission_failure <- function(row, physical) {
     pairwise_batch_same(usage, physical$identity, c("run_id", "request_uid", "attempt_id", "submission_id"))
 }
 
-pairwise_decisions_outcome <- function(row, question, physical, schemas, provider) {
+pairwise_decisions_outcome <- function(row, question, physical, schemas, provider, bound_gemini = FALSE) {
   out <- list(disposition = row$status, winner_id = NA_character_, confidence = NA_real_,
               confidence_state = NA_character_, p_first = NA_real_, p_second = NA_real_,
               p_left = NA_real_, p_right = NA_real_)
@@ -605,11 +610,12 @@ pairwise_decisions_outcome <- function(row, question, physical, schemas, provide
   if (!is.null(evidence)) {
     values <- c("winner_id", "p_left", "p_right", "confidence")
     jev <- identical(provider, "typesafe")
-    if (identical(provider, "gemini") ||
+    if ((identical(provider, "gemini") && !bound_gemini) ||
         !identical(row$status, "invalid") || !identical(row[["error_kind"]], "invalid_output") ||
         !all(vapply(values, function(k) is.null(row[[k]]), logical(1L))) ||
         !backend_json_object(evidence) ||
-        (jev && (!all(values %in% names(row)) || !identical(evidence[["schema_version"]], 1L))) ||
+        ((jev || bound_gemini) &&
+         (!all(values %in% names(row)) || !identical(evidence[["schema_version"]], 1L))) ||
         !identical(evidence[["choice_evidence_version"]], schemas$decisions_choice_evidence) ||
         !"confidence" %in% names(evidence) || !is.null(evidence[["confidence"]]) ||
         !pairwise_string(evidence[["confidence_state"]]) ||
@@ -629,10 +635,11 @@ pairwise_decisions_outcome <- function(row, question, physical, schemas, provide
     .decision_validate_values(label[position], stats::setNames(probs, label), confidence)
     "eligible"
   }, pairwiseLLM_decision_error = function(e) e$error_code)
-  # The Jev exporter verifies Choice evidence at the committed probability
-  # tolerance. Keep that evidence even when the legacy sum check fails first.
+  # The native exporters verify Choice evidence at the committed probability
+  # tolerance. Keep the evidence even when the legacy R sum check fails first.
   if (!complete && !identical(error, "invalid_confidence") &&
-      !(identical(provider, "typesafe") && identical(error, "invalid_probabilities"))) return(malformed)
+      !((identical(provider, "typesafe") || bound_gemini) &&
+        identical(error, "invalid_probabilities"))) return(malformed)
   out$disposition <- error
   out$winner_id <- winner
   out$confidence_state <- if (complete && is.null(confidence)) NA_character_ else state
@@ -758,7 +765,8 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
         result_index[i] <- hits
         if (!pairwise_decisions_result(raw[[hits]], canonical$hashes[hits], q, seal,
                                        schemas$normalized_result, provider, mode)) next
-        outcome <- pairwise_decisions_outcome(raw[[hits]], q, p, schemas, provider)
+        outcome <- pairwise_decisions_outcome(raw[[hits]], q, p, schemas, provider,
+                                               bound_gemini = isTRUE(source[["bound_gemini"]]))
         outcomes[[i]] <- outcome
         disposition[i] <- outcome$disposition
       }

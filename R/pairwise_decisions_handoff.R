@@ -8,8 +8,10 @@
 #'   original JudgmentLLM `results publish-decisions` reply. Required with
 #'   a run reference. With a result reference, omit it or supply the same digest.
 #' @param executable Path to the verified installed JudgmentLLM console.
-#'   Use the `comparative_decisions_external_cut` wheel for an external cut or
-#'   the `comparative_decisions_result_reader` wheel for an in-store OpenAI cut.
+#'   Use the `gemini_comparative_decisions_live` wheel for a bound Gemini live
+#'   external cut, the `comparative_decisions_external_cut` wheel for earlier
+#'   external cuts, or `comparative_decisions_result_reader` for an in-store
+#'   OpenAI cut.
 #'   With `NULL`, use the usual [pairwisellm_backend()] discovery options.
 #' @param reference_out Optional new file in an existing directory outside the
 #'   original execution store. Save the verified result reference there after
@@ -71,6 +73,9 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
     if (is.null(handoff_sha256)) {
       pairwise_config_error("handoff_sha256", "supply the published handoff digest or use a saved result reference")
     }
+  }
+  if (identical(pairwise_decisions_run_provider(ref), "gemini")) {
+    pairwise_config_error("reference", "use the saved external result reference for a bound Gemini run")
   }
   pairwise_batch_outside_store(pairwise_base_dir(tempdir()), ref$store, "tempdir")
   pin <- read_backend_pin()
