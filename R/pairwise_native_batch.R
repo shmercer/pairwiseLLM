@@ -6,8 +6,8 @@
 #'   `"claude-sonnet-5-5"` on Anthropic Messages with mechanism
 #'   `"anthropic.messages.output_config.format"`, or `"gemini-3.5-flash-lite"`
 #'   or `"gemini-3.8-flash"` on Gemini Developer `"models.generate_content"`
-#'   with mechanism `"gemini.generate_content.response_json_schema"`. Use the
-#'   original #39 criterion and prompt files, explicit `"native"` output,
+#'   with mechanism `"gemini.generate_content.response_json_schema"`. Supply a
+#'   criteria document and a custom template file, explicit `"native"` output,
 #'   cache `"off"` and independent forced choices. Use a 2,048-token cap for
 #'   offline preparation and the ordinary OpenAI route. The ordinary Anthropic
 #'   pin accepts 1 to 2,048 output tokens and optional adaptive reasoning with
@@ -36,6 +36,10 @@
 #' @details Preparation invokes the installed CLI's offline Batch prepare
 #'   once and publishes `pairwise-batch.json` in the new store after verifying
 #'   its seal and all scheduled members through the public file-backed crosswalk.
+#'   The preparation binds the exact criteria and template files supplied in
+#'   the spec. Keep both files unchanged at their original paths for ordinary
+#'   submission and collection. Local status, Anthropic receipt recovery, and
+#'   named-cut import can use sealed evidence without those source files.
 #'   OpenAI Responses and ordinary Anthropic Messages retain the original
 #'   RunSpec in the private store for JudgmentLLM to verify.
 #'   If interrupted, retain the store and inspect the supplied run ID with the
@@ -75,6 +79,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   anthropic <- identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   route <- pairwise_native_batch_check_spec(wire, anthropic)
+  materials <- pairwise_native_batch_source_commitments(wire)
   run_id <- pairwise_value(run_id, "id", "run_id")
   schedule <- pairwise_batch_schedule(pairs)
   bytes <- pairwise_batch_schedule_bytes(schedule)
@@ -125,7 +130,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   directory <- pairwise_native_batch_directory(prepared, store)
   source <- pairwise_batch_source_manifest(directory, run_id)
   manifest <- source$manifest
-  pairwise_verify_native_batch_manifest(manifest, route$kind)
+  pairwise_verify_native_batch_manifest(manifest, route$kind, materials)
   if (openai) pairwise_verify_ordinary_batch_route(manifest)
   if (anthropic) pairwise_verify_anthropic_batch_scope(manifest)
   pairwise_verify_native_batch_status(prepared, manifest)
@@ -229,18 +234,13 @@ pairwise_native_batch_route <- function(scope) {
       scope[["model"]] %in% route$models) route
 }
 
-pairwise_native_batch_study_sources <- c(
-  criteria = "a921ce179d665fe3499b55afde61ddeb60daa2155bb4c634ca5986bcbd8409de",
-  template = "25595fe19e4df9fb68d8a7869a97b64694714f327c1d25c4500cbe339e5aca77"
-)
-
 pairwise_native_batch_check_spec <- function(wire, ordinary_anthropic = FALSE) {
   route <- pairwise_native_batch_route(wire)
   if (wire$schema_version != 3L || is.null(route) ||
       !identical(wire$execution$mode, "batch_native") ||
       !identical(wire$prompt$structured_output, "native") ||
       !identical(wire$prompt$native_mechanism, route$mechanism)) {
-    pairwise_config_error("spec", "use a V3 native Batch route for an exact #39 study model")
+    pairwise_config_error("spec", "use a V3 native Batch route for a supported comparative model")
   }
   if (wire$provider %in% c("anthropic", "gemini") && !is.null(wire$account_scope)) {
     pairwise_config_error("account_scope", "leave account scope unset for Anthropic Messages and Gemini Developer Batch")
@@ -263,20 +263,31 @@ pairwise_native_batch_check_spec <- function(wire, ordinary_anthropic = FALSE) {
       !is.null(wire$exemplars) || isTRUE(wire$prompt$advanced) ||
       !settings_ok) {
     pairwise_config_error("spec", if (ordinary_anthropic) {
-      paste("use independent #39 forced choices with cache off, together output,",
+      paste("use independent forced choices with cache off, together output,",
             "1 to 2,048 output tokens and supported adaptive reasoning")
-    } else "use independent #39 forced choices with cache off and a 2,048 token cap")
-  }
-  paths <- list(criteria = wire$criteria, template = wire$prompt$file)
-  for (role in names(paths)) {
-    path <- paths[[role]]
-    if (!pairwise_string(path) ||
-        !pairwise_batch_matches_sha(pairwise_batch_read_bytes(path, 262144L, archive = FALSE),
-                                    pairwise_native_batch_study_sources[[role]])) {
-      pairwise_config_error(role, "supply the original #39 study file")
-    }
+    } else "use independent forced choices with cache off and a 2,048 token cap")
   }
   route
+}
+
+pairwise_native_batch_source_commitments <- function(wire) {
+  paths <- list(criteria = wire$criteria, template = wire$prompt$file)
+  Map(function(path, role) {
+    source <- tryCatch({
+      if (pairwise_string(path)) {
+        path <- pairwise_os_path(path)
+        if (isTRUE(utils::file_test("-f", path))) {
+          location <- pairwise_path_utf8(normalizePath(path, winslash = "/", mustWork = TRUE))
+          con <- file(pairwise_os_path(location), "rb")
+          on.exit(close(con))
+          sha <- paste0(openssl::sha256(con))
+          list(original_location = location, raw_sha256 = sha, byte_length = seek(con))
+        }
+      }
+    }, warning = function(w) NULL, error = function(e) NULL)
+    if (is.null(source)) pairwise_config_error(role, paste("supply a readable", role, "file"))
+    source
+  }, paths, names(paths))
 }
 
 pairwise_native_batch_error <- function(part) {
@@ -329,16 +340,8 @@ pairwise_read_native_batch_ref <- function(store) {
   ref
 }
 
-pairwise_verify_native_batch_manifest <- function(manifest, kind) {
-  source_roles <- names(pairwise_native_batch_study_sources)
-  for (role in source_roles) {
-    source <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], role),
-                     manifest$sources)
-    if (length(source) != 1L ||
-        !identical(source[[1L]][["raw_sha256"]], pairwise_native_batch_study_sources[[role]])) {
-      pairwise_native_batch_error("the #39 study sources")
-    }
-  }
+pairwise_verify_native_batch_manifest <- function(manifest, kind, materials = NULL) {
+  pairwise_verify_native_batch_sources(manifest, materials)
   generation <- manifest[["generation"]]
   execution <- manifest[["execution"]]
   context <- manifest[["batch_context"]]
@@ -360,6 +363,50 @@ pairwise_verify_native_batch_manifest <- function(manifest, kind) {
       !is.null(execution[["tier"]]) || !identical(context[["protocol"]], route$protocol) ||
       !pairwise_batch_same(context, generation, c("endpoint", "model"))) {
     pairwise_native_batch_error("the sealed native route and settings")
+  }
+}
+
+pairwise_verify_native_batch_sources <- function(manifest, materials) {
+  fail <- function() pairwise_native_batch_error("the sealed criteria and template sources")
+  sources <- manifest[["sources"]]
+  roles <- vapply(sources, function(x) {
+    if (!is.list(x) || !backend_json_object(x) || !pairwise_id(x[["role"]]) ||
+        !pairwise_id(x[["source_id"]])) fail()
+    x$role
+  }, "")
+  if (anyDuplicated(vapply(sources, `[[`, "", "source_id"))) fail()
+  for (role in c("criteria", "template")) {
+    index <- which(roles == role)
+    if (length(index) != 1L) fail()
+    source <- sources[[index]]
+    formats <- if (role == "criteria") c("json", "yaml", "yml") else "text"
+    if (!identical(source[["schema_version"]], 1L) ||
+        !identical(source[["ordinal"]], index - 1L) ||
+        !pairwise_string(source[["original_location"]]) || !nzchar(source$original_location) ||
+        !pairwise_string(source[["format"]]) || !source$format %in% formats ||
+        !pairwise_sha256(source[["raw_sha256"]]) || !pairwise_batch_count(source[["byte_length"]]) ||
+        (role == "criteria" && !pairwise_sha256(source[["canonical_sha256"]]))) fail()
+
+    snapshot <- source[["snapshot"]]
+    if (identical(manifest[["capture"]], "full")) {
+      sha <- source$raw_sha256
+      if (!is.list(snapshot) || !backend_json_object(snapshot) ||
+          !identical(snapshot[["schema_version"]], 1L) ||
+          !identical(snapshot[["sha256"]], sha) ||
+          !identical(snapshot[["byte_length"]], source$byte_length) ||
+          !identical(snapshot[["relative_path"]], paste0("objects/", substr(sha, 1L, 2L), "/", sha))) fail()
+    } else if (!identical(manifest[["capture"]], "minimal") || !is.null(snapshot)) fail()
+
+    # The original file is inspected only before preparation. Reopen relies
+    # on the saved manifest seal and the backend's existing verified evidence.
+    if (!is.null(materials)) {
+      location <- source$original_location
+      if (.Platform$OS.type == "windows") location <- chartr("\\", "/", location)
+      expected <- materials[[role]]
+      if (!identical(location, expected$original_location) ||
+          !identical(source$raw_sha256, expected$raw_sha256) ||
+          !isTRUE(source$byte_length == expected$byte_length)) fail()
+    }
   }
 }
 

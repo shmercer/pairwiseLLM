@@ -35,7 +35,7 @@ test_that("ordinary Terra preparation rejects unsupported settings before launch
   }
   spec <- study$spec
   spec$model <- "gpt-6.1-terra-preview"
-  expect_error(prepare(spec), "exact #39 study model", class = "pairwisellm_invalid_spec")
+  expect_error(prepare(spec), "supported comparative model", class = "pairwisellm_invalid_spec")
   spec <- study$spec
   spec$endpoint <- "chat.completions"
   expect_error(prepare(spec), class = "pairwisellm_invalid_spec")

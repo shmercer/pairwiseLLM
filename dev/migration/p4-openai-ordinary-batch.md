@@ -83,7 +83,7 @@ It supplies no current run status or study qualification.
 
 Follow the [native preparation example](p4-openai-native-preparation.md)
 for one OpenAI Responses shard on Linux with `gpt-6-luna` or
-`gpt-6.1-terra`. Use the #39 original criterion and prompt files,
+`gpt-6.1-terra`. Supply a criteria document and custom template,
 independent forced choices, the strict winner-only schema, cache off and
 the explicit 2,048-token output cap. Save the reference and original R
 schedule together outside the store. Keep the store, RunSpec and sealed
