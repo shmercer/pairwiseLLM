@@ -158,6 +158,12 @@ test_that("Batch usage counts equal counters once per distinct member attempt", 
                    tibble::tibble(amount = "0.0123", currency = "USD", n_attempts = 2L))
   expect_equal(totals$charge_coverage$n_attempts_reporting, c(3, 2))
   expect_equal(totals$charge_coverage$n_attempts_missing, c(2, 3))
+  overlap <- pairwise_request_usage(replay)[2:3, ]
+  overlap$bundle_id <- "another-cut"
+  overlap$observation_id <- c("later-observation-2", "later-observation-3")
+  expect_error(pairwise_request_usage_summary(rbind(usage, overlap)),
+               "duplicate physical attempt.*unjoined.*one saved cut",
+               class = "pairwisellm_invalid_spec")
   usage$store[] <- NA_character_
   expect_identical(pairwise_request_usage(replay), usage)
   expect_error(pairwise_request_usage(trimmed), "include_audit = TRUE", class = "pairwisellm_invalid_spec")
