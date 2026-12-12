@@ -54,6 +54,8 @@ without credential lookup or provider requests. A consumed send with
 unclear acceptance and no verified original receipt stays unresolved.
 The R wrapper makes one submit call. For Anthropic it uses the local
 read-only proof to check for and verify the original receipt.
+For Anthropic, \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}} provides a dedicated
+read-only recovery entry point after a lost submit reply.
 
 Use \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for local status and
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} with \code{credential = "ordinary"} and the
@@ -65,6 +67,7 @@ with the original schedule and selected result cut to admit scientific evidence.
 \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}, \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}
 
 Other native comparative Batch:
-\code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}
+\code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
+\code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}
 }
 \concept{native comparative Batch}

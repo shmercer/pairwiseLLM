@@ -30,6 +30,14 @@ elif action == "settle":
 elif action == "console":
     console, *arguments = args
     command = arguments[:2]
+    recovery_only = Path("recovery-only").is_file()
+    if recovery_only and not (
+        arguments == ["--version"]
+        or arguments == ["installed-identity", "--json"]
+        or command == ["batch", "create-proof"]
+    ):
+        Path("forbidden-io").touch()
+        raise AssertionError("Unexpected command during local receipt recovery")
     remote = command == ["batch", "submit"] or command == ["batch", "collect"] and "--help" not in arguments
     key = os.environ.get("ANTHROPIC_API_KEY")
     assert key is None or remote
@@ -45,6 +53,8 @@ elif action == "console":
     }[key]
     fault_file = Path("fault")
     fault = fault_file.read_text().strip() if remote and fault_file.exists() else ""
+    if recovery_only and command == ["batch", "create-proof"]:
+        fault = "forbid_ordinary_auth"
     resolve = anthropic_batch._resolve_credentials
 
     def record_lookup(*args, **kwargs):

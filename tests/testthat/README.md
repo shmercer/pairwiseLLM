@@ -431,6 +431,16 @@ Batch workflow on the exact #210 wheel. The fixture covers both study
 models, receipt and schedule verification, uncertain create recovery, and
 read-only reopening of partial and settled named cuts. All transport is synthetic.
 
+Issue #352 reserves 0076 for the public local receipt recovery entry point.
+Run the installed test with the same socket filter as 0075 and its #210
+console and fixture settings. Set `PAIRWISELLM_TEST_ANTHROPIC_RECOVERY` and
+`PAIRWISELLM_TEST_ANTHROPIC_RECOVERY_SOURCE` to the installed recovery console
+and its matching fixture source. The recovery role in the installed package's
+compatibility record must match that console. The test loses the original
+submit reply, recovers in a fresh R process, verifies the receipt and digest,
+and attributes a synthetic collection to the original job. It checks store
+bytes and the service ledger across recovery and refusals.
+
 ## One real-path #206 recovery witness
 
 On Pop!_OS or another ordinary non-root Linux host, run the following from
