@@ -173,8 +173,12 @@ pairwise_verify_native_batch_reference <- function(reference) {
   ref
 }
 
+pairwise_native_batch_args <- function(ref) {
+  c(paste0("--run=", ref$run_id), paste0("--store=", ref$store), "--json")
+}
+
 pairwise_native_batch_target <- function(ref, backend) {
-  args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store), "--json")
+  args <- pairwise_native_batch_args(ref)
   status <- pairwise_batch_query(backend, c("batch", "status"), args, ref$run_id,
                                  pairwise_native_batch_error)
   if (!identical(status$data[["source_manifest_sha256"]], ref$source_manifest_sha256)) {

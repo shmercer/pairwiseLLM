@@ -5,9 +5,9 @@
 The `anthropic_comparative_ordinary` pin records the exact merged
 [JudgmentLLM #210](https://github.com/shmercer/judgmentLLM/pull/210) archive,
 wheel and installed payload. Verify the wheel digest when installing it.
-Use that console throughout the ordinary workflow. The R package checks
-the installed payload identity for preparation, submission, collection and
-named cut verification.
+Use that console for preparation, first submission and ordinary named cut
+verification. The R package checks its installed payload identity for these
+operations and for collection with the #210 console.
 
 The ordinary route accepts one original shard with 1–27 comparisons and
 at most 100,000 request bytes. Use the original #39 criterion and prompt
@@ -37,19 +37,31 @@ if (!is.null(submission$data$create_proof)) {
 }
 ```
 
-For recovery after an interrupted submit, reopen the saved reference and
-schedule in a fresh R process with `ANTHROPIC_API_KEY` unset. Call
-`submit_pairwise_batch()` with those original inputs and the #210 console.
-It can recover the original proof from a committed acknowledgment before
-plain status shows an accepted job. Save the returned proof outside the
-store. If the create was consumed without a verified acknowledgment,
-exit 3 preserves the unresolved operation and subsequent calls leave that
-create unresolved. Plain `pairwise_batch_status()` stays offline.
+After a lost submit reply, reopen the original reference in a fresh R process
+and use the console pinned under `anthropic_comparative_create_proof_recovery`.
+This role records the exact merged archive, wheel and installed payload for
+[JudgmentLLM #216](https://github.com/shmercer/judgmentLLM/pull/216).
+Verify the recovery wheel digest at installation.
+The read uses only the saved reference and original store. A committed
+acknowledgment can be recovered before local status shows an accepted job.
+Unresolved, contradictory or missing evidence raises an error. Save the
+complete accepted proof outside the store.
 
 ```r
 original <- readRDS("study-001.rds")
+original$create_proof <- recover_pairwise_batch_receipt(
+  original$reference, executable = recovery_console
+)
+saveRDS(original, "study-001.rds")
+```
+
+Collect separately with the original schedule and credential. Use the
+recovery console for a proof recovered this way, or the #210 ordinary console
+for a proof returned by the original #210 submission workflow.
+
+```r
 collection <- collect_pairwise_batch(
-  original$reference, executable = ordinary_console, credential = "ordinary",
+  original$reference, executable = recovery_console, credential = "ordinary",
   pairs = original$pairs, create_proof = original$create_proof, wait_seconds = 60
 )
 ```
@@ -59,7 +71,9 @@ read-only CLI before R looks up the key. The collection child verifies the
 same proof for the job it will read before resolving credentials. It uses
 the original key and reads the original job. The per-pass limits are 30
 seconds and 128 rows, with the shared 86,400-second overall wait bound.
-Exit 3 can leave a partial cut. Keep using the same proof for later calls.
+Exit 3 can leave a partial cut. A partial response without a proof digest
+does not establish attribution to the saved receipt. Keep using the same
+proof for later calls.
 
 ## Publish and reopen a named cut
 
@@ -99,6 +113,12 @@ Run installed test 0075 with the socket isolation described in the
 `PAIRWISELLM_TEST_JUDGMENTLLM` to the main offline preparation console.
 The tests use synthetic responses and fault injection inside the installed
 backend fixture for both models.
+
+For installed test 0076, also set `PAIRWISELLM_TEST_ANTHROPIC_RECOVERY` to the
+verified #216 console and `PAIRWISELLM_TEST_ANTHROPIC_RECOVERY_SOURCE` to
+its extracted merged archive. The test uses the #210 console for the
+original synthetic submit and the #216 console for local recovery and
+proof-bound collection.
 
 ## Offline preparation
 

@@ -5,7 +5,8 @@
 #' @param executable Path to the installed JudgmentLLM console from the
 #'   package compatibility record. Use `openai_comparative_ordinary` for
 #'   ordinary OpenAI collection, `anthropic_comparative_ordinary` for ordinary
-#'   Anthropic collection, `openai_comparative_collection` for sealed collection
+#'   Anthropic collection (or the recovery console from
+#'   [recover_pairwise_batch_receipt()]), `openai_comparative_collection` for sealed collection
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
 #'   With `NULL`, use the discovery order in [pairwisellm_backend()].
 #' @param wait_seconds Optional finite overall wait in seconds, greater than
@@ -22,7 +23,8 @@
 #'   script. `TRUE` requires POSIX and a console advertising `--progress-jsonl`.
 #' @param pairs The original scientific schedule, required for Anthropic Messages.
 #' @param create_proof For Anthropic Messages, the complete `data$create_proof`
-#'   saved from [submit_pairwise_batch()].
+#'   saved from [submit_pairwise_batch()], or the complete proof returned by
+#'   [recover_pairwise_batch_receipt()].
 #' @return A list with the original `reference`, `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 means pending or incomplete work.
@@ -45,7 +47,8 @@
 #'   with an uncredentialed, read-only command before looking up the key.
 #'   The collection child receives the expected proof commitment and verifies
 #'   it against the job before provider reads. R checks the echoed commitment.
-#'   A partial interruption before the job check can omit the echo.
+#'   A partial interruption before the job check can omit the echo. Attribute
+#'   a collection response to the saved receipt only when the echo is present.
 #'
 #'   A bounded wait polls the original job. A one-pass call collects ready
 #'   sources. Progress appears as R messages with elapsed time and available
@@ -89,10 +92,14 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     if (keyring) pairwise_config_error("credential", "use ordinary for Anthropic Messages Batch")
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
     if (is.null(create_proof)) {
-      pairwise_config_error("create_proof", "supply the original proof returned by submit_pairwise_batch()")
+      pairwise_config_error("create_proof", "supply the original Anthropic create proof from submission or local recovery")
     }
-    chosen <- pin$anthropic_comparative_ordinary
-    backend <- pairwise_check_anthropic_batch_backend(executable, pin)
+    recovery <- "anthropic_comparative_create_proof_recovery"
+    roles <- c("anthropic_comparative_ordinary", if (!is.null(pin[[recovery]])) recovery)
+    checked <- pairwise_check_batch_backend_identity(executable, pin, roles,
+                                                       "ordinary Anthropic comparative Batch collection")
+    chosen <- checked$pin
+    backend <- checked$backend
   } else {
     if (!identical(ref$kind, pairwise_native_batch_routes$openai$kind)) {
       pairwise_config_error("reference", "supply an original OpenAI Responses or Anthropic Messages Batch reference")
@@ -109,7 +116,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   if (anthropic) {
     pairwise_verify_anthropic_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
-    proof <- pairwise_anthropic_batch_proof(backend, ref, target, chosen$create_proof_version, create_proof)
+    proof <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target, create_proof)
     expected <- paste0("--expected-create-proof-sha256=", proof$create_proof_sha256)
   } else if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest)
   stream <- pairwise_batch_progress_enabled(progress, backend$executable)

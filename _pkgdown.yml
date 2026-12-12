@@ -141,6 +141,7 @@ reference:
       - validate_pairwise
       - prepare_pairwise_batch
       - submit_pairwise_batch
+      - recover_pairwise_batch_receipt
       - collect_pairwise_batch
       - import_pairwise_live_results
       - import_pairwise_batch_results

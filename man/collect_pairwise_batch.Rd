@@ -24,7 +24,8 @@ retained outside the store with the original R schedule.}
 \item{executable}{Path to the installed JudgmentLLM console from the
 package compatibility record. Use \code{openai_comparative_ordinary} for
 ordinary OpenAI collection, \code{anthropic_comparative_ordinary} for ordinary
-Anthropic collection, \code{openai_comparative_collection} for sealed collection
+Anthropic collection (or the recovery console from
+\code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}), \code{openai_comparative_collection} for sealed collection
 or \code{openai_comparative_progress} for sealed POSIX collection with progress.
 With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
@@ -49,7 +50,8 @@ script. \code{TRUE} requires POSIX and a console advertising \code{--progress-js
 \item{pairs}{The original scientific schedule, required for Anthropic Messages.}
 
 \item{create_proof}{For Anthropic Messages, the complete \code{data$create_proof}
-saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
+saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or the complete proof returned by
+\code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}.}
 }
 \value{
 A list with the original \code{reference}, \code{collection_backend}
@@ -79,7 +81,8 @@ For Anthropic, use \code{credential = "ordinary"} and the original
 with an uncredentialed, read-only command before looking up the key.
 The collection child receives the expected proof commitment and verifies
 it against the job before provider reads. R checks the echoed commitment.
-A partial interruption before the job check can omit the echo.
+A partial interruption before the job check can omit the echo. Attribute
+a collection response to the saved receipt only when the echo is present.
 
 A bounded wait polls the original job. A one-pass call collects ready
 sources. Progress appears as R messages with elapsed time and available
@@ -97,6 +100,7 @@ schedule to read a verified cut, including after a partial exit.
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
 
 Other native comparative Batch:
+\code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}
 }
 \concept{native comparative Batch}

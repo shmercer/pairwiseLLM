@@ -38,6 +38,8 @@
 #'   unclear acceptance and no verified original receipt stays unresolved.
 #'   The R wrapper makes one submit call. For Anthropic it uses the local
 #'   read-only proof to check for and verify the original receipt.
+#'   For Anthropic, [recover_pairwise_batch_receipt()] provides a dedicated
+#'   read-only recovery entry point after a lost submit reply.
 #'
 #'   Use [pairwise_batch_status()] for local status and
 #'   [collect_pairwise_batch()] with `credential = "ordinary"` and the
@@ -64,14 +66,16 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   if (anthropic) {
     pairwise_verify_anthropic_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
-    original <- pairwise_anthropic_batch_proof(backend, ref, target, chosen$create_proof_version)
+    original <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target)
   } else pairwise_verify_ordinary_batch_route(target$manifest)
   key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
   command <- "batch submit"
   lost <- function(e) {
     stop(errorCondition(
       paste("The Batch submit response is unavailable.",
-            sprintf("Use the original reference and unset %s for local receipt recovery.", key_name)),
+            if (anthropic && !is.null(pin$anthropic_comparative_create_proof_recovery))
+              "For local recovery, use recover_pairwise_batch_receipt() with the original reference."
+            else sprintf("Use the original reference and unset %s for local receipt recovery.", key_name)),
       class = "pairwisellm_batch_submit_response_lost", reference = ref
     ))
   }
@@ -95,7 +99,7 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
       pairwise_native_batch_error("the original accepted create receipt")
     }
     if (anthropic) {
-      proof <- pairwise_anthropic_batch_proof(backend, ref, target, chosen$create_proof_version, original)
+      proof <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target, original)
       if (is.null(proof) || !pairwise_batch_json_same(receipt, proof$acceptance$create_receipt)) {
         pairwise_native_batch_error("the original accepted create receipt against its proof")
       }
