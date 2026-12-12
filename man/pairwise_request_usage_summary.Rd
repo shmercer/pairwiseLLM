@@ -8,15 +8,19 @@ pairwise_request_usage_summary(usage)
 }
 \arguments{
 \item{usage}{The unjoined table from \code{\link[=pairwise_request_usage]{pairwise_request_usage()}} for one
-verified comparative import.}
+verified comparative import. Keep \code{run_id} and \code{attempt_id} on every
+nonempty row.}
 }
 \value{
 A list with \code{n_attempts}, a \code{tokens} tibble, separate
 \code{reported_charges} and \code{estimated_charges} tibbles, and a
 \code{charge_coverage} tibble. For each token counter, \code{known_total} sums the
 values from attempts reporting that counter and is \code{NA} when none do.
-\code{n_attempts_reporting} and \code{n_attempts_missing} show coverage. A known
-total of zero and a partial sum both retain their coverage counts.
+\code{n_attempts_reporting} and \code{n_attempts_missing} show coverage within
+the saved cut, including partial, multi-job and retry cuts. Accepted
+dispatch counts, total billed usage and invoice coverage require
+separate evidence. A known total of zero and a partial sum both retain
+their coverage counts.
 \code{total_tokens} uses the provider's total counter. Cache and reasoning
 counters can overlap other counters.
 
@@ -31,8 +35,10 @@ Summarize physical request usage for one comparative cut
 \details{
 Each physical attempt contributes once, even if it produced
 multiple scientific rows or its usage is identical to another attempt's.
-The summary uses only the table in memory. Use one cut per run for
-accounting because cuts of the same run can contain the same attempts.
+The summary checks the pair of \code{run_id} and \code{attempt_id} for missing or
+duplicate identities. Use the unjoined usage table before expanding it
+against scientific rows. Use one saved cut because different cuts of
+the same run can contain the same attempts.
 }
 \examples{
 \dontshow{if (FALSE) withAutoprint(\{ # examplesIf}

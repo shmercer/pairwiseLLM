@@ -91,13 +91,17 @@ pairwise_usage_counters <- c("input_tokens", "output_tokens", "total_tokens",
 #' Summarize physical request usage for one comparative cut
 #'
 #' @param usage The unjoined table from [pairwise_request_usage()] for one
-#'   verified comparative import.
+#'   verified comparative import. Keep `run_id` and `attempt_id` on every
+#'   nonempty row.
 #' @return A list with `n_attempts`, a `tokens` tibble, separate
 #'   `reported_charges` and `estimated_charges` tibbles, and a
 #'   `charge_coverage` tibble. For each token counter, `known_total` sums the
 #'   values from attempts reporting that counter and is `NA` when none do.
-#'   `n_attempts_reporting` and `n_attempts_missing` show coverage. A known
-#'   total of zero and a partial sum both retain their coverage counts.
+#'   `n_attempts_reporting` and `n_attempts_missing` show coverage within
+#'   the saved cut, including partial, multi-job and retry cuts. Accepted
+#'   dispatch counts, total billed usage and invoice coverage require
+#'   separate evidence. A known total of zero and a partial sum both retain
+#'   their coverage counts.
 #'   `total_tokens` uses the provider's total counter. Cache and reasoning
 #'   counters can overlap other counters.
 #'
@@ -107,8 +111,10 @@ pairwise_usage_counters <- c("input_tokens", "output_tokens", "total_tokens",
 #'   charges.
 #' @details Each physical attempt contributes once, even if it produced
 #'   multiple scientific rows or its usage is identical to another attempt's.
-#'   The summary uses only the table in memory. Use one cut per run for
-#'   accounting because cuts of the same run can contain the same attempts.
+#'   The summary checks the pair of `run_id` and `attempt_id` for missing or
+#'   duplicate identities. Use the unjoined usage table before expanding it
+#'   against scientific rows. Use one saved cut because different cuts of
+#'   the same run can contain the same attempts.
 #' @examplesIf FALSE
 #' # Reopen the named cut using its saved Batch reference and original pairs.
 #' cut <- import_pairwise_batch_results(pairs, reference = reference, result_cut = saved_cut)
@@ -124,6 +130,20 @@ pairwise_request_usage_summary <- function(usage) {
   }
 
   n_attempts <- nrow(usage)
+  if (n_attempts > 0L) {
+    keys <- c("run_id", "attempt_id")
+    source <- "Supply the unjoined table from pairwise_request_usage() for one saved cut"
+    if (!all(keys %in% names(usage)) ||
+        !all(vapply(usage[keys], function(ids) {
+          is.character(ids) && all(vapply(ids, pairwise_id, logical(1L)))
+        }, logical(1L)))) {
+      pairwise_config_error("usage", paste("Every row needs a run_id and attempt_id.", source))
+    }
+    if (anyDuplicated(usage[keys])) {
+      pairwise_config_error("usage", paste("Found a duplicate physical attempt (run_id and attempt_id).", source))
+    }
+  }
+
   counters <- usage[pairwise_usage_counters]
   reporting <- colSums(!is.na(counters))
   known_total <- colSums(counters, na.rm = TRUE)

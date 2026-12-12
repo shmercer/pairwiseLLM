@@ -94,6 +94,20 @@ test_that("Decisions usage follows the physical request shared by two questions"
   expect_equal(totals$tokens$n_attempts_reporting, c(1, 1, 1, 0, 0, 0))
   expect_equal(totals$charge_coverage$n_attempts_missing, c(1, 1))
 
+  joined <- merge(usage, cut$scientific[c("attempt_id", "pair_uid")], by = "attempt_id")
+  expect_equal(nrow(joined), 2L)
+  expect_error(pairwise_request_usage_summary(joined),
+               "duplicate physical attempt.*unjoined.*one saved cut",
+               class = "pairwisellm_invalid_spec")
+  unidentified <- joined
+  unidentified$run_id[2L] <- NA_character_
+  expect_error(pairwise_request_usage_summary(unidentified),
+               "Every row needs a run_id and attempt_id.*unjoined",
+               class = "pairwisellm_invalid_spec")
+  expect_error(pairwise_request_usage_summary(usage[setdiff(names(usage), "attempt_id")]),
+               "Every row needs a run_id and attempt_id",
+               class = "pairwisellm_invalid_spec")
+
   p$selected_usage$attempt_id <- "another-attempt"
   p$retained_kind <- "original"
   p$original_response <- list(sha256 = strrep("a", 64L), byte_length = 12L)
