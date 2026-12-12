@@ -37,7 +37,9 @@
 #'   once and publishes `pairwise-batch.json` in the new store after verifying
 #'   its seal and all scheduled members through the public file-backed crosswalk.
 #'   The preparation binds the exact criteria and template files supplied in
-#'   the spec. Local status and saved-cut import use the sealed source receipts.
+#'   the spec. Keep both files unchanged at their original paths for ordinary
+#'   submission and collection. Local status, Anthropic receipt recovery, and
+#'   named-cut import can use sealed evidence without those source files.
 #'   OpenAI Responses and ordinary Anthropic Messages retain the original
 #'   RunSpec in the private store for JudgmentLLM to verify.
 #'   If interrupted, retain the store and inspect the supplied run ID with the
