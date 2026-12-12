@@ -156,18 +156,16 @@ test_that("Linux timeout cleanup reaches a child after the process leader exits"
   expect_false(running())
 })
 
-test_that("setup identifies the reviewed ordinary OpenAI build", {
-  console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY")
-  skip_if(!nzchar(console), "Select the installed reviewed ordinary OpenAI console.")
+test_that("setup reports version compatibility for the installed base console", {
+  console <- installed_judgmentllm_console()
   pin <- pairwiseLLM:::read_backend_pin()
-  withr::local_envvar(OPENAI_API_KEY = "synthetic-setup-key")
-  report <- pairwiseLLM::check_setup("openai", console, quiet = TRUE, details = TRUE)
+  report <- pairwiseLLM::check_setup(executable = console, quiet = TRUE, details = TRUE)
   expect_identical(report$backend$status, "available")
-  expect_identical(report$build$status, "verified")
-  expect_identical(report$build$roles, "openai_comparative_ordinary")
-  expect_identical(report$build$package_payload_sha256,
-                   pin$openai_comparative_ordinary$package_payload_sha256)
-  expect_identical(report$credentials$presence, c(OPENAI_API_KEY = TRUE))
+  expect_identical(report$backend$version, pin$backend$version)
+  expect_identical(report$build$status, "unavailable")
+  expect_match(report$build$message, "version check only")
+  expect_null(report$build$package_payload_sha256)
+  expect_null(report$build$roles)
 })
 
 test_that("public setup reports keep opaque console values private", {

@@ -1,3 +1,15 @@
+test_that("setup identifies the reviewed ordinary OpenAI build", {
+  console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY")
+  skip_if(!nzchar(console), "Select the installed reviewed ordinary OpenAI console.")
+  pin <- pairwiseLLM:::read_backend_pin()$openai_comparative_ordinary
+  report <- pairwiseLLM::check_setup(executable = console, quiet = TRUE, details = TRUE)
+  expect_identical(report$backend$status, "available")
+  expect_identical(report$backend$version, pin$version)
+  expect_identical(report$build$status, "verified")
+  expect_identical(report$build$roles, "openai_comparative_ordinary")
+  expect_identical(report$build$package_payload_sha256, pin$package_payload_sha256)
+})
+
 test_that("new ordinary references select the verified build for offline preparation and reading", {
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
   console <- Sys.getenv("PAIRWISELLM_TEST_OPENAI_ORDINARY")
