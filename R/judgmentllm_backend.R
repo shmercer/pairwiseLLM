@@ -209,10 +209,15 @@ check_backend_version <- function(stdout, expected) {
   }
   version <- sub(pattern, "\\1", stdout, perl = TRUE, useBytes = TRUE)
   if (!identical(version, expected)) {
+    # Only conventional release versions belong in public diagnostics.
+    public_version <- grepl(
+      "\\A[0-9]{1,3}(?:\\.[0-9]{1,3}){1,3}(?:(?:a|b|rc)[0-9]{1,3})?\\z",
+      version, perl = TRUE, useBytes = TRUE
+    )
     stop(errorCondition(
       sprintf("Unsupported JudgmentLLM version. Use the reviewed JudgmentLLM %s wheel.", expected),
       class = "pairwisellm_unsupported_backend_version", expected_version = expected,
-      version = version
+      version = if (public_version) version
     ))
   }
   version

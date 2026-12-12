@@ -18,7 +18,8 @@
 #'   and a `message` (`NULL` for a skipped check).
 #'   \describe{
 #'     \item{`backend`}{`available`, `missing`, `unusable` or `incompatible`.
-#'     Includes the reported `version` when available.}
+#'     Includes the reported `version` when safe to display. For incompatible
+#'     versions, only conventional release and prerelease numbers are shown.}
 #'     \item{`build`}{`verified` for a reviewed package payload,
 #'     `unrecognized` for a compatible identity with no fingerprint match,
 #'     `unavailable` when the console cannot supply a usable identity, or
@@ -97,8 +98,11 @@ setup_backend_status <- function(version) {
   incompatible <- inherits(version, "pairwisellm_unsupported_backend_version")
   status <- if (missing) "missing" else if (incompatible) "incompatible" else "unusable"
   message <- conditionMessage(version)
-  if (incompatible) message <- paste0("Found JudgmentLLM ", version$version, ". ", message)
-  list(status = status, message = message, version = version$version)
+  observed <- version$version
+  if (incompatible && !is.null(observed)) {
+    message <- paste0("Found JudgmentLLM ", observed, ". ", message)
+  }
+  list(status = status, message = message, version = observed)
 }
 
 setup_build_status <- function(executable, version, pin, details) {

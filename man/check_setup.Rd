@@ -31,7 +31,8 @@ Invisibly, a list of three diagnostics. Each includes a \code{status}
 and a \code{message} (\code{NULL} for a skipped check).
 \describe{
 \item{\code{backend}}{\code{available}, \code{missing}, \code{unusable} or \code{incompatible}.
-Includes the reported \code{version} when available.}
+Includes the reported \code{version} when safe to display. For incompatible
+versions, only conventional release and prerelease numbers are shown.}
 \item{\code{build}}{\code{verified} for a reviewed package payload,
 \code{unrecognized} for a compatible identity with no fingerprint match,
 \code{unavailable} when the console cannot supply a usable identity, or

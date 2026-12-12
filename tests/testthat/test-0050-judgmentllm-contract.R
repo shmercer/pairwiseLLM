@@ -168,6 +168,7 @@ test_that("version checks require exactly the pinned console response", {
       class = "pairwisellm_unsupported_backend_version"
     )
     expect_identical(error$expected_version, expected)
+    expect_identical(error$version, if (identical(version, "0.1.0a2")) version)
     expect_false(grepl("private-version-sentinel", conditionMessage(error), fixed = TRUE))
   }
   error <- expect_error(
