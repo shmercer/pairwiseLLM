@@ -87,6 +87,7 @@ and \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions
 \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}, \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=build_bt_data]{build_bt_data()}}
 
 Other installed backend:
+\code{\link[=check_setup]{check_setup()}},
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},

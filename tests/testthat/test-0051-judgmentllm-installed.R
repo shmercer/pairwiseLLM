@@ -155,3 +155,78 @@ test_that("Linux timeout cleanup reaches a child after the process leader exits"
   while (running() && proc.time()[["elapsed"]] < deadline) Sys.sleep(0.02)
   expect_false(running())
 })
+
+test_that("setup reports version compatibility for the installed base console", {
+  console <- installed_judgmentllm_console()
+  pin <- pairwiseLLM:::read_backend_pin()
+  report <- pairwiseLLM::check_setup(executable = console, quiet = TRUE, details = TRUE)
+  expect_identical(report$backend$status, "available")
+  expect_identical(report$backend$version, pin$backend$version)
+  expect_identical(report$build$status, "unavailable")
+  expect_match(report$build$message, "version check only")
+  expect_null(report$build$package_payload_sha256)
+  expect_null(report$build$roles)
+})
+
+test_that("public setup reports keep opaque console values private", {
+  skip_on_os("windows")
+  skip_if_not_installed("fs")
+  skip_if_not_installed("processx", "3.9.0")
+  console <- file.path(withr::local_tempdir(), "setup console")
+  pin <- pairwiseLLM:::read_backend_pin()
+  opaque <- "0.1.0a3+private-version-sentinel"
+  conventional <- "0.1.0rc2"
+  fingerprint <- strrep("9f", 32L)
+  diagnostic <- "raw-console-diagnostic-sentinel"
+  installed_identity <- jsonlite::toJSON(list(
+    schema_version = pin$schemas$control_envelope,
+    command = "installed-identity", status = "ok", run_id = NULL, run_status = NULL,
+    artifacts = stats::setNames(list(), character()),
+    data = list(
+      installed_identity_version = pin$openai_comparative_ordinary$installed_identity_version,
+      package_version = pin$backend$version, package_payload_sha256 = fingerprint
+    ),
+    error = NULL
+  ), auto_unbox = TRUE, null = "null")
+
+  for (version in c(opaque, conventional, pin$backend$version)) {
+    writeLines(c(
+      "#!/bin/sh",
+      paste("echo", shQuote(diagnostic), ">&2"),
+      'case "$*" in',
+      paste("--version) echo", shQuote(paste("judgmentllm", version)), ";;"),
+      paste("'installed-identity --json') echo", shQuote(installed_identity), ";;"),
+      "*) exit 2 ;;",
+      "esac"
+    ), console)
+    Sys.chmod(console, mode = "0755")
+
+    stdout <- capture.output(messages <- capture_messages({
+      report <- if (interactive()) {
+        pairwiseLLM::check_setup(executable = console)
+      } else {
+        pairwiseLLM::check_setup(executable = console, quiet = FALSE)
+      }
+    }))
+    expect_length(stdout, 0L)
+    expect_silent(quiet <- withVisible(pairwiseLLM::check_setup(executable = console, quiet = TRUE)))
+    expect_false(quiet$visible)
+    expect_identical(report, quiet$value)
+    for (private in c(opaque, fingerprint, diagnostic)) {
+      expect_false(any(grepl(private, c(messages, capture.output(dput(quiet$value))), fixed = TRUE)))
+    }
+
+    if (identical(version, pin$backend$version)) {
+      expect_identical(report$backend$status, "available")
+      expect_identical(report$build$status, "unrecognized")
+    } else {
+      expect_identical(report$backend$status, "incompatible")
+      expect_identical(report$build$status, "not_checked")
+      expect_match(report$backend$message, pin$backend$version, fixed = TRUE)
+      expect_identical(report$backend$version, if (identical(version, conventional)) conventional)
+      if (identical(version, conventional)) {
+        expect_true(any(grepl(conventional, messages, fixed = TRUE)))
+      }
+    }
+  }
+})

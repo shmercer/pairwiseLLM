@@ -28,6 +28,11 @@ pairwisellm_backend <- function(executable = NULL) {
 
 check_installed_backend <- function(executable, pin) {
   executable <- find_backend_executable(executable)
+  version <- probe_backend_version(executable, pin$backend$version)
+  list(executable = executable, version = version, schemas = pin$schemas)
+}
+
+probe_backend_version <- function(executable, expected) {
   result <- run_backend_process(
     executable, "--version", timeout = 5, max_output_bytes = 4096L
   )
@@ -37,8 +42,7 @@ check_installed_backend <- function(executable, pin) {
       class = "pairwisellm_backend_version_failed", status = result$status
     ))
   }
-  version <- check_backend_version(result$stdout, pin$backend$version)
-  list(executable = executable, version = version, schemas = pin$schemas)
+  check_backend_version(result$stdout, expected)
 }
 
 pairwise_check_backend_identity <- function(executable, pin, role, purpose, error_class,
@@ -46,37 +50,17 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
   expected <- lapply(role, function(name) pin[[name]])
   pin$backend <- expected[[1L]]
   backend <- check_installed_backend(executable, pin)
-  command <- "installed-identity"
-  report <- tryCatch({
-    result <- run_backend_process(backend$executable, c(command, "--json"),
-                                  timeout = 5, max_output_bytes = 4096L)
-    if (identical(result$status, 0L)) {
-      parse_backend_control(result$stdout, command)
-    } else if (allow_legacy_preparation && identical(result$status, 2L)) {
-      parse_backend_control(result$stdout, "unknown")
-    }
-  }, pairwisellm_backend_process_error = function(e) NULL,
-     pairwisellm_invalid_backend_control = function(e) NULL,
-     pairwisellm_unsupported_backend_schema = function(e) NULL)
+  report <- probe_backend_identity(backend$executable, allow_legacy_preparation)
   reinstall <- paste0("Install the reviewed ", paste(role, collapse = " or "), " wheel ",
                       "from judgmentllm-compatibility.json and select its console ",
                       "with `executable` or the pairwisellm.backend option.")
   data <- report$data
   # Older offline preparation consoles predate installed-identity. Only their
   # unknown-command response can select the version-only preparation path.
-  if (allow_legacy_preparation && identical(report$command, "unknown") &&
-      identical(report$status, "error") && identical(report$error$category, "usage") &&
-      is.null(report$run_id) && is.null(report$run_status) &&
-      !length(report$artifacts) && !length(data)) {
+  if (allow_legacy_preparation && legacy_backend_identity(report)) {
     return(list(backend = backend, pin = NULL))
   }
-  if (!identical(report$status, "ok") || !is.null(report$error) ||
-      !is.null(report$run_id) || !is.null(report$run_status) || length(report$artifacts) ||
-      !any(vapply(expected, function(x) {
-        identical(data[["installed_identity_version"]], x$installed_identity_version)
-      }, logical(1L))) ||
-      !identical(data[["package_version"]], backend$version) ||
-      !pairwise_sha256(data[["package_payload_sha256"]])) {
+  if (!valid_backend_identity(report, backend$version, expected)) {
     stop(errorCondition(
       paste0("Could not verify the installed JudgmentLLM build for ", purpose, ". ", reinstall),
       class = paste0(error_class, "_identity_unavailable")
@@ -93,6 +77,38 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
     ))
   }
   list(backend = backend, identity = data, pin = expected[[selected]])
+}
+
+probe_backend_identity <- function(executable, include_unknown = FALSE) {
+  command <- "installed-identity"
+  tryCatch({
+    result <- run_backend_process(executable, c(command, "--json"),
+                                  timeout = 5, max_output_bytes = 4096L)
+    if (identical(result$status, 0L)) {
+      parse_backend_control(result$stdout, command)
+    } else if (include_unknown && identical(result$status, 2L)) {
+      parse_backend_control(result$stdout, "unknown")
+    }
+  }, pairwisellm_backend_process_error = function(e) NULL,
+     pairwisellm_invalid_backend_control = function(e) NULL,
+     pairwisellm_unsupported_backend_schema = function(e) NULL)
+}
+
+legacy_backend_identity <- function(report) {
+  identical(report$command, "unknown") && identical(report$status, "error") &&
+    identical(report$error$category, "usage") && is.null(report$run_id) &&
+    is.null(report$run_status) && !length(report$artifacts) && !length(report$data)
+}
+
+valid_backend_identity <- function(report, version, expected) {
+  data <- report$data
+  identical(report$status, "ok") && is.null(report$error) &&
+    is.null(report$run_id) && is.null(report$run_status) && !length(report$artifacts) &&
+    any(vapply(expected, function(x) {
+      identical(data[["installed_identity_version"]], x$installed_identity_version)
+    }, logical(1L))) &&
+    identical(data[["package_version"]], version) &&
+    pairwise_sha256(data[["package_payload_sha256"]])
 }
 
 read_backend_pin <- function() {
@@ -193,9 +209,15 @@ check_backend_version <- function(stdout, expected) {
   }
   version <- sub(pattern, "\\1", stdout, perl = TRUE, useBytes = TRUE)
   if (!identical(version, expected)) {
+    # Only conventional release versions belong in public diagnostics.
+    public_version <- grepl(
+      "\\A[0-9]{1,3}(?:\\.[0-9]{1,3}){1,3}(?:(?:a|b|rc)[0-9]{1,3})?\\z",
+      version, perl = TRUE, useBytes = TRUE
+    )
     stop(errorCondition(
       sprintf("Unsupported JudgmentLLM version. Use the reviewed JudgmentLLM %s wheel.", expected),
-      class = "pairwisellm_unsupported_backend_version", expected_version = expected
+      class = "pairwisellm_unsupported_backend_version", expected_version = expected,
+      version = if (public_version) version
     ))
   }
   version

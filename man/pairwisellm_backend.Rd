@@ -35,6 +35,7 @@ separately. Scientific workflows can run without JudgmentLLM.
 \code{\link[=llm_compare_pair]{llm_compare_pair()}} for the existing comparison interface.
 
 Other installed backend:
+\code{\link[=check_setup]{check_setup()}},
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},

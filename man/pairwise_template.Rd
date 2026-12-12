@@ -53,6 +53,7 @@ filesystem that supports hard links.
 \code{\link[=pairwise_prompt]{pairwise_prompt()}}, \code{\link[=preview_pairwise]{preview_pairwise()}}
 
 Other installed backend:
+\code{\link[=check_setup]{check_setup()}},
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},

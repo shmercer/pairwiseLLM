@@ -1,0 +1,165 @@
+#' Check your local JudgmentLLM setup
+#'
+#' Find the selected console offline and check its version and installed build
+#' identity. Use a trusted installation. Discovery follows
+#' [pairwisellm_backend()] and keeps the selected console when a probe fails.
+#'
+#' @param provider Optional provider ID for a local API-key presence check.
+#'   Use `"openai"`, `"anthropic"`, `"gemini"`, `"vertex"`, `"together"`,
+#'   `"typesafe"`, or `"ollama"`. See [check_llm_api_keys()] for the primary
+#'   variables used by pairwiseLLM. The Gemini Developer check includes
+#'   `GOOGLE_API_KEY` and `GEMINI_API_KEY`. The Vertex check covers the
+#'   pairwiseLLM API-key variable `VERTEX_API_KEY`. Ollama has no key variable.
+#' @param executable Optional path to the console, as in [pairwisellm_backend()].
+#' @param quiet Suppress messages. Defaults to `TRUE` in noninteractive R.
+#' @param details Include the resolved console path, reported package payload
+#'   fingerprint and matching compatibility record names when available.
+#' @return Invisibly, a list of three diagnostics. Each includes a `status`
+#'   and a `message` (`NULL` for a skipped check).
+#'   \describe{
+#'     \item{`backend`}{`available`, `missing`, `unusable` or `incompatible`.
+#'     Includes the reported `version` when safe to display. For incompatible
+#'     versions, only conventional release and prerelease numbers are shown.}
+#'     \item{`build`}{`verified` for a reviewed package payload,
+#'     `unrecognized` for a compatible identity with no fingerprint match,
+#'     `unavailable` when the console cannot supply a usable identity, or
+#'     `not_checked` when the version check did not pass.}
+#'     \item{`credentials`}{`present`, `missing`, `not_applicable` or
+#'     `not_checked`. Includes the selected `provider`, named logical
+#'     `presence` flags, and `authentication` and `route_access` fields
+#'     that remain `"unknown"`.}
+#'   }
+#' @details Build verification compares the installed package payload
+#'   reported by the console with the bundled `judgmentllm-compatibility.json`
+#'   records. Wheel integrity and workflow-specific compatibility require
+#'   their own checks. Older consoles may support only the version check.
+#'
+#'   Credential checks inspect nonblank variables in the current R session.
+#'   Keyrings, cloud identity, provider authentication and route access are
+#'   outside this check. The diagnostic runs without credential handoff,
+#'   provider requests or changes to installation or configuration.
+#' @examples
+#' \dontrun{
+#' check_setup(provider = "openai", quiet = FALSE)
+#' report <- check_setup(provider = "openai")
+#' report$build$status
+#' }
+#' @seealso [check_llm_api_keys()]
+#' @family installed backend
+#' @export
+check_setup <- function(provider = NULL, executable = NULL,
+                        quiet = !interactive(), details = FALSE) {
+  if (!is.null(provider) &&
+      !(backend_json_string(provider) && provider %in% c(names(llm_api_key_variables), "ollama"))) {
+    stop("Select one exact provider ID. See ?check_setup for the available IDs.", call. = FALSE)
+  }
+  if (!identical(quiet, TRUE) && !identical(quiet, FALSE)) {
+    stop("`quiet` must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (!identical(details, TRUE) && !identical(details, FALSE)) {
+    stop("`details` must be TRUE or FALSE.", call. = FALSE)
+  }
+
+  pin <- read_backend_pin()
+  resolved <- NULL
+  version <- tryCatch({
+    resolved <- find_backend_executable(executable)
+    probe_backend_version(resolved, pin$backend$version)
+  }, pairwisellm_backend_not_found = identity,
+     pairwisellm_backend_dependency_missing = identity,
+     pairwisellm_backend_process_error = identity,
+     pairwisellm_backend_version_failed = identity,
+     pairwisellm_invalid_backend_version = identity,
+     pairwisellm_unsupported_backend_version = identity)
+
+  backend <- setup_backend_status(version)
+  if (details && !is.null(resolved)) backend$executable <- resolved
+  build <- if (identical(backend$status, "available")) {
+    setup_build_status(resolved, version, pin, details)
+  } else {
+    list(status = "not_checked", message = NULL)
+  }
+  report <- list(backend = backend, build = build, credentials = setup_credential_status(provider))
+  if (!quiet) {
+    for (diagnostic in report) {
+      if (!is.null(diagnostic$message)) message(diagnostic$message)
+    }
+  }
+  invisible(report)
+}
+
+setup_backend_status <- function(version) {
+  if (!inherits(version, "error")) {
+    return(list(status = "available", message = paste("Found JudgmentLLM", version),
+                version = version))
+  }
+  missing <- inherits(version, "pairwisellm_backend_not_found") &&
+    identical(version$source, "`PATH`")
+  incompatible <- inherits(version, "pairwisellm_unsupported_backend_version")
+  status <- if (missing) "missing" else if (incompatible) "incompatible" else "unusable"
+  message <- conditionMessage(version)
+  observed <- version$version
+  if (incompatible && !is.null(observed)) {
+    message <- paste0("Found JudgmentLLM ", observed, ". ", message)
+  }
+  list(status = status, message = message, version = observed)
+}
+
+setup_build_status <- function(executable, version, pin, details) {
+  expected <- Filter(function(record) {
+    is.list(record) && identical(record$name, "judgmentllm") &&
+      identical(record$version, version) && !is.null(record$installed_identity_version) &&
+      pairwise_sha256(record$package_payload_sha256)
+  }, pin)
+  report <- probe_backend_identity(executable, include_unknown = TRUE)
+  guidance <- paste("Select the reviewed console for your workflow.",
+                    "See judgmentllm-compatibility.json in the installed pairwiseLLM package.")
+  if (!valid_backend_identity(report, version, expected)) {
+    description <- if (legacy_backend_identity(report)) {
+      "This console supports the version check only. It does not provide installed build identity."
+    } else {
+      "This console could not supply a usable installed build identity."
+    }
+    return(list(status = "unavailable", message = paste(description, guidance)))
+  }
+
+  data <- report$data
+  roles <- names(expected)[vapply(expected, function(record) {
+    identical(data$installed_identity_version, record$installed_identity_version) &&
+      identical(data$package_payload_sha256, record$package_payload_sha256)
+  }, logical(1L))]
+  result <- if (length(roles)) {
+    list(status = "verified",
+         message = paste("The installed package fingerprint matches a reviewed JudgmentLLM build.",
+                         "See your workflow guide for supported actions."))
+  } else {
+    list(status = "unrecognized",
+         message = paste("The installed package fingerprint matches no reviewed JudgmentLLM build.",
+                         guidance))
+  }
+  if (details) {
+    result$package_payload_sha256 <- data$package_payload_sha256
+    result$roles <- roles
+  }
+  result
+}
+
+setup_credential_status <- function(provider) {
+  result <- list(status = "not_checked", message = NULL, provider = provider,
+                 presence = stats::setNames(logical(), character()),
+                 authentication = "unknown", route_access = "unknown")
+  if (is.null(provider)) return(result)
+  unknown <- "Provider authentication and route access are unknown."
+  if (identical(provider, "ollama")) {
+    result$status <- "not_applicable"
+    result$message <- paste("Ollama has no API-key variable.", unknown)
+    return(result)
+  }
+  variables <- llm_api_key_variables[[provider]]
+  if (identical(provider, "gemini")) variables <- c("GOOGLE_API_KEY", variables)
+  result$presence <- vapply(variables, function(name) !is.null(pairwise_batch_key(name)), logical(1L))
+  result$status <- if (any(result$presence)) "present" else "missing"
+  flags <- paste0(variables, " ", ifelse(result$presence, "is nonblank", "is unset or blank"))
+  result$message <- paste0(paste(flags, collapse = ", "), ". ", unknown)
+  result
+}

@@ -99,6 +99,7 @@ preparation only.
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
 
 Other installed backend:
+\code{\link[=check_setup]{check_setup()}},
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},

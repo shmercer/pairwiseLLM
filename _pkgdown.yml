@@ -133,6 +133,7 @@ reference:
       - remove_prompt_template
   - title: "Configure, preview and import with JudgmentLLM"
     contents:
+      - check_setup
       - pairwisellm_backend
       - pairwise_spec
       - pairwise_generation

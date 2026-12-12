@@ -48,6 +48,15 @@
   )
 }
 
+llm_api_key_variables <- c(
+  openai = "OPENAI_API_KEY",
+  anthropic = "ANTHROPIC_API_KEY",
+  gemini = "GEMINI_API_KEY",
+  vertex = "VERTEX_API_KEY",
+  together = "TOGETHER_API_KEY",
+  typesafe = "TYPESAFE_API_KEY"
+)
+
 #' Check configured API keys for LLM backends
 #'
 #' This function inspects the current R session for configured API keys
@@ -89,8 +98,7 @@
 #' @family live backends
 #' @export
 check_llm_api_keys <- function(verbose = TRUE) {
-  # Known backends and their primary env vars
-  backends <- c("openai", "anthropic", "gemini", "vertex", "together", "typesafe")
+  backends <- names(llm_api_key_variables)
   services <- c(
     "OpenAI",
     "Anthropic",
@@ -99,15 +107,7 @@ check_llm_api_keys <- function(verbose = TRUE) {
     "Together.ai",
     "TypeSafe"
   )
-  env_vars <- c(
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "GEMINI_API_KEY",
-    "VERTEX_API_KEY",
-    "TOGETHER_API_KEY",
-    "TYPESAFE_API_KEY"
-  )
-
+  env_vars <- unname(llm_api_key_variables)
 
   values <- vapply(
     env_vars,
