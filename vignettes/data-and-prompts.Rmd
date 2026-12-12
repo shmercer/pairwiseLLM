@@ -22,6 +22,172 @@ frame of texts; you will get pair rows, prompts, and modeling inputs. This page
 explains those transitions. Start with [Getting Started](getting-started.html)
 if you want to see the complete analysis before customizing it.
 
+## A fixed writing comparison from your own materials
+
+Suppose you want to compare how well three short proposals support a change to
+a school courtyard. Judge how specifically each writer connects an observation
+to the proposed change. The texts below are invented for this guide.
+The `pairwise_*()` functions in this example use the development package's Batch
+workflow.
+
+### Write the criterion and schedule both orders
+
+```{r fixed-writing-schedule}
+library(pairwiseLLM)
+
+responses <- data.frame(
+  item_id = c("001", "002", "003"),
+  text = c(
+    "Plant a tree by the benches. At lunch the benches are in full sun, so a tree would give students somewhere cool to sit.",
+    "Put more plants in the courtyard. Plants would make it nicer.",
+    "Move a bench under the covered walkway. When it rains, the benches get wet and people stand under the roof."
+  )
+)
+criterion <- data.frame(
+  trait_id = "evidence",
+  name = "Use of evidence",
+  description = "Prefer the proposal that most clearly connects a specific observation about the courtyard to its suggested change."
+)
+
+pair_set <- make_pairs(data.frame(ID = responses$item_id, text = responses$text))
+forward <- data.frame(
+  pair_id = paste0("p", seq_len(nrow(pair_set))),
+  pair_uid = paste0("p", seq_len(nrow(pair_set)), "-forward"),
+  left_item_id = pair_set$ID1,
+  right_item_id = pair_set$ID2,
+  trait_id = criterion$trait_id,
+  source_pair_uid = NA_character_,
+  is_reversal = FALSE
+)
+forward$presented_order <- Map(c, forward$left_item_id, forward$right_item_id)
+
+reverse <- forward
+reverse$pair_uid <- paste0(reverse$pair_id, "-reverse")
+reverse$source_pair_uid <- forward$pair_uid
+reverse$is_reversal <- TRUE
+reverse$presented_order <- lapply(forward$presented_order, rev)
+schedule <- rbind(forward, reverse)
+```
+
+The schedule is fixed before any judgments. Each `pair_id` occurs twice, once
+per presentation, and each `pair_uid` identifies one scheduled comparison. The
+original left and right IDs stay the same in both rows. `presented_order`
+records which text appears first and second. For `p1-reverse`, a first-position
+win means sample `"002"` won. Keep sample IDs as character strings to preserve
+their leading zeros.
+
+### Save the sources and configure the run
+
+The code uses a temporary directory for rendering. To keep a study, set
+`study_dir` to a new folder in your project before running this block. Keep the
+source files at their original paths for submission and collection.
+
+```{r fixed-writing-sources}
+study_dir <- tempfile("courtyard-study-")
+dir.create(study_dir)
+
+responses_path <- file.path(study_dir, "responses.jsonl")
+pairs_path <- file.path(study_dir, "pairs.jsonl")
+criteria_path <- file.path(study_dir, "criteria.json")
+prompt_path <- file.path(study_dir, "prompt.txt")
+
+write_pairwise_responses(responses, responses_path)
+write_pairwise_pairs(schedule, pairs_path)
+jsonlite::write_json(
+  list(schema_version = 1L, criteria = criterion),
+  criteria_path, auto_unbox = TRUE
+)
+write_pairwise_template(pairwise_template(paste(
+  "Compare two answers to: What change should our school make to its courtyard?",
+  "Choose the better-supported proposal using this criterion:", "{{ criterion }}",
+  "First sample:", "{{ first_response }}",
+  "Second sample:", "{{ second_response }}",
+  "{{ output_instructions }}", sep = "\n\n"
+)), prompt_path)
+
+spec <- pairwise_spec(
+  provider = "anthropic", endpoint = "messages", model = "claude-haiku-5-5",
+  input = responses_path, criteria = criteria_path, pairs = pairs_path,
+  prompt = pairwise_prompt(
+    file = prompt_path, structured_output = "native",
+    native_mechanism = "anthropic.messages.output_config.format"
+  ),
+  generation = pairwise_generation(max_output_tokens = 2048L),
+  execution = pairwise_execution(mode = "batch_native", cache_policy = "off")
+)
+```
+
+These steps write local files and check the configuration in R. For offline
+Batch preparation, run the next block yourself with a compatible JudgmentLLM
+installation for ordinary Anthropic Batch. See `?pairwisellm_backend` for how
+pairwiseLLM finds that installation and `?prepare_pairwise_batch` for supported
+settings. Preparation and local status need no provider credentials and make
+no provider requests.
+
+```{r fixed-writing-prepare, eval=FALSE}
+prepared <- prepare_pairwise_batch(
+  spec, schedule, run_id = "courtyard-evidence", store = file.path(study_dir, "batch"),
+  backend_pin = "anthropic_comparative_ordinary"
+)
+saveRDS(list(reference = prepared$reference, schedule = schedule),
+        file.path(study_dir, "study.rds"))
+```
+
+In a fresh R session with the same installation available, set `study_dir` to
+your study folder and reopen the saved reference for local status.
+
+```{r fixed-writing-status, eval=FALSE}
+library(pairwiseLLM)
+saved <- readRDS(file.path(study_dir, "study.rds"))
+pairwise_batch_status(saved$reference)$data$batch$accepted_jobs
+```
+
+Expect zero accepted jobs after preparation. Keep the saved R reference, the
+schedule in its original row order, the sources and the Batch folder. If you
+choose to collect judgments on the supported Linux route,
+`submit_pairwise_batch()` sends the prepared work and `collect_pairwise_batch()`
+contacts the provider to read the original job. These steps require authorized
+provider access, and submitting may incur charges. Follow their help pages with
+the saved reference and original schedule, and keep the submission result for
+collection. After an interruption, check the original run before taking any
+further action. Use `import_pairwise_batch_results()` to inspect locally saved
+results. To reopen a specific saved result cut, supply the original schedule,
+the preparation `reference` and the saved `result_cut`. Check
+`scientific$status` for gaps and use the admitted `model` rows for analysis.
+
+### Try the analysis with illustrative winners
+
+The six winners below are hand-assigned to demonstrate the calculation. In a
+collected study, pass the imported `model` rows to `build_bt_data()` instead.
+Here each winner is a sample ID even when its presentation position changes.
+
+```{r fixed-writing-analysis}
+illustrative <- data.frame(
+  ID1 = schedule$left_item_id,
+  ID2 = schedule$right_item_id,
+  better_id = c("001", "001", "003", "001", "001", "003")
+)
+illustrative_bt <- build_bt_data(illustrative)
+illustrative_bt
+```
+
+`result` is 1 for a win by `object1` and 0 for a win by `object2`. Here those
+objects follow the original left and right IDs. With the optional `brglm2`
+package installed, a Firth Bradley–Terry fit gives relative scores even when
+a sample wins or loses every comparison.
+
+```{r fixed-writing-fit, eval=requireNamespace("brglm2", quietly=TRUE)}
+illustrative_fit <- fit_bt_model(illustrative_bt, engine = "brglm2", verbose = FALSE)
+summarize_bt_fit(illustrative_fit)[, c("ID", "theta", "se")]
+```
+
+Higher `theta` means stronger performance on this criterion. The six invented
+judgments illustrate scoring and the standard error column (`se`). A study
+needs adequate comparisons that connect all samples after missing or failed
+judgments are accounted for. Presenting both orders lets you check for changes
+when texts swap positions. This example is too small to estimate position bias
+or support conclusions about writing quality.
+
 ## Bring a spreadsheet or data frame
 
 Use one row per writing sample. Keep a unique, non-missing character ID for each
