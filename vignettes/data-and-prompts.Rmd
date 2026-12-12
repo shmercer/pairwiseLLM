@@ -12,6 +12,7 @@ vignette: >
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+study_dir <- tempfile("courtyard-study-")
 ```
 
 This article follows data from source samples to modeling inputs and shows how prompt templates are
@@ -78,13 +79,22 @@ their leading zeros.
 
 ### Save the sources and configure the run
 
-The code uses a temporary directory for rendering. To keep a study, set
-`study_dir` to a new folder in your project before running this block. Keep the
-source files at their original paths for submission and collection.
+When following the guide in R, start in your project directory and run this
+assignment before saving the sources. It selects a new folder called
+`courtyard-study` inside your project. If you choose a different folder name,
+use it again when reopening the study. Rendering this vignette uses a temporary
+folder.
+
+```{r fixed-writing-project, eval=FALSE}
+study_dir <- file.path(getwd(), "courtyard-study")
+```
+
+Keep the source files at their original paths for submission and collection.
 
 ```{r fixed-writing-sources}
-study_dir <- tempfile("courtyard-study-")
-dir.create(study_dir)
+if (!dir.create(study_dir, showWarnings = FALSE)) {
+  stop("Choose a new study folder in an existing, writable project directory.")
+}
 
 responses_path <- file.path(study_dir, "responses.jsonl")
 pairs_path <- file.path(study_dir, "pairs.jsonl")
@@ -133,11 +143,12 @@ saveRDS(list(reference = prepared$reference, schedule = schedule),
         file.path(study_dir, "study.rds"))
 ```
 
-In a fresh R session with the same installation available, set `study_dir` to
-your study folder and reopen the saved reference for local status.
+Start a fresh R session in the same project directory with the same installation
+available. Reopen the saved reference for local status.
 
 ```{r fixed-writing-status, eval=FALSE}
 library(pairwiseLLM)
+study_dir <- file.path(getwd(), "courtyard-study")
 saved <- readRDS(file.path(study_dir, "study.rds"))
 pairwise_batch_status(saved$reference)$data$batch$accepted_jobs
 ```
