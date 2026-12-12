@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: 43c2106c5e9e33553333e800bfbc4b22 -->
+<!-- README-source-md5: 3f7a2170f0d59c92dfc427f917b5423a -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -61,6 +61,21 @@ reopening. Follow the [separate research cut
 workflow](dev/migration/p3-decisions-recovery.md#publish-a-separate-research-cut)
 for the verified JudgmentLLM wheel and source and destination
 requirements.
+
+For a verified comparative cut already imported into R, summarize usage
+before joining to scientific rows. Grouped traits can share one physical
+attempt.
+
+``` r
+# cut is the result of import_pairwise_batch_results() or
+# import_pairwise_decisions_result_cut() on your original run.
+usage <- pairwise_request_usage(cut)
+pairwise_request_usage_summary(usage)
+```
+
+The summary shows known token sums and how many attempts lack each
+counter. It preserves reported zeroes and counts charges by exact amount
+and currency, with separate tables for reported and estimated charges.
 
 ## Installation
 

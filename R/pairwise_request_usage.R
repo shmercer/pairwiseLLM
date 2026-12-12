@@ -10,7 +10,8 @@
 #'   or Decisions `audit$questions` to trace attempts across dispositions.
 #'   `store`, `run_id` and `bundle_id` identify the source cut when retained.
 #'   Grouped scientific rows can share an attempt. Batch members can share a
-#'   `submission_id`. Sum counters on the usage table before joining.
+#'   `submission_id`. Use [pairwise_request_usage_summary()] on the usage
+#'   table before joining.
 #' @details The accessor uses the verified member receipts or selected physical
 #'   Decisions usage already in memory. It makes no file or backend calls.
 #'   Token counters are numeric. `NA` means unavailable and `0` is a reported
@@ -71,8 +72,7 @@ pairwise_request_usage <- function(imported) {
     usage_source = field("usage", "usage_source")
   )
   count <- function(value) if (pairwise_batch_count(value)) as.numeric(value) else NA_real_
-  for (key in c("input_tokens", "output_tokens", "total_tokens", "reasoning_tokens",
-                "cache_read_tokens", "cache_write_tokens", "semantics_version")) {
+  for (key in c(pairwise_usage_counters, "semantics_version")) {
     out[[key]] <- field("usage", key, count, NA_real_)
   }
   for (key in c("reported_cost", "estimated_cost")) {
@@ -83,6 +83,80 @@ pairwise_request_usage <- function(imported) {
   out$screened_response_available <- vapply(records, `[[`, logical(1L), "screened")
   out$full_response_available <- vapply(records, `[[`, logical(1L), "full")
   out
+}
+
+pairwise_usage_counters <- c("input_tokens", "output_tokens", "total_tokens",
+                             "reasoning_tokens", "cache_read_tokens", "cache_write_tokens")
+
+#' Summarize physical request usage for one comparative cut
+#'
+#' @param usage The unjoined table from [pairwise_request_usage()] for one
+#'   verified comparative import.
+#' @return A list with `n_attempts`, a `tokens` tibble, separate
+#'   `reported_charges` and `estimated_charges` tibbles, and a
+#'   `charge_coverage` tibble. For each token counter, `known_total` sums the
+#'   values from attempts reporting that counter and is `NA` when none do.
+#'   `n_attempts_reporting` and `n_attempts_missing` show coverage. A known
+#'   total of zero and a partial sum both retain their coverage counts.
+#'   `total_tokens` uses the provider's total counter. Cache and reasoning
+#'   counters can overlap other counters.
+#'
+#'   The charge tables count attempts by exact decimal amount and currency
+#'   without converting or adding amounts. Charge coverage counts attempts
+#'   with and without both fields, separately for reported and estimated
+#'   charges.
+#' @details Each physical attempt contributes once, even if it produced
+#'   multiple scientific rows or its usage is identical to another attempt's.
+#'   The summary uses only the table in memory. Use one cut per run for
+#'   accounting because cuts of the same run can contain the same attempts.
+#' @examplesIf FALSE
+#' # Reopen the named cut using its saved Batch reference and original pairs.
+#' cut <- import_pairwise_batch_results(pairs, reference = reference, result_cut = saved_cut)
+#' usage <- pairwise_request_usage(cut)
+#' pairwise_request_usage_summary(usage)
+#' @family request usage
+#' @export
+pairwise_request_usage_summary <- function(usage) {
+  cost_fields <- c("reported_cost", "estimated_cost")
+  required <- c(pairwise_usage_counters, cost_fields, paste0(cost_fields, "_currency"))
+  if (!is.data.frame(usage) || !all(required %in% names(usage))) {
+    pairwise_config_error("usage", "supply the unjoined table from pairwise_request_usage()")
+  }
+
+  n_attempts <- nrow(usage)
+  counters <- usage[pairwise_usage_counters]
+  reporting <- colSums(!is.na(counters))
+  known_total <- colSums(counters, na.rm = TRUE)
+  known_total[reporting == 0L] <- NA_real_
+  tokens <- tibble::tibble(
+    counter = pairwise_usage_counters,
+    known_total = unname(known_total),
+    n_attempts_reporting = unname(reporting),
+    n_attempts_missing = unname(n_attempts - reporting)
+  )
+
+  charge_counts <- function(field) {
+    charges <- tibble::tibble(amount = usage[[field]],
+                              currency = usage[[paste0(field, "_currency")]])
+    known <- !is.na(charges$amount) & !is.na(charges$currency)
+    groups <- vctrs::vec_group_loc(charges[known, ])
+    groups$key$n_attempts <- lengths(groups$loc)
+    groups$key
+  }
+  reported <- charge_counts("reported_cost")
+  estimated <- charge_counts("estimated_cost")
+  known_charges <- c(sum(reported$n_attempts), sum(estimated$n_attempts))
+  list(
+    n_attempts = n_attempts,
+    tokens = tokens,
+    reported_charges = reported,
+    estimated_charges = estimated,
+    charge_coverage = tibble::tibble(
+      charge = c("reported", "estimated"),
+      n_attempts_reporting = known_charges,
+      n_attempts_missing = n_attempts - known_charges
+    )
+  )
 }
 
 pairwise_batch_usage_record <- function(member) {

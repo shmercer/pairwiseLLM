@@ -88,6 +88,11 @@ test_that("Decisions usage follows the physical request shared by two questions"
   expect_true(usage$screened_response_available)
   expect_false(usage$full_response_available)
   expect_false(usage$visible_output_available)
+  totals <- pairwise_request_usage_summary(usage)
+  expect_identical(totals$n_attempts, 1L)
+  expect_identical(totals$tokens$known_total, c(25, 0, 25, NA, NA, NA))
+  expect_equal(totals$tokens$n_attempts_reporting, c(1, 1, 1, 0, 0, 0))
+  expect_equal(totals$charge_coverage$n_attempts_missing, c(1, 1))
 
   p$selected_usage$attempt_id <- "another-attempt"
   p$retained_kind <- "original"
@@ -103,6 +108,12 @@ test_that("Decisions usage follows the physical request shared by two questions"
   expect_false(pairwise_request_usage(cut)$full_response_available)
   cut$audit$physical <- list()
   expect_identical(pairwise_request_usage(cut), usage[0, ])
+  empty <- pairwise_request_usage_summary(pairwise_request_usage(cut))
+  expect_identical(empty$n_attempts, 0L)
+  expect_true(all(is.na(empty$tokens$known_total)))
+  expect_equal(empty$tokens$n_attempts_missing, rep(0, 6L))
+  expect_equal(nrow(empty$reported_charges), 0L)
+  expect_equal(nrow(empty$estimated_charges), 0L)
 })
 
 test_that("expanded grouped crosswalks are rejected before querying a run", {

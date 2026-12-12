@@ -101,17 +101,21 @@ test_that("research replay retains the accepted import and exact v1.6.0 binary r
 test_that("Batch usage counts equal counters once per distinct member attempt", {
   fixture <- p2_research_fixture(withr::local_tempdir(), edit = function(audit) {
     artifact <- list(sha256 = strrep("c", 64L), byte_length = 12L, relative_path = "retained.json")
-    for (i in 1:2) {
+    for (i in 1:3) {
       member <- audit$members[[i]]$preparation
       identity <- c(member[c("run_id", "request_uid", "attempt_id")],
                     list(submission_id = "job-1", observation_id = paste0("observation-", i)))
-      usage <- c(identity, list(usage_source = "synthetic.reported_usage", semantics_version = 1L,
-        input_tokens = 12L, output_tokens = 3L, cache_read_tokens = 0L))
+      usage <- c(identity, list(usage_source = "synthetic.reported_usage", semantics_version = 1L))
+      if (i <= 2L) {
+        usage <- c(usage, list(input_tokens = 12L, output_tokens = 3L, cache_read_tokens = 0L,
+          reported_cost = list(amount = "0.00", currency = "USD"),
+          estimated_cost = list(amount = "0.0123", currency = "USD")))
+      } else {
+        usage$reported_cost <- list(amount = "0.00", currency = "EUR")
+      }
       audit$members[[i]]$evidence <- list(identity = identity, member_key = member$member_key,
         usage = usage, disposition = "redacted", retained = artifact)
     }
-    audit$members[[1L]]$evidence$usage$reported_cost <- list(amount = "0.00", currency = "USD")
-    audit$members[[2L]]$evidence$usage$estimated_cost <- list(amount = "0.0123", currency = "USD")
     audit$members[[2L]]$evidence$disposition <- "exact"
     audit$members[[2L]]$evidence$original <- artifact[c("sha256", "byte_length")]
     audit
@@ -131,17 +135,29 @@ test_that("Batch usage counts equal counters once per distinct member attempt", 
   expect_identical(usage$output_tokens, c(3, 3, NA, NA, NA))
   expect_identical(usage$cache_read_tokens, c(0, 0, NA, NA, NA))
   expect_true(all(is.na(usage$total_tokens)))
-  expect_identical(usage$reported_cost, c("0.00", rep(NA_character_, 4L)))
-  expect_identical(usage$estimated_cost, c(NA_character_, "0.0123", rep(NA_character_, 3L)))
+  expect_identical(usage$reported_cost, c(rep("0.00", 3L), rep(NA_character_, 2L)))
+  expect_identical(usage$estimated_cost, c(rep("0.0123", 2L), rep(NA_character_, 3L)))
   expect_identical(usage$reported_cost_currency[1L], "USD")
   expect_identical(usage$submission_id[1:2], rep("job-1", 2L))
   expect_identical(usage$observation_id[1:2], paste0("observation-", 1:2))
-  expect_identical(usage$screened_response_available, c(TRUE, TRUE, FALSE, FALSE, FALSE))
+  expect_identical(usage$screened_response_available, c(TRUE, TRUE, TRUE, FALSE, FALSE))
   expect_identical(usage$full_response_available, c(FALSE, TRUE, FALSE, FALSE, FALSE))
   expect_false(any(usage$visible_output_available))
   expect_identical(usage$request_uid[match(cut$model$attempt_id, usage$attempt_id)], cut$model$request_uid)
   expect_identical(usage$store, rep(cut$provenance$store, 5L))
   expect_identical(usage$bundle_id, rep(cut$provenance$manifest$bundle_id, 5L))
+  totals <- pairwise_request_usage_summary(usage)
+  expect_identical(totals$n_attempts, 5L)
+  expect_identical(totals$tokens$known_total, c(24, 6, NA, NA, 0, NA))
+  expect_equal(totals$tokens$n_attempts_reporting, c(2, 2, 0, 0, 2, 0))
+  expect_equal(totals$tokens$n_attempts_missing, c(3, 3, 5, 5, 3, 5))
+  expect_identical(totals$reported_charges,
+                   tibble::tibble(amount = c("0.00", "0.00"), currency = c("USD", "EUR"),
+                                  n_attempts = c(2L, 1L)))
+  expect_identical(totals$estimated_charges,
+                   tibble::tibble(amount = "0.0123", currency = "USD", n_attempts = 2L))
+  expect_equal(totals$charge_coverage$n_attempts_reporting, c(3, 2))
+  expect_equal(totals$charge_coverage$n_attempts_missing, c(2, 3))
   usage$store[] <- NA_character_
   expect_identical(pairwise_request_usage(replay), usage)
   expect_error(pairwise_request_usage(trimmed), "include_audit = TRUE", class = "pairwisellm_invalid_spec")
