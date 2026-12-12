@@ -163,3 +163,155 @@ test_that("installed local Anthropic receipt recovery preserves the original Bat
 test_that("one installed Anthropic lifecycle console recovers and reopens the original Batch", {
   p4_check_anthropic_receipt_recovery(lifecycle = TRUE)
 })
+
+test_that("installed ordinary Batch seals and reopens researcher-authored materials", {
+  folder <- withr::local_tempdir(pattern = "Garden essay study ")
+  sources <- file.path(folder, "materials")
+  dir.create(sources)
+  paths <- setNames(file.path(sources, c("criteria.json", "prompt.txt", "essays.jsonl", "pairs.jsonl")),
+                    c("criteria", "template", "input", "pairs"))
+  criteria <- data.frame(
+    trait_id = c("soil_evidence", "maintenance_plan"),
+    name = c("Soil evidence", "Maintenance plan"),
+    description = c("Support the proposal with an observation about soil drainage.",
+                    "Explain who will do the garden work during summer.")
+  )
+  essays <- c("The school should plant a rain garden. Water pools beside the gym after storms.",
+              "A rain garden would look good. The garden club could weed it every Friday in July.")
+  task <- "Compare essays written in response to: Should our school plant a rain garden?"
+  jsonlite::write_json(list(schema_version = 1L, criteria = criteria), paths[["criteria"]],
+                       auto_unbox = TRUE)
+  write_pairwise_template(pairwise_template(paste(task, "Select the better essay on this criterion.",
+    "{{ criterion }}", "{{ first_response }}", "{{ second_response }}", "{{ output_instructions }}",
+    sep = "\n\n")), paths[["template"]])
+  write_pairwise_responses(data.frame(item_id = c("001", "002"), text = essays), paths[["input"]])
+  pairs <- rbind(p2_schedule(criteria$trait_id[1L], 2L), p2_schedule(criteria$trait_id[2L], 1L))
+  pairs$pair_uid[3L] <- "003"
+  write_pairwise_pairs(pairs, paths[["pairs"]])
+  model <- "claude-haiku-5-5"
+  spec <- pairwise_spec("anthropic", "messages", model, paths[["input"]], paths[["criteria"]],
+    paths[["pairs"]], prompt = pairwise_prompt(file = paths[["template"]], structured_output = "native",
+      native_mechanism = "anthropic.messages.output_config.format"),
+    generation = pairwise_generation(max_output_tokens = 512L),
+    execution = pairwise_execution(mode = "batch_native", cache_policy = "off"), capture = "full")
+  fixture <- p4_anthropic_fixture(folder, model, Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LIFECYCLE"),
+    Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LIFECYCLE_SOURCE"), study = list(spec = spec, pairs = pairs))
+  withr::local_envvar(c(PAIRWISELLM_BACKEND = fixture$console, ANTHROPIC_API_KEY = NA_character_))
+  withr::local_options(list(pairwisellm.backend = NULL))
+  store <- file.path(folder, "store")
+  prepared <- prepare_pairwise_batch(spec, pairs, "001", store)
+  ref <- prepared$reference
+  expect_identical(ref$backend, read_backend_pin()$anthropic_comparative_lifecycle)
+  publish <- function() import_pairwise_batch_results(pairs, ref$run_id, ref$store,
+                                                       ref$source_manifest_sha256)
+  pending <- publish()
+  expect_identical(pending$scientific$status, rep("missing", 3L))
+  run_dir <- dirname(dirname(dirname(pending$provenance$manifest_path)))
+  manifest_path <- file.path(run_dir, "manifest.json")
+  manifest <- jsonlite::read_json(manifest_path)
+  expect_identical(vapply(manifest$traits, `[[`, "", "trait_id"), criteria$trait_id)
+  wire <- pairwiseLLM:::pairwise_spec_wire(spec)
+  materials <- pairwiseLLM:::pairwise_native_batch_source_commitments(wire)
+  source <- function(role) which(vapply(manifest$sources, `[[`, "", "role") == role)
+  criterion <- source("criteria")
+  template <- source("template")
+  for (role in c("criteria", "template")) {
+    entry <- manifest$sources[[source(role)]]
+    expect_identical(entry$raw_sha256, p2_manifest_sha(paths[[role]]))
+    expect_identical(entry$original_location, normalizePath(paths[[role]], mustWork = TRUE))
+  }
+  verify <- function(changed) pairwiseLLM:::pairwise_verify_native_batch_manifest(changed, ref$kind, materials)
+  changed <- manifest
+  changed$sources[[criterion]]$role <- "template"
+  expect_error(verify(changed), "sealed criteria and template sources")
+  changed <- manifest
+  bytes <- c("raw_sha256", "byte_length", "snapshot")
+  changed$sources[[template]][bytes] <- manifest$sources[[criterion]][bytes]
+  expect_error(verify(changed), "sealed criteria and template sources")
+  changed <- manifest
+  changed$sources[[template]]$snapshot$sha256 <- strrep("0", 64L)
+  expect_error(verify(changed), "sealed criteria and template sources")
+  changed <- manifest
+  changed$sources[[criterion]]$original_location <- paths[["template"]]
+  expect_error(verify(changed), "sealed criteria and template sources")
+  changed$sources[[criterion]]$source_id <- manifest$sources[[template]]$source_id
+  original_manifest <- readBin(manifest_path, "raw", file.size(manifest_path))
+  writeLines(pairwise_encode_json(changed), manifest_path)
+  expect_error(pairwise_batch_status(ref))
+  writeBin(original_manifest, manifest_path)
+  expect_identical(p2_manifest_sha(manifest_path), ref$source_manifest_sha256)
+
+  input <- pending$audit$jobs[[1L]]$preparation$input
+  request_path <- file.path(run_dir, input$relative_path)
+  expect_identical(p2_manifest_sha(request_path), input$sha256)
+  request <- jsonlite::read_json(request_path)$requests
+  keys <- vapply(prepared$crosswalk, `[[`, "", "member_key")
+  expect_identical(vapply(request, `[[`, "", "custom_id"), keys)
+  for (i in seq_along(request)) {
+    params <- request[[i]]$params
+    prompt <- params$messages[[1L]]$content
+    expect_match(prompt, task, fixed = TRUE)
+    expect_match(prompt, paste0("Criterion ID: `", pairs$trait_id[i], "`"), fixed = TRUE)
+    expect_match(prompt, criteria$description[match(pairs$trait_id[i], criteria$trait_id)], fixed = TRUE)
+    position <- vapply(essays, function(text) as.integer(regexpr(text, prompt, fixed = TRUE)), 0L)
+    expect_true(all(position > 0L))
+    expect_identical(position[[1L]] > position[[2L]], pairs$is_reversal[i])
+    schema <- params$output_config$format$schema
+    expect_identical(schema$required, list("winner_id"))
+    expect_identical(schema$properties$winner_id$enum, list("essay_01", "essay_02"))
+    expect_false(schema$additionalProperties)
+  }
+
+  synthetic_key <- c(ANTHROPIC_API_KEY = "synthetic-anthropic-carrier-alpha-key")
+  writeLines("after_ordinary_create_binding", fixture$fault)
+  withr::with_envvar(synthetic_key, expect_error(submit_pairwise_batch(ref, pairs = pairs),
+    class = "pairwisellm_batch_submit_response_lost"))
+  unlink(fixture$fault)
+  displaced <- file.path(folder, "materials offline")
+  expect_true(file.rename(sources, displaced))
+  expect_false(any(file.exists(paths)))
+  expect_identical(jsonlite::parse_json(fixture$drive("body"))$requests, request)
+  sent <- list(c("LOOKUP", "anthropic"), c("POST", "/v1/messages/batches"))
+  expect_identical(fixture$events(), sent)
+  saved <- file.path(folder, "reference.rds")
+  output <- file.path(folder, "fresh.rds")
+  original <- list(reference = ref, pairs = pairs)
+  saveRDS(original, saved)
+  fresh <- function(expr) {
+    processx::run(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e",
+      paste("a <- commandArgs(TRUE); library(pairwiseLLM); s <- readRDS(a[1L]);",
+            "saveRDS(", expr, ", a[2L])"), saved, output),
+      env = c(fixture$env, PAIRWISELLM_BACKEND = fixture$console), timeout = 60000L)
+    readRDS(output)
+  }
+  proof <- fresh("recover_pairwise_batch_receipt(s$reference)")
+  expect_identical(proof$acceptance$create_receipt$remote_id, "msgbatch_1")
+  expect_identical(proof$source_manifest_sha256, ref$source_manifest_sha256)
+  expect_identical(pairwise_batch_status(ref)$crosswalk, prepared$crosswalk)
+  collect <- function(proof) collect_pairwise_batch(ref, credential = "ordinary", pairs = pairs,
+                                                     create_proof = proof, progress = FALSE)
+  wrong <- proof
+  wrong$acceptance$create_receipt$remote_id <- "msgbatch_wrong"
+  expect_error(collect(wrong), "original Anthropic create proof")
+  expect_identical(fixture$events(), sent)
+  expect_true(file.rename(displaced, sources))
+  fixture$drive("settle")
+  collected <- withr::with_envvar(synthetic_key, collect(proof))
+  expect_identical(collected$exit_status, 0L)
+  expect_identical(collected$data$create_proof_sha256, proof$create_proof_sha256)
+  settled <- publish()
+  original$cut <- verify_pairwise_batch_result_cut(ref, settled$provenance$manifest$bundle_id)
+  saveRDS(original, saved)
+  unlink(sources, recursive = TRUE)
+  expect_false(any(file.exists(paths)))
+  events <- fixture$events()
+  reopened <- fresh("import_pairwise_batch_results(s$pairs, reference = s$reference, result_cut = s$cut)")
+  expect_true(reopened$provenance$scientific_complete)
+  expect_identical(reopened$scientific, settled$scientific)
+  expect_identical(reopened$scientific$trait_id, pairs$trait_id)
+  expect_identical(reopened$scientific$winner_id, c("001", "001", "002"))
+  expect_identical(reopened$scientific$winner_pos, c(1L, 2L, 2L))
+  expect_identical(build_bt_data(reopened$model), p2_frozen_binary())
+  expect_identical(fixture$events(), events)
+  expect_identical(Filter(function(x) x[1L] == "POST", events), sent[2L])
+})

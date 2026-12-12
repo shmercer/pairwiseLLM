@@ -24,8 +24,8 @@ mechanism \code{"openai.responses.text.format"}, or \code{"claude-haiku-5-5"} or
 \code{"claude-sonnet-5-5"} on Anthropic Messages with mechanism
 \code{"anthropic.messages.output_config.format"}, or \code{"gemini-3.5-flash-lite"}
 or \code{"gemini-3.8-flash"} on Gemini Developer \code{"models.generate_content"}
-with mechanism \code{"gemini.generate_content.response_json_schema"}. Use the
-original #39 criterion and prompt files, explicit \code{"native"} output,
+with mechanism \code{"gemini.generate_content.response_json_schema"}. Supply a
+criteria document and a custom template file, explicit \code{"native"} output,
 cache \code{"off"} and independent forced choices. Use a 2,048-token cap for
 offline preparation and the ordinary OpenAI route. The ordinary Anthropic
 pin accepts 1 to 2,048 output tokens and optional adaptive reasoning with
@@ -67,6 +67,8 @@ Prepare and inspect a native comparative Batch locally
 Preparation invokes the installed CLI's offline Batch prepare
 once and publishes \code{pairwise-batch.json} in the new store after verifying
 its seal and all scheduled members through the public file-backed crosswalk.
+The preparation binds the exact criteria and template files supplied in
+the spec. Local status and saved-cut import use the sealed source receipts.
 OpenAI Responses and ordinary Anthropic Messages retain the original
 RunSpec in the private store for JudgmentLLM to verify.
 If interrupted, retain the store and inspect the supplied run ID with the

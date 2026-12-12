@@ -11,8 +11,8 @@ uses its normal discovery order and verifies the installed fingerprint for
 preparation, submit, local status, receipt recovery, collection and named cuts.
 
 The ordinary route accepts one original shard with 1–27 comparisons and
-at most 100,000 request bytes. Use the original #39 criterion and prompt
-files, independent forced choices, cache off and an explicit output cap of
+at most 100,000 request bytes. Supply a criteria document and custom
+template, independent forced choices, cache off and an explicit output cap of
 1–2,048 tokens. Keep the output together. Omit sampling, tier and account
 scope. Omit reasoning or supply a supported effort and adaptive mode
 through `pairwise_generation()`. Keep the original inputs and store for
