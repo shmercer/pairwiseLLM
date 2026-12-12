@@ -142,6 +142,7 @@ Collate:
     'btl_mcmc_stopping.R'
     'btl_mcmc_summaries.R'
     'btl_mcmc_theta_summary_stubs.R'
+    'check_setup.R'
     'core_budget.R'
     'cost_estimator.R'
     'custom_id.R'

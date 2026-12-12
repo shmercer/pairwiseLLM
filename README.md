@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: a2a968ccd0846b963f6b2894335fc518 -->
+<!-- README-source-md5: 43c2106c5e9e33553333e800bfbc4b22 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -200,6 +200,13 @@ controls can change; see [Backends and Tested Model
 Configurations](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html)
 for dated evidence and official catalogs. The package does not maintain
 an exhaustive model allowlist or a current pricing catalog.
+
+If you use a development workflow that calls JudgmentLLM, run
+`pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)` with your
+provider ID. It reports console discovery, version and reviewed build
+identity offline. It checks for nonblank API-key variables in your R
+session. Provider authentication and route access remain unknown. Use
+`?pairwiseLLM::check_setup` for options and diagnostic meanings.
 
 ### Decision models: a winner and two probabilities
 

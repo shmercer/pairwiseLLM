@@ -1,7 +1,15 @@
 # P1-A installed JudgmentLLM launcher
 
-Use `pairwisellm_backend()` to check an installed JudgmentLLM console. The
-function accepts an explicit path, the R option `pairwisellm.backend`,
+Use `pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)` for a local
+setup report. The report distinguishes console/version compatibility, a match
+to a reviewed installed payload, and API-key variable presence. Provider
+authentication and route access remain unknown. Use `details = TRUE` to see
+the resolved path and matching compatibility record names in the returned
+list. A version-only console can still pass `pairwisellm_backend()`. Select
+the reviewed build required by your workflow when exact identity is needed.
+
+`pairwisellm_backend()` checks the installed console version and returns the
+console path, version, and protocol schemas. Both functions accept an explicit path, the R option `pairwisellm.backend`,
 the environment variable `PAIRWISELLM_BACKEND`, or a console on `PATH`, in
 that order. The console and the R packages fs and processx are optional
 for scientific workflows. The Unix source build compiles a small launch

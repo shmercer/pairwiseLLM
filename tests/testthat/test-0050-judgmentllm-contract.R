@@ -317,3 +317,97 @@ test_that("grouped Decisions reject filelock 1.0.1 before launching or writing",
   }
   expect_identical(inventory(), before)
 })
+
+test_that("the setup report diagnoses missing, invalid and unavailable discovery", {
+  skip_if_not_installed("fs")
+  withr::local_options(pairwisellm.backend = NULL)
+  withr::local_envvar(c(PATH = withr::local_tempdir(), PAIRWISELLM_BACKEND = "",
+                        OPENAI_API_KEY = "synthetic-setup-key"))
+  expect_silent(value <- withVisible(check_setup(provider = "openai", quiet = TRUE)))
+  expect_false(value$visible)
+  expect_identical(value$value$backend$status, "missing")
+  expect_identical(value$value$build$status, "not_checked")
+  expect_identical(value$value$credentials$status, "present")
+
+  withr::local_envvar(PAIRWISELLM_BACKEND = "./private-path-sentinel")
+  expect_message(report <- check_setup(quiet = FALSE, details = TRUE), "PAIRWISELLM_BACKEND")
+  expect_identical(report$backend$status, "unusable")
+  expect_null(report$backend$executable)
+  expect_false(grepl("private-path-sentinel", report$backend$message, fixed = TRUE))
+
+  report <- with_mocked_bindings(
+    check_setup(quiet = TRUE),
+    requireNamespace = function(package, ...) FALSE,
+    .package = "base"
+  )
+  expect_identical(report$backend$status, "unusable")
+  expect_match(report$backend$message, "optional R package fs")
+  expect_identical(report$build$status, "not_checked")
+})
+
+test_that("setup distinguishes a wrong version from missing or unrecognized identity", {
+  pin <- read_backend_pin()
+  expected <- pin$openai_comparative_ordinary
+  version <- "0.1.0a2"
+  payload <- expected$package_payload_sha256
+  calls <- 0L
+  local_mocked_bindings(
+    find_backend_executable = function(executable) "/resolved/judgmentllm",
+    run_backend_process = function(executable, args, timeout, max_output_bytes) {
+      expect_identical(executable, "/resolved/judgmentllm")
+      expect_identical(timeout, 5)
+      expect_identical(max_output_bytes, 4096L)
+      if (identical(args, "--version")) {
+        return(list(status = 0L, stdout = paste("judgmentllm", version)))
+      }
+      calls <<- calls + 1L
+      expect_identical(args, c("installed-identity", "--json"))
+      list(status = 0L, stdout = jsonlite::toJSON(list(
+        schema_version = pin$schemas$control_envelope, command = "installed-identity",
+        status = "ok", error = NULL, run_id = NULL, run_status = NULL,
+        artifacts = stats::setNames(list(), character()),
+        data = list(installed_identity_version = expected$installed_identity_version,
+                    package_version = expected$version, package_payload_sha256 = payload)
+      ), auto_unbox = TRUE, null = "null"))
+    },
+    .package = "pairwiseLLM"
+  )
+  report <- check_setup(quiet = TRUE, details = TRUE)
+  expect_identical(report$backend$status, "incompatible")
+  expect_identical(report$backend$version, version)
+  expect_identical(report$backend$executable, "/resolved/judgmentllm")
+  expect_match(report$backend$message, expected$version, fixed = TRUE)
+  expect_identical(report$build$status, "not_checked")
+  expect_identical(calls, 0L)
+
+  version <- expected$version
+  expect_identical(check_setup(quiet = TRUE, details = TRUE)$build$roles,
+                   "openai_comparative_ordinary")
+  payload <- strrep("0", 64L)
+  report <- check_setup(quiet = TRUE)
+  expect_identical(report$backend$status, "available")
+  expect_identical(report$build$status, "unrecognized")
+  expect_null(report$build$package_payload_sha256)
+  payload <- "private-output-sentinel"
+  report <- check_setup(quiet = TRUE, details = TRUE)
+  expect_identical(report$build$status, "unavailable")
+  expect_false(grepl(payload, report$build$message, fixed = TRUE))
+})
+
+test_that("setup reports only selected credential presence and leaves access unknown", {
+  local_mocked_bindings(find_backend_executable = function(executable) {
+    stop(errorCondition("JudgmentLLM missing", class = "pairwisellm_backend_not_found",
+                        source = "`PATH`"))
+  }, .package = "pairwiseLLM")
+  withr::local_envvar(c(GOOGLE_API_KEY = "synthetic-setup-key", GEMINI_API_KEY = " \t ",
+                       VERTEX_API_KEY = "", OPENAI_API_KEY = "unselected-setup-key"))
+  messages <- capture_messages(report <- check_setup("gemini", quiet = FALSE))
+  expect_identical(report$credentials$presence, c(GOOGLE_API_KEY = TRUE, GEMINI_API_KEY = FALSE))
+  expect_identical(report$credentials$status, "present")
+  expect_identical(report$credentials$authentication, "unknown")
+  expect_identical(report$credentials$route_access, "unknown")
+  expect_false(any(grepl("setup-key|OPENAI_API_KEY", c(messages, capture.output(str(report))))))
+  expect_identical(check_setup("vertex", quiet = TRUE)$credentials$status, "missing")
+  expect_identical(check_setup("ollama", quiet = TRUE)$credentials$status, "not_applicable")
+  expect_identical(check_setup(quiet = TRUE)$credentials$status, "not_checked")
+})
