@@ -26,6 +26,45 @@ snapshots only for affected paths that existing evidence cannot establish.
 Record originating source/dependencies, seed, schema and input hash. Keep any
 synthetic evidence reproducible from the tag and separate from private data.
 
+## Researcher output by route
+
+The tagged R workflows expose visible output, structured judgements, and
+provider payloads through different fields. `pairwise_request_usage()` uses
+physical audit records from an existing JudgmentLLM Batch or Decisions import.
+Count or sum these rows before joining to scientific evidence. Join on
+`attempt_id` within the cut. The new table uses `input_tokens` and
+`output_tokens` for the backend's reported counters. Depending on the route,
+cache and reasoning tokens can already be included in a parent counter.
+
+| v1.6.0 route | Visible output or judgement | Provider payload and usage |
+| --- | --- | --- |
+| [OpenAI Chat Completions and Responses live][legacy-oai-live] | `content` is visible assistant text. `thoughts` holds available reasoning summaries separately. | `include_raw` adds the parsed `raw_response`. Usage is exposed as `prompt_tokens`, `completion_tokens` and `total_tokens`. |
+| [Anthropic Messages live][legacy-ant-live] and [Batch][legacy-ant-batch] | `content` and `thoughts` are separate. | Live can return parsed `raw_response`. Batch returns `batch_output_path` separately from `results`. Legacy `total_tokens` falls back to input plus output. The new view leaves an unreported total missing. |
+| [OpenAI Batch][legacy-oai-batch] | Parsed `content` and `thoughts` are separate. | The pipeline returns the downloaded `batch_output_path` separately from `results`. Parsed rows include the main counters and reported cache and reasoning details. |
+| [Gemini Developer live][legacy-gem-live] and [Batch][legacy-gem-batch] | `content` and `thoughts` are separate. Batch can also expose thought metadata. | Live can return parsed `raw_response`. Batch returns `batch_output_path` separately from `results`. Usage comes from Gemini `usageMetadata`. |
+| [OpenAI Decisions and TypeSafe Jev][legacy-decisions] | Structured choice, both probabilities and independent `decision_confidence` are separate fields. | Successful `raw_response` capture is optional and failures are retained in memory. [Bulk journals][legacy-bulk] persist raw responses only with opt-in. Usage and attempt diagnostics are separate from scientific probabilities. |
+| [Together.ai][legacy-together] and [Ollama][legacy-ollama] live | `content` carries visible text. | `include_raw` adds parsed `raw_response`. Together reads provider usage. Ollama exposes prompt and generation counts and derives their total. |
+
+In native comparative Batch, the audit can identify an existing screened
+member record or an exact retained payload. Grouped Decisions can identify a
+filtered replay or verify that the retained response is the original. A
+hash-only commitment establishes identity alone. The usage view leaves the
+standalone visible-output flag false and returns no response content, even
+when a retained artifact is available. Pricing estimates and reported charges
+have separate fields. Native winner-only imports supply the recorded winner
+and orientation, with unavailable probabilities and confidence left missing.
+
+[legacy-oai-live]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/openai_live.R#L82-L104
+[legacy-ant-live]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/anthropic_live.R#L545-L577
+[legacy-ant-batch]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/anthropic_batch_api.R#L1126-L1166
+[legacy-oai-batch]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/openai_batch_api.R#L652-L668
+[legacy-gem-live]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/gemini_live.R#L501-L525
+[legacy-gem-batch]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/gemini_batch_api.R#L1492-L1512
+[legacy-decisions]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/decision_results.R#L93-L148
+[legacy-bulk]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/decision_bulk.R#L127-L155
+[legacy-together]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/together_live.R#L350-L370
+[legacy-ollama]: https://github.com/shmercer/pairwiseLLM/blob/v1.6.0/R/ollama_live.R#L315-L355
+
 ## Frozen Decisions contrast
 
 Carry the [static finding](inventory.md#frozen-decisions-contrast) into P2.

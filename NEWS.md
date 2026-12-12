@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* Use `pairwise_request_usage()` on an existing Batch or Decisions import to
+  retrieve physical attempt IDs, reported usage, and response availability
+  without reopening the cut (#352, #354).
 * Import a published grouped OpenAI Decisions cut in a fresh R session from
   one saved result reference. Save that reference to a separate file when
   importing from the original run reference and handoff digest. Zero, partial

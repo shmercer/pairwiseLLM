@@ -147,6 +147,7 @@ reference:
       - import_pairwise_batch_results
       - import_pairwise_decisions_results
       - import_pairwise_decisions_result_cut
+      - pairwise_request_usage
       - publish_pairwise_decisions_result_cut
       - recover_pairwise_decisions_result_cut
       - write_pairwise_decisions_schedule
