@@ -47,8 +47,9 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 single-shard Linux OpenAI Responses run for \code{"gpt-6-luna"} or
 \code{"gpt-6.1-terra"}. Use \code{"anthropic_comparative_ordinary"} for one
 Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
-original Anthropic create request to 100,000 bytes. The default uses the
-main offline preparation backend.}
+original Anthropic create request to 100,000 bytes. When omitted for
+Anthropic, the installed fingerprint selects a reviewed ordinary console.
+Use \code{"default"} explicitly for the earlier offline preparation path.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}

@@ -18,11 +18,10 @@
 #'   ordinary Batch wheel to import an earlier reference for the capped
 #'   OpenAI Responses Luna or Terra study route.
 #'   Use `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
-#'   route. Coordinate imports for stores prepared with either ordinary pin
-#'   select that pin by default.
-#'   Both verify the selected console's installed build fingerprint. Other
-#'   coordinate imports use the main backend by default. Omit `backend_pin`
-#'   with `reference`. The reference form uses the reviewed result reader.
+#'   route. Coordinate imports use the saved preparation to select the
+#'   ordinary route by default and verify the installed console for that route.
+#'   Other coordinate imports use the main backend by default. Omit
+#'   `backend_pin` with `reference`. The reference form uses the reviewed result reader.
 #' @param reference The saved preparation reference from [prepare_pairwise_batch()].
 #' @param result_cut The separate saved result-cut reference returned by
 #'   `verify_pairwise_batch_result_cut()`. Supply both references by name with
@@ -112,7 +111,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     bundle <- opened$bundle
     backend <- opened$backend
     ordinary <- identical(ref$backend, pin$openai_comparative_ordinary)
-    anthropic <- identical(ref$backend, pin$anthropic_comparative_ordinary)
+    anthropic <- pairwise_is_ordinary_anthropic_batch(ref, pin)
     reader_pin <- opened$pin
     run_status <- NULL
     manifest_path <- bundle$manifest_path
@@ -122,23 +121,30 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!pairwise_sha256(source_manifest_sha256)) {
       pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the sealed preparation")
     }
-    if (backend_pin == "default" && file.exists(file.path(pairwise_os_path(store), "pairwise-batch.json"))) {
+    ref <- NULL
+    if (backend_pin %in% c("default", "anthropic_comparative_ordinary") &&
+        file.exists(file.path(pairwise_os_path(store), "pairwise-batch.json"))) {
       ref <- tryCatch(pairwise_read_native_batch_ref(store),
                       pairwisellm_unverified_native_batch = function(e) NULL)
-      for (role in c("openai_comparative_ordinary", "anthropic_comparative_ordinary")) {
-        if (identical(ref$backend, pin[[role]])) backend_pin <- role
+    }
+    if (backend_pin == "default") {
+      if (identical(ref$backend, pin$openai_comparative_ordinary)) {
+        backend_pin <- "openai_comparative_ordinary"
+      } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
+        backend_pin <- "anthropic_comparative_ordinary"
       }
     }
     ordinary <- identical(backend_pin, "openai_comparative_ordinary")
     anthropic <- identical(backend_pin, "anthropic_comparative_ordinary")
+    checked <- if (anthropic) pairwise_check_anthropic_batch_backend(executable, pin, ref)
     backend <- switch(backend_pin,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin),
-      anthropic_comparative_ordinary = pairwise_check_anthropic_batch_backend(executable, pin),
+      anthropic_comparative_ordinary = checked$backend,
       pairwisellm_backend(executable))
     args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
     report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
     bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
-    reader_pin <- if (backend_pin == "default") pin$backend else pin[[backend_pin]]
+    reader_pin <- if (anthropic) checked$pin else if (ordinary) pin[[backend_pin]] else pin$backend
     run_status <- report$run_status
     manifest_path <- report$data$manifest_path
   }

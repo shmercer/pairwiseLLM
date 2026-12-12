@@ -10,9 +10,10 @@ submit_pairwise_batch(reference, executable = NULL, pairs = NULL)
 \item{reference}{The original reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}},
 retained outside the store with the original R schedule.}
 
-\item{executable}{Installed console from the \code{openai_comparative_ordinary}
-or \code{anthropic_comparative_ordinary} wheel in the package compatibility
-record. With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
+\item{executable}{Installed console from the \code{openai_comparative_ordinary},
+\code{anthropic_comparative_lifecycle} or earlier \code{anthropic_comparative_ordinary}
+wheel in the package compatibility record. With \code{NULL}, use the discovery
+order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
 Verify the wheel digest at installation.}
 
 \item{pairs}{The original scientific schedule, required for Anthropic

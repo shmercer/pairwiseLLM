@@ -1,7 +1,7 @@
-p4_anthropic_fixture <- function(folder, model) {
-  console <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_ORDINARY")
-  source <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_SOURCE")
-  skip_if(!all(nzchar(c(console, source))), "Supply the verified #210 installed console and source archive.")
+p4_anthropic_fixture <- function(folder, model,
+                                  console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_ORDINARY"),
+                                  source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_SOURCE")) {
+  skip_if(!all(nzchar(c(console, source))), "Supply the verified Anthropic console and source archive.")
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
   skip_if(!nzchar(system.file("tests", package = "pairwiseLLM")) ||
             isTRUE(getOption("pkgload.test")), "Requires installed pairwiseLLM with tests.")

@@ -23,9 +23,9 @@ retained outside the store with the original R schedule.}
 
 \item{executable}{Path to the installed JudgmentLLM console from the
 package compatibility record. Use \code{openai_comparative_ordinary} for
-ordinary OpenAI collection, \code{anthropic_comparative_ordinary} for ordinary
-Anthropic collection (or the recovery console from
-\code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}), \code{openai_comparative_collection} for sealed collection
+ordinary OpenAI collection, \code{anthropic_comparative_lifecycle} for Anthropic
+collection (or the earlier ordinary or recovery console for compatible
+saved references), \code{openai_comparative_collection} for sealed collection
 or \code{openai_comparative_progress} for sealed POSIX collection with progress.
 With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 

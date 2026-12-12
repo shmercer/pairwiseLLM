@@ -1,15 +1,29 @@
-pairwise_check_anthropic_batch_backend <- function(executable, pin) {
-  pairwise_check_batch_backend_identity(executable, pin, "anthropic_comparative_ordinary",
-                                        "ordinary Anthropic comparative Batch")$backend
+pairwise_anthropic_batch_roles <- function(pin, ref = NULL, legacy) {
+  lifecycle <- "anthropic_comparative_lifecycle"
+  if (is.null(pin[[lifecycle]])) return(legacy)
+  if (identical(ref$backend, pin[[lifecycle]])) lifecycle else c(legacy, lifecycle)
+}
+
+pairwise_is_ordinary_anthropic_batch <- function(ref, pin) {
+  pairwise_is_anthropic_batch(ref) &&
+    (identical(ref$backend, pin$anthropic_comparative_ordinary) ||
+     identical(ref$backend, pin$anthropic_comparative_lifecycle))
+}
+
+pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
+                                                    allow_legacy_preparation = FALSE) {
+  roles <- pairwise_anthropic_batch_roles(pin, ref, "anthropic_comparative_ordinary")
+  pairwise_check_batch_backend_identity(executable, pin, roles, "ordinary Anthropic comparative Batch",
+                                        allow_legacy_preparation = allow_legacy_preparation)
 }
 
 #' Recover the original Anthropic comparative Batch receipt locally
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   saved outside the execution store before submission.
-#' @param executable Installed console from the
-#'   `anthropic_comparative_create_proof_recovery` wheel in the package
-#'   compatibility record. With `NULL`, use the discovery order in
+#' @param executable Installed console from the `anthropic_comparative_lifecycle`
+#'   wheel or the earlier `anthropic_comparative_create_proof_recovery` wheel
+#'   for compatible saved references. With `NULL`, use the discovery order in
 #'   [pairwisellm_backend()]. Verify the wheel digest at installation.
 #' @return The complete accepted create proof, including
 #'   `acceptance$create_receipt` and `create_proof_sha256`. Save the proof with
@@ -36,14 +50,15 @@ recover_pairwise_batch_receipt <- function(reference, executable = NULL) {
     pairwise_config_error("reference", "supply an original Anthropic Messages comparative Batch reference")
   }
   pin <- read_backend_pin()
-  role <- "anthropic_comparative_create_proof_recovery"
-  if (is.null(pin[[role]])) {
+  legacy <- "anthropic_comparative_create_proof_recovery"
+  roles <- pairwise_anthropic_batch_roles(pin, ref, if (!is.null(pin[[legacy]])) legacy)
+  if (!length(roles)) {
     stop(errorCondition(
       "Local Anthropic Batch receipt recovery requires a reviewed JudgmentLLM pin.",
       class = "pairwisellm_batch_recovery_backend_unavailable"
     ))
   }
-  checked <- pairwise_check_batch_backend_identity(executable, pin, role,
+  checked <- pairwise_check_batch_backend_identity(executable, pin, roles,
                                                      "local Anthropic Batch receipt recovery")
   proof <- pairwise_anthropic_batch_proof(checked$backend, ref, checked$pin$create_proof_version)
   if (is.null(proof)) pairwise_native_batch_error("an accepted original Anthropic create proof")

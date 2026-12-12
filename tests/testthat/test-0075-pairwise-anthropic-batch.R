@@ -190,6 +190,18 @@ test_that("an uncertain Anthropic create remains unresolved on re-entry", {
     reopened <- import_pairwise_batch_results(pairs, executable = reader, reference = old, result_cut = saved)
     expect_identical(reopened$scientific, empty$scientific)
   }
+  lifecycle <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LIFECYCLE")
+  if (nzchar(lifecycle)) {
+    bundle_id <- empty$provenance$manifest$bundle_id
+    saved <- verify_pairwise_batch_result_cut(old, bundle_id, console)
+    expect_error(import_pairwise_batch_results(pairs, executable = lifecycle, reference = old,
+                                               result_cut = saved), "verified result cut")
+    selected <- verify_pairwise_batch_result_cut(old, bundle_id, lifecycle)
+    reopened <- import_pairwise_batch_results(pairs, executable = lifecycle, reference = old,
+                                               result_cut = selected)
+    expect_identical(reopened$scientific, empty$scientific)
+    expect_identical(reopened$provenance$preparation_backend, old$backend)
+  }
   prepared <- prepare_pairwise_batch(fixture$spec, pairs, "001", file.path(folder, "store"), console,
                                      backend_pin = "anthropic_comparative_ordinary")
   ref <- prepared$reference

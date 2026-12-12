@@ -53,11 +53,10 @@ committed companion byte.}
 ordinary Batch wheel to import an earlier reference for the capped
 OpenAI Responses Luna or Terra study route.
 Use \code{"anthropic_comparative_ordinary"} for the bounded Haiku and Sonnet
-route. Coordinate imports for stores prepared with either ordinary pin
-select that pin by default.
-Both verify the selected console's installed build fingerprint. Other
-coordinate imports use the main backend by default. Omit \code{backend_pin}
-with \code{reference}. The reference form uses the reviewed result reader.}
+route. Coordinate imports use the saved preparation to select the
+ordinary route by default and verify the installed console for that route.
+Other coordinate imports use the main backend by default. Omit
+\code{backend_pin} with \code{reference}. The reference form uses the reviewed result reader.}
 
 \item{reference}{The saved preparation reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}.}
 
