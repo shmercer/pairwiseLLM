@@ -30,10 +30,8 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   pin <- read_backend_pin()
   roles <- "comparative_batch_result_reader"
   if (pairwise_is_anthropic_batch(ref)) {
-    roles <- "anthropic_comparative_ordinary"
-    if (!identical(ref$backend, pin$anthropic_comparative_ordinary)) {
-      roles <- c(roles, "comparative_batch_result_reader")
-    }
+    legacy <- c("anthropic_comparative_ordinary", if (!pairwise_is_ordinary_anthropic_batch(ref, pin)) roles)
+    roles <- pairwise_anthropic_batch_roles(pin, ref, legacy)
   }
   checked <- pairwise_check_batch_backend_identity(executable, pin, roles, "comparative Batch result cuts")
   expected <- checked$pin

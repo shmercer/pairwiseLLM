@@ -2,9 +2,10 @@
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
-#' @param executable Installed console from the `openai_comparative_ordinary`
-#'   or `anthropic_comparative_ordinary` wheel in the package compatibility
-#'   record. With `NULL`, use the discovery order in [pairwisellm_backend()].
+#' @param executable Installed console from the `openai_comparative_ordinary`,
+#'   `anthropic_comparative_lifecycle` or earlier `anthropic_comparative_ordinary`
+#'   wheel in the package compatibility record. With `NULL`, use the discovery
+#'   order in [pairwisellm_backend()].
 #'   Verify the wheel digest at installation.
 #' @param pairs The original scientific schedule, required for Anthropic
 #'   Messages. Its row order, occurrence IDs, presentation and lineage must
@@ -55,8 +56,9 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   pin <- read_backend_pin()
   if (anthropic) {
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
-    chosen <- pin$anthropic_comparative_ordinary
-    backend <- pairwise_check_anthropic_batch_backend(executable, pin)
+    checked <- pairwise_check_anthropic_batch_backend(executable, pin, ref)
+    chosen <- checked$pin
+    backend <- checked$backend
   } else {
     pairwise_require_ordinary_batch(ref)
     chosen <- pin$openai_comparative_ordinary
@@ -115,8 +117,10 @@ pairwise_check_ordinary_batch_backend <- function(executable, pin) {
                                         "ordinary comparative Batch")$backend
 }
 
-pairwise_check_batch_backend_identity <- function(executable, pin, role, purpose) {
-  pairwise_check_backend_identity(executable, pin, role, purpose, "pairwisellm_batch_backend")
+pairwise_check_batch_backend_identity <- function(executable, pin, role, purpose,
+                                                   allow_legacy_preparation = FALSE) {
+  pairwise_check_backend_identity(executable, pin, role, purpose, "pairwisellm_batch_backend",
+                                   allow_legacy_preparation = allow_legacy_preparation)
 }
 
 pairwise_batch_openai_key <- function() pairwise_batch_key("OPENAI_API_KEY")

@@ -173,7 +173,8 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     views <- lapply(pairs$pair_uid[1:2], function(id) preview_pairwise(study$spec, id, executable)$data)
     commands <- character()
     prepared <- prepare_pairwise_batch(study$spec, pairs, run_id, store, executable)
-    expect_identical(commands, c("--version", "batch prepare", "batch crosswalk"))
+    expect_identical(commands, c("--version", if (anthropic) "installed-identity --json",
+                                 "batch prepare", "batch crosswalk"))
     ref <- prepared$reference
     links <- prepared$crosswalk
     expect_identical(ref$run_id, run_id)

@@ -41,7 +41,8 @@ check_installed_backend <- function(executable, pin) {
   list(executable = executable, version = version, schemas = pin$schemas)
 }
 
-pairwise_check_backend_identity <- function(executable, pin, role, purpose, error_class) {
+pairwise_check_backend_identity <- function(executable, pin, role, purpose, error_class,
+                                             allow_legacy_preparation = FALSE) {
   expected <- lapply(role, function(name) pin[[name]])
   pin$backend <- expected[[1L]]
   backend <- check_installed_backend(executable, pin)
@@ -49,7 +50,11 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
   report <- tryCatch({
     result <- run_backend_process(backend$executable, c(command, "--json"),
                                   timeout = 5, max_output_bytes = 4096L)
-    if (identical(result$status, 0L)) parse_backend_control(result$stdout, command)
+    if (identical(result$status, 0L)) {
+      parse_backend_control(result$stdout, command)
+    } else if (allow_legacy_preparation && identical(result$status, 2L)) {
+      parse_backend_control(result$stdout, "unknown")
+    }
   }, pairwisellm_backend_process_error = function(e) NULL,
      pairwisellm_invalid_backend_control = function(e) NULL,
      pairwisellm_unsupported_backend_schema = function(e) NULL)
@@ -57,6 +62,14 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
                       "from judgmentllm-compatibility.json and select its console ",
                       "with `executable` or the pairwisellm.backend option.")
   data <- report$data
+  # Older offline preparation consoles predate installed-identity. Only their
+  # unknown-command response can select the version-only preparation path.
+  if (allow_legacy_preparation && identical(report$command, "unknown") &&
+      identical(report$status, "error") && identical(report$error$category, "usage") &&
+      is.null(report$run_id) && is.null(report$run_status) &&
+      !length(report$artifacts) && !length(data)) {
+    return(list(backend = backend, pin = NULL))
+  }
   if (!identical(report$status, "ok") || !is.null(report$error) ||
       !is.null(report$run_id) || !is.null(report$run_status) || length(report$artifacts) ||
       !any(vapply(expected, function(x) {

@@ -26,8 +26,9 @@
 #'   single-shard Linux OpenAI Responses run for `"gpt-6-luna"` or
 #'   `"gpt-6.1-terra"`. Use `"anthropic_comparative_ordinary"` for one
 #'   Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
-#'   original Anthropic create request to 100,000 bytes. The default uses the
-#'   main offline preparation backend.
+#'   original Anthropic create request to 100,000 bytes. When omitted for
+#'   Anthropic, the installed fingerprint selects a reviewed ordinary console.
+#'   Use `"default"` explicitly for the earlier offline preparation path.
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -64,10 +65,15 @@
 prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL,
                                    backend_pin = c("default", "openai_comparative_ordinary",
                                                    "anthropic_comparative_ordinary")) {
+  automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
   openai <- identical(role, "openai_comparative_ordinary")
-  anthropic <- identical(role, "anthropic_comparative_ordinary")
   wire <- pairwise_spec_wire(spec)
+  pin <- read_backend_pin()
+  checked <- if (automatic && identical(wire$provider, "anthropic")) {
+    pairwise_check_anthropic_batch_backend(executable, pin, allow_legacy_preparation = TRUE)
+  }
+  anthropic <- identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   route <- pairwise_native_batch_check_spec(wire, anthropic)
   run_id <- pairwise_value(run_id, "id", "run_id")
   schedule <- pairwise_batch_schedule(pairs)
@@ -77,7 +83,6 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_config_error("pairs", "supply the exact schedule written to the spec's pair source")
   }
 
-  pin <- read_backend_pin()
   backend <- if (openai) {
     pairwise_require_ordinary_batch(list(kind = route$kind))
     if (!wire$model %in% pairwise_ordinary_batch_models) {
@@ -89,7 +94,10 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     if (!identical(wire$provider, "anthropic") || !length(schedule) || length(schedule) > 27L) {
       pairwise_config_error("spec", "use Anthropic Messages with 1 to 27 scheduled comparisons")
     }
-    pairwise_check_anthropic_batch_backend(executable, pin)
+    checked <- checked %||% pairwise_check_anthropic_batch_backend(executable, pin)
+    checked$backend
+  } else if (!is.null(checked)) {
+    checked$backend
   } else {
     pairwisellm_backend(executable)
   }
@@ -135,7 +143,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
   ref <- list(kind = route$kind, schema_version = 1L,
-              backend = if (role == "default") pin$backend else pin[[role]],
+              backend = if (anthropic) checked$pin else if (openai) pin[[role]] else pin$backend,
               run_id = run_id, store = store,
               source_manifest_sha256 = source$sha256, schedule_sha256 = schedule_sha,
               crosswalk_sha256 = pairwise_native_batch_initial_sha(crosswalk, manifest, schedule_sha))
@@ -153,8 +161,8 @@ pairwise_batch_status <- function(reference, executable = NULL) {
   pin <- read_backend_pin()
   backend <- if (identical(ref$backend, pin$openai_comparative_ordinary)) {
     pairwise_check_ordinary_batch_backend(executable, pin)
-  } else if (identical(ref$backend, pin$anthropic_comparative_ordinary)) {
-    pairwise_check_anthropic_batch_backend(executable, pin)
+  } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
+    pairwise_check_anthropic_batch_backend(executable, pin, ref)$backend
   } else {
     pairwisellm_backend(executable)
   }
@@ -310,8 +318,7 @@ pairwise_read_native_batch_ref <- function(store) {
         identical(ref$backend, pin$previous_backends$gemini_preparation) ||
         (ref$kind %in% kinds[c("openai", "anthropic")] &&
          identical(ref$backend, pin$previous_backends$anthropic_preparation)) ||
-        (identical(ref$kind, kinds[["anthropic"]]) &&
-         identical(ref$backend, pin$anthropic_comparative_ordinary)) ||
+        pairwise_is_ordinary_anthropic_batch(ref, pin) ||
         (identical(ref$kind, kinds[["openai"]]) &&
          (identical(ref$backend, pin$previous_backends$openai_preparation) ||
           identical(ref$backend, pin$openai_comparative_ordinary)))) ||

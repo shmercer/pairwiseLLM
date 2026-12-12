@@ -2,12 +2,13 @@
 
 ## Ordinary submit, recover and collect
 
-The `anthropic_comparative_ordinary` pin records the exact merged
-[JudgmentLLM #210](https://github.com/shmercer/judgmentLLM/pull/210) archive,
-wheel and installed payload. Verify the wheel digest when installing it.
-Use that console for preparation, first submission and ordinary named cut
-verification. The R package checks its installed payload identity for these
-operations and for collection with the #210 console.
+The `anthropic_comparative_lifecycle` pin records the exact merged
+[JudgmentLLM #219](https://github.com/shmercer/judgmentLLM/pull/219) archive,
+wheel and installed payload shared with [rubricLLM #111](https://github.com/shmercer/rubricLLM/pull/111).
+Verify the wheel digest at installation. Select the console once with the
+`pairwisellm.backend` option, `PAIRWISELLM_BACKEND`, or `PATH`. The package
+uses its normal discovery order and verifies the installed fingerprint for
+preparation, submit, local status, receipt recovery, collection and named cuts.
 
 The ordinary route accepts one original shard with 1–27 comparisons and
 at most 100,000 request bytes. Use the original #39 criterion and prompt
@@ -21,15 +22,14 @@ original configuration and sealed sources.
 
 ```r
 prepared <- prepare_pairwise_batch(
-  spec, pairs, "study-001", "private-store",
-  executable = ordinary_console, backend_pin = "anthropic_comparative_ordinary"
+  spec, pairs, "study-001", "private-store"
 )
 original <- list(reference = prepared$reference, pairs = pairs)
 saveRDS(original, "study-001.rds")
 
 # With the original workspace-scoped ANTHROPIC_API_KEY configured in R
 submission <- submit_pairwise_batch(
-  original$reference, executable = ordinary_console, pairs = original$pairs
+  original$reference, pairs = original$pairs
 )
 if (!is.null(submission$data$create_proof)) {
   original$create_proof <- submission$data$create_proof
@@ -37,31 +37,23 @@ if (!is.null(submission$data$create_proof)) {
 }
 ```
 
-After a lost submit reply, reopen the original reference in a fresh R process
-and use the console pinned under `anthropic_comparative_create_proof_recovery`.
-This role records the exact merged archive, wheel and installed payload for
-[JudgmentLLM #216](https://github.com/shmercer/judgmentLLM/pull/216).
-Verify the recovery wheel digest at installation.
-The read uses only the saved reference and original store. A committed
+After a lost submit reply, reopen the original reference in a fresh R process.
+Recovery uses the same installed console, the saved reference and the original store. A committed
 acknowledgment can be recovered before local status shows an accepted job.
 Unresolved, contradictory or missing evidence raises an error. Save the
 complete accepted proof outside the store.
 
 ```r
 original <- readRDS("study-001.rds")
-original$create_proof <- recover_pairwise_batch_receipt(
-  original$reference, executable = recovery_console
-)
+original$create_proof <- recover_pairwise_batch_receipt(original$reference)
 saveRDS(original, "study-001.rds")
 ```
 
-Collect separately with the original schedule and credential. Use the
-recovery console for a proof recovered this way, or the #210 ordinary console
-for a proof returned by the original #210 submission workflow.
+Collect separately with the original schedule, proof and credential.
 
 ```r
 collection <- collect_pairwise_batch(
-  original$reference, executable = recovery_console, credential = "ordinary",
+  original$reference, credential = "ordinary",
   pairs = original$pairs, create_proof = original$create_proof, wait_seconds = 60
 )
 ```
@@ -77,25 +69,22 @@ proof for later calls.
 
 ## Publish and reopen a named cut
 
-The coordinate import below publishes a cut and its crosswalk. For a run
-prepared with an earlier compatible pin, set the ordinary Anthropic pin
-explicitly as shown. Save each chosen result-cut reference separately from
-the preparation and create proof.
+After collection, explicitly publish an audit cut and its crosswalk with
+coordinate import. Save the verified result-cut reference separately from
+the preparation reference and create proof.
 
 ```r
 ref <- original$reference
 published <- import_pairwise_batch_results(
-  original$pairs, ref$run_id, ref$store, ref$source_manifest_sha256,
-  executable = ordinary_console, backend_pin = "anthropic_comparative_ordinary"
+  original$pairs, ref$run_id, ref$store, ref$source_manifest_sha256
 )
 cut_ref <- verify_pairwise_batch_result_cut(
-  ref, published$provenance$manifest$bundle_id, executable = ordinary_console
+  ref, published$provenance$manifest$bundle_id
 )
 saveRDS(cut_ref, "study-001-cut.rds")
 
 cut <- import_pairwise_batch_results(
-  original$pairs, reference = ref, result_cut = readRDS("study-001-cut.rds"),
-  executable = ordinary_console
+  original$pairs, reference = ref, result_cut = readRDS("study-001-cut.rds")
 )
 ```
 
@@ -105,6 +94,17 @@ rows follow the original, reversed and repeated schedule occurrences, with
 the supplied winner and its position in the presentation. The native
 winner schema leaves probabilities and confidence missing. Usage is recorded
 once per physical member receipt.
+
+## Earlier consoles and installed checks
+
+The `anthropic_comparative_ordinary` preparation and coordinate import selector
+continues to accept the exact [#210 console](https://github.com/shmercer/judgmentLLM/pull/210).
+It also accepts #219 for eligible preparations and records the installed pin.
+The [#216 console](https://github.com/shmercer/judgmentLLM/pull/216) remains
+eligible for local recovery and proof-bound collection on earlier references.
+Reopen a saved result cut with the exact reader identity stored in that cut.
+To select a new reader for the same published cut, verify its bundle ID again
+with that reviewed console and save the returned reference separately.
 
 Run installed test 0075 with the socket isolation described in the
 [installed verification procedure](p1-installed-check.md). Set
@@ -118,7 +118,10 @@ For installed test 0076, also set `PAIRWISELLM_TEST_ANTHROPIC_RECOVERY` to the
 verified #216 console and `PAIRWISELLM_TEST_ANTHROPIC_RECOVERY_SOURCE` to
 its extracted merged archive. The test uses the #210 console for the
 original synthetic submit and the #216 console for local recovery and
-proof-bound collection.
+proof-bound collection. Set `PAIRWISELLM_TEST_ANTHROPIC_LIFECYCLE` and
+`PAIRWISELLM_TEST_ANTHROPIC_LIFECYCLE_SOURCE` to the verified #219 console
+and its extracted archive to exercise preparation, recovery, collection and
+read-only scientific import with a single discovered console.
 
 ## Offline preparation
 
@@ -141,7 +144,9 @@ spec <- pairwise_spec(
   execution = pairwise_execution(mode = "batch_native", cache_policy = "off"),
   capture = "full", allow_ties = FALSE
 )
-prepared <- prepare_pairwise_batch(spec, pairs, "study-001", "private-store")
+prepared <- prepare_pairwise_batch(
+  spec, pairs, "study-001", "private-store", backend_pin = "default"
+)
 saveRDS(list(pairs = pairs, reference = prepared$reference), "study-001.rds")
 
 # In a fresh R session

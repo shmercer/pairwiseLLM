@@ -4,9 +4,9 @@
 #'   retained outside the store with the original R schedule.
 #' @param executable Path to the installed JudgmentLLM console from the
 #'   package compatibility record. Use `openai_comparative_ordinary` for
-#'   ordinary OpenAI collection, `anthropic_comparative_ordinary` for ordinary
-#'   Anthropic collection (or the recovery console from
-#'   [recover_pairwise_batch_receipt()]), `openai_comparative_collection` for sealed collection
+#'   ordinary OpenAI collection, `anthropic_comparative_lifecycle` for Anthropic
+#'   collection (or the earlier ordinary or recovery console for compatible
+#'   saved references), `openai_comparative_collection` for sealed collection
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
 #'   With `NULL`, use the discovery order in [pairwisellm_backend()].
 #' @param wait_seconds Optional finite overall wait in seconds, greater than
@@ -95,7 +95,8 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
       pairwise_config_error("create_proof", "supply the original Anthropic create proof from submission or local recovery")
     }
     recovery <- "anthropic_comparative_create_proof_recovery"
-    roles <- c("anthropic_comparative_ordinary", if (!is.null(pin[[recovery]])) recovery)
+    roles <- pairwise_anthropic_batch_roles(pin, ref,
+      c("anthropic_comparative_ordinary", if (!is.null(pin[[recovery]])) recovery))
     checked <- pairwise_check_batch_backend_identity(executable, pin, roles,
                                                        "ordinary Anthropic comparative Batch collection")
     chosen <- checked$pin
