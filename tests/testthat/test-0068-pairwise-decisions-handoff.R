@@ -179,6 +179,10 @@ test_that("a fresh session imports the exact published grouped Decisions cuts of
   expect_identical(lengths(usage), c(0L, 1L, 8L))
   expect_identical(vapply(usage, function(x) sum(vapply(x, `[[`, 0L, "input_tokens")), 0L),
                    c(0L, 120L, 960L))
+  settled_usage <- pairwise_request_usage(cuts[[3L]])
+  expect_equal(nrow(settled_usage), 8L)
+  expect_identical(sum(settled_usage$input_tokens), 960)
+  expect_true(all(!is.na(match(cuts[[3L]]$audit$questions$attempt_id, settled_usage$attempt_id))))
   expect_identical(cuts[[3L]]$audit, legacy$audit)
   expect_identical(cuts[[3L]]$model, legacy$model)
   expect_identical(cuts[[3L]]$scientific[names(legacy$scientific)], legacy$scientific)

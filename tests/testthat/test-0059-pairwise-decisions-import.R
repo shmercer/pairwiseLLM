@@ -64,6 +64,47 @@ p2_decisions_map <- function(fixture, order = seq_along(fixture$rows), jev = FAL
     d$physical, canonical, d$schemas, "01", d$seal, if (jev) "typesafe" else "openai")
 }
 
+test_that("Decisions usage follows the physical request shared by two questions", {
+  d <- p2_decisions_seal_rows(p2_decisions_fixture())
+  p <- d$physical[[1L]]
+  p$selected_usage <- c(p$identity, list(observation_id = p$observation_id,
+    usage_source = "openai.decisions.usage", input_tokens = 25L, output_tokens = 0L, total_tokens = 25L))
+  p$usage_selection <- "revision"
+  p$retained_kind <- "filtered_replay"
+  p$retained_response <- list(relative_path = "screened.json", sha256 = strrep("b", 64L), byte_length = 12L)
+  d$physical[[1L]] <- p
+  cut <- p2_decisions_map(d)
+  cut$provenance <- list(run_id = "01", store = "original store")
+  usage <- pairwise_request_usage(cut)
+  expect_equal(nrow(cut$scientific), 2L)
+  expect_equal(nrow(usage), 1L)
+  expect_identical(match(cut$scientific$attempt_id, usage$attempt_id), c(1L, 1L))
+  expect_identical(usage$request_uid, "request-1")
+  expect_identical(usage$submission_id, "submission-1")
+  expect_identical(usage$observation_id, "observation-1")
+  expect_identical(usage$input_tokens, 25)
+  expect_identical(usage$output_tokens, 0)
+  expect_identical(usage$reported_cost, NA_character_)
+  expect_true(usage$screened_response_available)
+  expect_false(usage$full_response_available)
+  expect_false(usage$visible_output_available)
+
+  p$selected_usage$attempt_id <- "another-attempt"
+  p$retained_kind <- "original"
+  p$original_response <- list(sha256 = strrep("a", 64L), byte_length = 12L)
+  p$retained_response <- c(p$original_response, list(relative_path = "original.json"))
+  cut$audit$physical[[1L]] <- p
+  usage <- pairwise_request_usage(cut)
+  expect_identical(usage$attempt_id, "attempt-1")
+  expect_identical(usage$output_tokens, NA_real_)
+  expect_false(usage$screened_response_available)
+  expect_true(usage$full_response_available)
+  cut$audit$physical[[1L]]$retained_response$relative_path <- NULL
+  expect_false(pairwise_request_usage(cut)$full_response_available)
+  cut$audit$physical <- list()
+  expect_identical(pairwise_request_usage(cut), usage[0, ])
+})
+
 test_that("expanded grouped crosswalks are rejected before querying a run", {
   pairs <- p2_decisions_fixture()$pairs
   pairs$source_presentation_id <- "001"

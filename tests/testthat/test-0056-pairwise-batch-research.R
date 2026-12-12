@@ -98,6 +98,55 @@ test_that("research replay retains the accepted import and exact v1.6.0 binary r
                    c("selected", "selected", "refused", "selected", "unknown_attempt"))
 })
 
+test_that("Batch usage counts equal counters once per distinct member attempt", {
+  fixture <- p2_research_fixture(withr::local_tempdir(), edit = function(audit) {
+    artifact <- list(sha256 = strrep("c", 64L), byte_length = 12L, relative_path = "retained.json")
+    for (i in 1:2) {
+      member <- audit$members[[i]]$preparation
+      identity <- c(member[c("run_id", "request_uid", "attempt_id")],
+                    list(submission_id = "job-1", observation_id = paste0("observation-", i)))
+      usage <- c(identity, list(usage_source = "synthetic.reported_usage", semantics_version = 1L,
+        input_tokens = 12L, output_tokens = 3L, cache_read_tokens = 0L))
+      audit$members[[i]]$evidence <- list(identity = identity, member_key = member$member_key,
+        usage = usage, disposition = "redacted", retained = artifact)
+    }
+    audit$members[[1L]]$evidence$usage$reported_cost <- list(amount = "0.00", currency = "USD")
+    audit$members[[2L]]$evidence$usage$estimated_cost <- list(amount = "0.0123", currency = "USD")
+    audit$members[[2L]]$evidence$disposition <- "exact"
+    audit$members[[2L]]$evidence$original <- artifact[c("sha256", "byte_length")]
+    audit
+  })
+  local_mocked_bindings(pairwisellm_backend = fixture$backend, pairwise_batch_query = fixture$query,
+                        .package = "pairwiseLLM")
+  original <- file.path(withr::local_tempdir(), "export")
+  cut <- fixture$import(original)
+  trimmed <- fixture$import(NULL, include_audit = FALSE)
+  replay <- replay_pairwise_batch_results(original, cut$research_export$manifest_sha256)
+  unexpected <- function(...) stop("Usage must use the existing import")
+  local_mocked_bindings(run_backend_process = unexpected, pairwise_batch_read_bytes = unexpected,
+                        .package = "pairwiseLLM")
+  usage <- pairwise_request_usage(cut)
+  expect_identical(usage$attempt_id, paste0("attempt-", 1:5))
+  expect_identical(usage$input_tokens, c(12, 12, NA, NA, NA))
+  expect_identical(usage$output_tokens, c(3, 3, NA, NA, NA))
+  expect_identical(usage$cache_read_tokens, c(0, 0, NA, NA, NA))
+  expect_true(all(is.na(usage$total_tokens)))
+  expect_identical(usage$reported_cost, c("0.00", rep(NA_character_, 4L)))
+  expect_identical(usage$estimated_cost, c(NA_character_, "0.0123", rep(NA_character_, 3L)))
+  expect_identical(usage$reported_cost_currency[1L], "USD")
+  expect_identical(usage$submission_id[1:2], rep("job-1", 2L))
+  expect_identical(usage$observation_id[1:2], paste0("observation-", 1:2))
+  expect_identical(usage$screened_response_available, c(TRUE, TRUE, FALSE, FALSE, FALSE))
+  expect_identical(usage$full_response_available, c(FALSE, TRUE, FALSE, FALSE, FALSE))
+  expect_false(any(usage$visible_output_available))
+  expect_identical(usage$request_uid[match(cut$model$attempt_id, usage$attempt_id)], cut$model$request_uid)
+  expect_identical(usage$store, rep(cut$provenance$store, 5L))
+  expect_identical(usage$bundle_id, rep(cut$provenance$manifest$bundle_id, 5L))
+  usage$store[] <- NA_character_
+  expect_identical(pairwise_request_usage(replay), usage)
+  expect_error(pairwise_request_usage(trimmed), "include_audit = TRUE", class = "pairwisellm_invalid_spec")
+})
+
 test_that("replay requires the original seal and rejects every changed or missing companion", {
   folder <- withr::local_tempdir()
   fixture <- p2_research_fixture(folder, empty = TRUE)
