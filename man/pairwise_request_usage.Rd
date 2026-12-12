@@ -19,7 +19,8 @@ join \code{attempt_id} to \code{model} or \code{scientific}, and use the Batch \
 or Decisions \code{audit$questions} to trace attempts across dispositions.
 \code{store}, \code{run_id} and \code{bundle_id} identify the source cut when retained.
 Grouped scientific rows can share an attempt. Batch members can share a
-\code{submission_id}. Sum counters on the usage table before joining.
+\code{submission_id}. Use \code{\link[=pairwise_request_usage_summary]{pairwise_request_usage_summary()}} on the usage
+table before joining.
 }
 \description{
 Retrieve physical request usage from an imported comparative cut
@@ -55,5 +56,8 @@ model_to_usage <- match(cut$model$attempt_id, usage$attempt_id)
 }
 \seealso{
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}, \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}
+
+Other request usage:
+\code{\link[=pairwise_request_usage_summary]{pairwise_request_usage_summary()}}
 }
 \concept{request usage}
