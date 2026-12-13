@@ -13,6 +13,11 @@ backend_process_error <- function(message, class, ...) {
   stop(errorCondition(message, class = c(class, "pairwisellm_backend_process_error"), ...))
 }
 
+# The pinned Jev backend accepts only non-space printable ASCII.
+pairwise_typesafe_start_key_valid <- function(key) {
+  pairwise_string(key) && grepl("\\A[!-~]+\\z", key, perl = TRUE, useBytes = TRUE)
+}
+
 # Internal transport for a resolved executable. Keep output private to callers
 # and preserve nonzero exits (including partial results) for the CLI layer.
 # A transport failure exposes only a package diagnostic, never partial output.
@@ -20,7 +25,7 @@ backend_process_error <- function(message, class, ...) {
 run_backend_process <- function(executable, args, timeout = 30, max_output_bytes = 1048576L,
                                 max_stdout_bytes = max_output_bytes, openai_key = NULL,
                                 openai_batch_keyring = FALSE, stderr_callback = NULL,
-                                gemini_env = character(), anthropic_key = NULL) {
+                                gemini_env = character(), anthropic_key = NULL, typesafe_key = NULL) {
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
@@ -50,6 +55,13 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
               is.character(gemini_env), !anyNA(gemini_env), !anyDuplicated(names(gemini_env)),
               !is.null(names(gemini_env)),
               all(names(gemini_env) %in% c("GOOGLE_API_KEY", "GEMINI_API_KEY")))
+  }
+  if (!is.null(typesafe_key)) {
+    seal <- args[startsWith(args, "--preparation-seal=")]
+    stopifnot(identical(args[1:2], c("runs", "start")),
+              length(seal) == 1L, grepl("^--preparation-seal=[0-9a-f]{64}$", seal),
+              is.null(openai_key), is.null(anthropic_key), !openai_batch_keyring,
+              !length(gemini_env), pairwise_typesafe_start_key_valid(typesafe_key))
   }
   limits <- list(stdout = max_stdout_bytes, stderr = max_output_bytes)
   for (limit in limits) {
@@ -105,6 +117,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     env <- backend_process_env()
     if (!is.null(openai_key)) env["OPENAI_API_KEY"] <- openai_key
     if (!is.null(anthropic_key)) env["ANTHROPIC_API_KEY"] <- anthropic_key
+    if (!is.null(typesafe_key)) env["TYPESAFE_API_KEY"] <- typesafe_key
     if (length(gemini_env)) env[names(gemini_env)] <- gemini_env
     if (openai_batch_keyring) {
       address <- Sys.getenv("DBUS_SESSION_BUS_ADDRESS", unset = NA_character_)

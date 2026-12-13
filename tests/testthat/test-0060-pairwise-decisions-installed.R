@@ -831,7 +831,8 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   prepare <- function() prepare_pairwise_decisions_run(bound$config, run_id, store, schedule, ref, executable)
   recover <- function() recover_pairwise_decisions_preparation(ref, executable)
   expect_error(prepare(), class = "pairwisellm_decisions_prepare_response_lost")
-  expect_identical(commands, c("--version", "runs prepare-identity", "runs prepare"))
+  expect_identical(commands, c("--version", paste0("plan --config=", bound$config),
+                               "runs prepare-identity", "runs prepare"))
   expect_identical(original$status, 0L)
   reply <- jsonlite::parse_json(original$stdout)
   seal <- reply$data$preparation$source_manifest_sha256

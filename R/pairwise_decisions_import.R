@@ -274,13 +274,14 @@ pairwise_decisions_decode_manifest <- function(bytes, seal = NULL, limit, size =
 
 pairwise_decisions_source_manifest <- function(path, schemas, run_id, seal, provider = "openai",
                                                 limit = 8L * 1024L * 1024L,
-                                                read_bytes = pairwise_decisions_read_bytes) {
+                                                read_bytes = pairwise_decisions_read_bytes,
+                                                bound_jev = FALSE) {
   m <- pairwise_decisions_read_manifest(path, seal, limit, read_bytes = read_bytes)
-  pairwise_decisions_check_source_manifest(m, schemas, run_id, provider)
+  pairwise_decisions_check_source_manifest(m, schemas, run_id, provider, bound_jev)
   m
 }
 
-pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provider) {
+pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provider, bound_jev = FALSE) {
   version <- switch(provider, openai = schemas$decisions_executable,
                     typesafe = schemas$decisions_jev_executable, gemini = schemas$decisions_gemini_executable)
   endpoint <- if (identical(provider, "typesafe")) "systemone" else "decisions"
@@ -309,7 +310,12 @@ pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provide
     roles <- pairwise_decisions_field(m$sources, function(x) x[["role"]])
     if (!identical(m$generation[["model"]], "jev-1.14.0") ||
         !identical(m[["transport_protocol"]], "typesafe-systemone-production-v1") ||
-        !is.null(m[["pair_presentations"]]) || "pair_presentations" %in% roles ||
+        !identical(!is.null(m[["pair_presentations"]]), bound_jev) ||
+        !identical("pair_presentations" %in% roles, bound_jev) ||
+        (bound_jev && (!pairwise_id(m[["preparation_identity"]]) ||
+          !pairwise_sha256(m[["bound_start_identity_sha256"]]) ||
+          !identical(m$execution[["explanations"]], FALSE) ||
+          !identical(m[["initial_transport_count"]], m[["logical_task_count"]]))) ||
         !backend_json_object(grouping) || !identical(grouping[["grouping_version"]], 1L) ||
         !identical(grouping[["mode"]], "single") ||
         !identical(grouping[["max_questions_per_request"]], 1L)) {
@@ -321,7 +327,8 @@ pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provide
 pairwise_decisions_source <- function(cut, schedule, schemas, run_id, seal,
                                       store = NULL, schedule_file = NULL) {
   m <- pairwise_decisions_source_manifest(paste0(cut$directory, "/manifest.json"), schemas,
-                                           run_id, seal, provider = cut$provider)
+                                           run_id, seal, provider = cut$provider,
+                                           bound_jev = identical(cut$provider, "typesafe") && !is.null(schedule_file))
   pairwise_decisions_cut_source(cut$manifest, m, schedule, store, schedule_file)
 }
 
@@ -579,7 +586,8 @@ pairwise_decisions_submission_failure <- function(row, physical) {
     pairwise_batch_same(usage, physical$identity, c("run_id", "request_uid", "attempt_id", "submission_id"))
 }
 
-pairwise_decisions_outcome <- function(row, question, physical, schemas, provider, bound_gemini = FALSE) {
+pairwise_decisions_outcome <- function(row, question, physical, schemas, provider,
+                                        bound_gemini = FALSE, bound_jev = FALSE) {
   out <- list(disposition = row$status, winner_id = NA_character_, confidence = NA_real_,
               confidence_state = NA_character_, p_first = NA_real_, p_second = NA_real_,
               p_left = NA_real_, p_right = NA_real_)
@@ -635,6 +643,9 @@ pairwise_decisions_outcome <- function(row, question, physical, schemas, provide
     .decision_validate_values(label[position], stats::setNames(probs, label), confidence)
     "eligible"
   }, pairwiseLLM_decision_error = function(e) e$error_code)
+  # The bound Jev contract preserves the observed selection even when the
+  # alternative has higher probability. Keep the other R admission checks.
+  if (bound_jev && identical(error, "choice_probability_mismatch")) error <- "eligible"
   # The native exporters verify Choice evidence at the committed probability
   # tolerance. Keep the evidence even when the legacy R sum check fails first.
   if (!complete && !identical(error, "invalid_confidence") &&
@@ -715,9 +726,11 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
                        paste(question_attempt, task, sep = "\n"))
   by_result <- split(seq_along(raw), result_key)
   by_physical <- split(seq_along(questions), physical_index)
-  if (!grouped && any(lengths(by_physical) != 1L)) {
+  if (any(lengths(by_physical) != 1L)) {
     if (identical(provider, "typesafe")) pairwise_decisions_error("single-question TypeSafe Jev attempts")
-    if (identical(provider, "gemini")) pairwise_decisions_error("independent single-question Gemini attempts")
+    if (!grouped && identical(provider, "gemini")) {
+      pairwise_decisions_error("independent single-question Gemini attempts")
+    }
   }
   commitment <- vapply(physical, function(p) {
     if (pairwise_sha256(p[["commitment_sha256"]])) p$commitment_sha256 else NA_character_
@@ -766,7 +779,8 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
         if (!pairwise_decisions_result(raw[[hits]], canonical$hashes[hits], q, seal,
                                        schemas$normalized_result, provider, mode)) next
         outcome <- pairwise_decisions_outcome(raw[[hits]], q, p, schemas, provider,
-                                               bound_gemini = isTRUE(source[["bound_gemini"]]))
+                                               bound_gemini = isTRUE(source[["bound_gemini"]]),
+                                               bound_jev = isTRUE(source[["bound_jev"]]))
         outcomes[[i]] <- outcome
         disposition[i] <- outcome$disposition
       }

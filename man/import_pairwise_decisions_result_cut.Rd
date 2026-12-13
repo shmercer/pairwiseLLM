@@ -13,7 +13,7 @@ import_pairwise_decisions_result_cut(
 }
 \arguments{
 \item{reference}{Path to a saved result reference, or to the original
-grouped OpenAI Decisions run reference from \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}
+grouped OpenAI or bound Jev Decisions run reference from \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}
 or \code{\link[=write_pairwise_decisions_run_ref]{write_pairwise_decisions_run_ref()}}. Use a saved result reference from
 \code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} to reopen an external cut.}
 
@@ -25,7 +25,8 @@ a run reference. With a result reference, omit it or supply the same digest.}
 Use the \code{gemini_comparative_decisions_live} wheel for a bound Gemini live
 external cut, the \code{comparative_decisions_external_cut} wheel for earlier
 external cuts, or \code{comparative_decisions_result_reader} for an in-store
-OpenAI cut.
+OpenAI cut. A bound Jev cut uses the exact
+\code{jev_comparative_decisions_live} installation.
 With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery options.}
 
 \item{reference_out}{Optional new file in an existing directory outside the
@@ -62,7 +63,8 @@ limited to 16 KiB. An original bare run reference may be up to 8 MiB.
 Both operations require an already published cut.
 Import applies the same scientific admission as
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} and preserves separately supplied
-confidence. Use \code{\link[=build_bt_data]{build_bt_data()}} on the admitted model rows.
+confidence. Bound Jev preserves the observed choice even when the other
+option has higher probability. Use \code{\link[=build_bt_data]{build_bt_data()}} on the admitted model rows.
 }
 \seealso{
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}, \code{\link[=pairwise_decisions_status]{pairwise_decisions_status()}}

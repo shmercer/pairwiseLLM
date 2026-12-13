@@ -1,5 +1,10 @@
 #' Publish a grouped comparative Decisions research cut
 #'
+#' @param reference For bound Jev only, the original run reference from
+#'   [prepare_pairwise_decisions_run()]. Omit the run coordinates, destination
+#'   and `source_quiescent` to publish a settled cut in the original store.
+#'   `reference_out` is optional in this form. Use the exact
+#'   `jev_comparative_decisions_live` installation for publication and reopen.
 #' @param run_id Exact JudgmentLLM run ID recorded at dispatch.
 #' @param store Original local JudgmentLLM execution store.
 #' @param source_manifest_sha256 SHA-256 of the original sealed executable manifest.
@@ -20,10 +25,14 @@
 #'   and its parent must still be caller-owned and free of group or other write
 #'   access. Their ancestors must still meet the publication trust requirements.
 #' @return The verified cut, as in [import_pairwise_decisions_result_cut()],
-#'   with `provenance$destination` and `provenance$handoff_sha256`. The
-#'   reference file pins the selected destination, receipt, bundle and
-#'   original run and schedule seals for a fresh R session.
-#' @details Publication uses the original, checkpointed registry for one
+#'   with `provenance$handoff_sha256` and, for a separate cut,
+#'   `provenance$destination`. A saved result reference pins the receipt, bundle
+#'   and original run and schedule seals for a fresh R session.
+#' @details Bound Jev publication verifies the original stored run and writes
+#'   the settled cut in that store. The backend refuses unsettled execution.
+#'   Reopen a saved result reference with [import_pairwise_decisions_result_cut()].
+#'
+#'   Separate-directory publication uses the original, checkpointed registry for one
 #'   immutable read transaction. The registry and its directory must already be
 #'   non-writable by the publishing process and free of WAL, SHM and rollback
 #'   journals. Stop writers and cleanly close the store before publication.
@@ -56,7 +65,34 @@
 #' @export
 publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest_sha256, schedule_file,
                                                   destination, reference_out, source_quiescent = FALSE,
-                                                  executable = NULL) {
+                                                  executable = NULL, reference = NULL) {
+  if (!is.null(reference)) {
+    if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) ||
+        !missing(schedule_file) || !missing(destination) || !missing(source_quiescent)) {
+      pairwise_config_error("reference", "use only the original bound Jev reference for in-store publication")
+    }
+    ref <- pairwise_decisions_read_run_ref(reference)
+    if (!identical(pairwise_decisions_run_provider(ref), "typesafe")) {
+      pairwise_config_error("reference", "supply an original bound Jev reference")
+    }
+    pairwise_decisions_cut_linux("reference")
+    backend <- pairwise_decisions_run_backend(ref, executable)
+    target <- pairwise_decisions_run_target(ref, backend)
+    start_path <- pairwise_decisions_start_path(ref)
+    if (!pairwise_decisions_record_exists(start_path) ||
+        !identical(pairwise_decisions_read_run_ref(start_path), ref)) {
+      pairwise_decisions_run_error("the original start record")
+    }
+    if (!missing(reference_out)) {
+      pairwise_check_decisions_output(pairwise_path(reference_out, "reference_out"),
+                                      ref$store, "reference_out")
+    }
+    reply <- pairwise_decisions_run_query(backend, ref, c("results", "publish-decisions"))
+    digest <- reply$data[["handoff_sha256"]]
+    pairwise_decisions_handoff_reply(reply, target$directory, digest, ref$backend$handoff_version)
+    return(import_pairwise_decisions_result_cut(reference, digest, executable,
+                                                if (!missing(reference_out)) reference_out))
+  }
   if (!identical(source_quiescent, TRUE)) {
     pairwise_config_error("source_quiescent", "confirm the original store is cleanly closed and quiescent")
   }

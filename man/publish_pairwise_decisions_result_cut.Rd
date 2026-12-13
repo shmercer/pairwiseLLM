@@ -13,7 +13,8 @@ publish_pairwise_decisions_result_cut(
   destination,
   reference_out,
   source_quiescent = FALSE,
-  executable = NULL
+  executable = NULL,
+  reference = NULL
 )
 
 recover_pairwise_decisions_result_cut(
@@ -50,6 +51,12 @@ compatibility record. Use \code{gemini_comparative_decisions_live} for a bound
 Gemini live run and \code{comparative_decisions_external_cut} for earlier runs.
 With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery options.}
 
+\item{reference}{For bound Jev only, the original run reference from
+\code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}. Omit the run coordinates, destination
+and \code{source_quiescent} to publish a settled cut in the original store.
+\code{reference_out} is optional in this form. Use the exact
+\code{jev_comparative_decisions_live} installation for publication and reopen.}
+
 \item{handoff_sha256}{Optional exact digest from the original publication
 reply. When omitted for recovery, hash the bounded \code{handoff.json} in the
 trusted directory reserved exclusively for the original attempt. The cut
@@ -58,15 +65,19 @@ access. Their ancestors must still meet the publication trust requirements.}
 }
 \value{
 The verified cut, as in \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}},
-with \code{provenance$destination} and \code{provenance$handoff_sha256}. The
-reference file pins the selected destination, receipt, bundle and
-original run and schedule seals for a fresh R session.
+with \code{provenance$handoff_sha256} and, for a separate cut,
+\code{provenance$destination}. A saved result reference pins the receipt, bundle
+and original run and schedule seals for a fresh R session.
 }
 \description{
 Publish a grouped comparative Decisions research cut
 }
 \details{
-Publication uses the original, checkpointed registry for one
+Bound Jev publication verifies the original stored run and writes
+the settled cut in that store. The backend refuses unsettled execution.
+Reopen a saved result reference with \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}.
+
+Separate-directory publication uses the original, checkpointed registry for one
 immutable read transaction. The registry and its directory must already be
 non-writable by the publishing process and free of WAL, SHM and rollback
 journals. Stop writers and cleanly close the store before publication.
