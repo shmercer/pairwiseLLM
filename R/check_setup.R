@@ -34,6 +34,13 @@
 #'   records. Wheel integrity and workflow-specific compatibility require
 #'   their own checks. Older consoles may support only the version check.
 #'
+#'   To select the reviewed console for your workflow, pass its path as `executable` to
+#'   check it once. To select it for subsequent calls in the current R session,
+#'   set `options(pairwisellm.backend = "/path/to/judgmentllm")`. Then run
+#'   `check_setup(quiet = FALSE)` again to confirm the fingerprint matches a
+#'   reviewed build. The returned report gives this result as
+#'   `build$status = "verified"`. On Windows, use the path to the console `.exe`.
+#'
 #'   Credential checks inspect nonblank variables in the current R session.
 #'   Keyrings, cloud identity, provider authentication and route access are
 #'   outside this check. The diagnostic runs without credential handoff,
@@ -93,10 +100,23 @@ setup_backend_status <- function(version) {
     return(list(status = "available", message = paste("Found JudgmentLLM", version),
                 version = version))
   }
-  missing <- inherits(version, "pairwisellm_backend_not_found") &&
-    identical(version$source, "`PATH`")
+  if (inherits(version, "pairwisellm_backend_not_found")) {
+    missing <- identical(version$source, "`PATH`")
+    description <- if (missing) {
+      "JudgmentLLM was not found on PATH."
+    } else {
+      paste("The JudgmentLLM selection from", version$source, "is not usable.")
+    }
+    return(list(
+      status = if (missing) "missing" else "unusable",
+      message = paste(description, "Use the console from the reviewed build for your workflow.",
+                      "Check it once with `check_setup(executable = ...)` or select it for",
+                      "this R session with `options(pairwisellm.backend = ...)`. See ?check_setup."),
+      version = NULL
+    ))
+  }
   incompatible <- inherits(version, "pairwisellm_unsupported_backend_version")
-  status <- if (missing) "missing" else if (incompatible) "incompatible" else "unusable"
+  status <- if (incompatible) "incompatible" else "unusable"
   message <- conditionMessage(version)
   observed <- version$version
   if (incompatible && !is.null(observed)) {
@@ -113,7 +133,7 @@ setup_build_status <- function(executable, version, pin, details) {
   }, pin)
   report <- probe_backend_identity(executable, include_unknown = TRUE)
   guidance <- paste("Select the reviewed console for your workflow.",
-                    "See judgmentllm-compatibility.json in the installed pairwiseLLM package.")
+                    "See ?check_setup for how to select it.")
   if (!valid_backend_identity(report, version, expected)) {
     description <- if (legacy_backend_identity(report)) {
       "This console supports the version check only. It does not provide installed build identity."
