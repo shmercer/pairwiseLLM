@@ -57,6 +57,18 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     preparation_binding_version = 1L,
     handoff_version = 2L
   ))
+  expect_identical(pin$jev_comparative_decisions_live, list(
+    name = pin$backend$name, version = pin$backend$version,
+    commit = "731249e443443ef21830d0a1ae3b541fec3854c7",
+    tree = "f057ae2ec6ad5fa2aac016d4ed323b84c716a15f",
+    source_archive_sha256 = "3685164acc4c99919e87d5ec1edae33ca3e703782b3f706705fb1959c7d4813c",
+    uv_lock_sha256 = pin$backend$uv_lock_sha256, wheel = pin$backend$wheel,
+    wheel_sha256 = "590e10c1c8f624ed32c9da46461c3e482e5585e299088e43143944cc26489abf",
+    installed_identity_version = 1L,
+    package_payload_sha256 = "d82d9d2010f35351ee3006e8e452d96b58b1a71e6e68ec2828eac8e22f635381",
+    preparation_binding_version = 1L,
+    handoff_version = 2L
+  ))
   previous <- pin$backend
   previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
   previous$wheel_sha256 <- "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"
@@ -411,4 +423,32 @@ test_that("setup reports only selected credential presence and leaves access unk
   expect_identical(check_setup("vertex", quiet = TRUE)$credentials$status, "missing")
   expect_identical(check_setup("ollama", quiet = TRUE)$credentials$status, "not_applicable")
   expect_identical(check_setup(quiet = TRUE)$credentials$status, "not_checked")
+})
+
+
+test_that("TypeSafe handoff refuses commands outside a sealed start", {
+  skip_if_not_installed("fs")
+  skip_if_not_installed("processx")
+  run <- pairwiseLLM:::run_backend_process
+  seal <- paste0("--preparation-seal=", strrep("a", 64L))
+  key <- "synthetic-typesafe-sentinel"
+  for (args in list(c("runs", "prepare", seal), c("runs", "status", seal),
+                    c("results", "open-decisions", seal), c("runs", "start"),
+                    c("runs", "start", seal, "--preparation-seal=invalid"))) {
+    expect_error(run("unresolved-console", args, typesafe_key = key), class = "simpleError")
+  }
+  expect_error(run("unresolved-console", c("runs", "start", seal), typesafe_key = key,
+                   openai_key = "synthetic-openai-sentinel"), class = "simpleError")
+  expect_error(run("unresolved-console", c("runs", "start", seal),
+                   typesafe_key = intToUtf8(233L)), class = "simpleError")
+})
+
+
+test_that("bound Jev keys match the pinned printable ASCII rule", {
+  valid <- pairwiseLLM:::pairwise_typesafe_start_key_valid
+  expect_true(valid(intToUtf8(33:126)))
+  invalid <- c("", NA_character_, "key with space", "key\t", "key\n",
+               intToUtf8(31L), intToUtf8(127L), intToUtf8(233L),
+               paste0("key", intToUtf8(160L)), paste0("key", intToUtf8(8203L)))
+  expect_false(any(vapply(invalid, valid, logical(1L))))
 })

@@ -146,6 +146,20 @@
     "preparation_binding_version": 1,
     "handoff_version": 2
   },
+  "jev_comparative_decisions_live": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "731249e443443ef21830d0a1ae3b541fec3854c7",
+    "tree": "f057ae2ec6ad5fa2aac016d4ed323b84c716a15f",
+    "source_archive_sha256": "3685164acc4c99919e87d5ec1edae33ca3e703782b3f706705fb1959c7d4813c",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "590e10c1c8f624ed32c9da46461c3e482e5585e299088e43143944cc26489abf",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "d82d9d2010f35351ee3006e8e452d96b58b1a71e6e68ec2828eac8e22f635381",
+    "preparation_binding_version": 1,
+    "handoff_version": 2
+  },
   "openai_comparative_progress": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

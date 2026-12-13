@@ -38,7 +38,8 @@ Imports:
     tibble,
     tidyselect,
     tools,
-    utils
+    utils,
+    yaml
 Suggests:
     BradleyTerry2,
     brglm2,

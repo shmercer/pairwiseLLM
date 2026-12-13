@@ -10,7 +10,8 @@
 #' @param reference Path to a saved reference file.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #'   Bound Gemini references require the exact `gemini_comparative_decisions_live`
-#'   build in the compatibility record.
+#'   build in the compatibility record. Bound Jev references require the
+#'   exact `jev_comparative_decisions_live` build.
 #' @return The writer invisibly returns the reference path. Status returns the
 #'   reference, durable run state, sealed settings and the CLI's local status
 #'   detail. Recovery returns that status, the original R `pairs`, the ordered
@@ -36,7 +37,8 @@
 #'   Recovery is limited to local inspection and export. It returns planned
 #'   identities and provenance, including for interrupted and partial runs.
 #'   Status and recovery also support bound, grouped RunSpec V4 Gemini
-#'   Developer Decisions with execution mode `live`. Use the explicit
+#'   Developer Decisions and bound single-question Jev with execution mode
+#'   `live`. Use the explicit
 #'   [publish_pairwise_decisions_result_cut()] workflow for scientific import.
 #' @seealso [prepare_pairwise_decisions_run()], [write_pairwise_decisions_schedule()],
 #'   [import_pairwise_decisions_results()]
@@ -121,13 +123,16 @@ pairwise_decisions_validate_run_ref <- function(ref) {
     wheel_sha256 = "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb")
   version <- if (backend_json_object(ref)) ref[["schema_version"]]
   gemini <- identical(version, 3L) && identical(ref$backend, pin$gemini_comparative_decisions_live)
-  if (identical(version, 3L)) fields <- c(fields, "preparation_identity")
+  jev <- identical(version, 4L) && pairwise_decisions_jev_pin_matches(ref, pin)
+  if (identical(version, 4L)) fields <- c(fields, "provider")
+  if (identical(version, 3L) || identical(version, 4L)) fields <- c(fields, "preparation_identity")
   if (!backend_json_object(ref) || !setequal(names(ref), fields) ||
       !identical(ref$kind, "pairwise_grouped_decisions_run") ||
-      !is.integer(version) || length(version) != 1L || !version %in% 1:3 ||
+      !is.integer(version) || length(version) != 1L || !version %in% 1:4 ||
+      (identical(version, 4L) && (!jev || !pairwise_id(ref$preparation_identity))) ||
       (identical(version, 3L) &&
        (!(gemini || identical(ref$backend, pin$backend)) || !pairwise_id(ref$preparation_identity))) ||
-      !(gemini || identical(ref$backend, pin$backend) ||
+      !(jev || gemini || identical(ref$backend, pin$backend) ||
         identical(ref$backend, pin$previous_backends$grouped_decisions_preparation) ||
         identical(ref$backend, pin$previous_backends$batch_occurrence_crosswalk) ||
         identical(ref$backend, pin$previous_backends$gemini_preparation) ||
@@ -143,15 +148,27 @@ pairwise_decisions_validate_run_ref <- function(ref) {
   ref
 }
 
+pairwise_decisions_jev_pin_matches <- function(ref, pin) {
+  !is.null(pin[["jev_comparative_decisions_live"]]) &&
+    identical(ref[["provider"]], "typesafe") &&
+    identical(ref[["backend"]], pin$jev_comparative_decisions_live)
+}
+
 pairwise_decisions_run_provider <- function(ref) {
+  if (identical(ref[["provider"]], "typesafe")) return("typesafe")
   if (identical(ref$backend, read_backend_pin()$gemini_comparative_decisions_live)) "gemini" else "openai"
 }
 
 pairwise_decisions_run_backend <- function(ref, executable) {
-  if (identical(pairwise_decisions_run_provider(ref), "openai")) {
-    return(pairwisellm_backend(executable))
+  provider <- pairwise_decisions_run_provider(ref)
+  if (identical(provider, "openai")) return(pairwisellm_backend(executable))
+  pin <- read_backend_pin()
+  if (identical(provider, "typesafe")) {
+    if (!pairwise_decisions_jev_pin_matches(ref, pin)) pairwise_decisions_run_error("the bound Jev pin")
+    return(pairwise_check_backend_identity(executable, pin, "jev_comparative_decisions_live",
+      "bound Jev comparative Decisions", "pairwisellm_decisions_backend")$backend)
   }
-  pairwise_check_backend_identity(executable, read_backend_pin(), "gemini_comparative_decisions_live",
+  pairwise_check_backend_identity(executable, pin, "gemini_comparative_decisions_live",
     "bound grouped Gemini comparative Decisions", "pairwisellm_decisions_backend")$backend
 }
 
@@ -177,7 +194,7 @@ pairwise_decisions_run_target <- function(ref, backend,
 
   provider <- pairwise_decisions_run_provider(ref)
   m <- pairwise_decisions_source_manifest(manifest, backend$schemas, ref$run_id, ref$source_manifest_sha256,
-                                           provider = provider)
+                                           provider = provider, bound_jev = identical(provider, "typesafe"))
   if (identical(provider, "gemini") &&
       (!identical(m$execution[["mode"]], "live") ||
        !identical(m$execution$request_grouping[["mode"]], "auto") ||

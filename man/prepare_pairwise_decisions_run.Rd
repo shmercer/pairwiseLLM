@@ -27,7 +27,8 @@ start_pairwise_decisions_run(
 }
 \arguments{
 \item{config}{Path to the original RunSpec V4 file for ordinary live
-Decisions comparisons with explicit \code{pair_presentations} and auto grouping.}
+Decisions comparisons with explicit \code{pair_presentations}. Use auto grouping
+for OpenAI or Gemini and explicit single grouping for bound Jev.}
 
 \item{run_id}{Caller-selected unused run ID.}
 
@@ -44,7 +45,9 @@ schedule and the intent saved at this path with \code{.prepare.json} appended.}
 \item{provider}{\code{"openai"} for the existing OpenAI route or \code{"gemini"} for
 Gemini Developer Decisions with model \code{gemini-decision-1}. Gemini requires
 the exact \code{gemini_comparative_decisions_live} build in the compatibility
-record, installed with its \code{google} extra.}
+record, installed with its \code{google} extra. Use \code{"typesafe"} for Linux,
+ordinary live \verb{jev-1.14.0} Choice with one question per request. Install
+the exact \code{jev_comparative_decisions_live} build with its \code{typesafe} extra.}
 
 \item{timeout}{Maximum seconds to wait for the paid start command.}
 
@@ -68,26 +71,31 @@ Preparation saves a public JudgmentLLM identity before a single
 prepare call. If the reply is lost, call
 \code{recover_pairwise_decisions_preparation()} in a fresh R session. It uses
 the saved identity to prove the original seal, then verifies the full
-ordered schedule before writing a version-3 reference. A missing or
+ordered schedule before writing the reference. Jev references use version
+4 and bind the provider and backend explicitly. A missing or
 conflicting proof or a recorded start request blocks publication.
 Reference publication and start reservation share a per-run lock
 in the original store and require the optional package filelock (>= 1.0.2).
 These operations are local and make no provider calls.
-For Gemini, an offline plan verifies the resolved route and the exact
-configuration digest before saving the intent. Prepare checks that binding
-before reserving the run ID. If the initial check refuses the configuration,
+R checks the requested route against the original JSON or YAML configuration
+before requesting an identity or saving the intent. With a binding-capable
+console, the offline plan verifies the route and configuration digest again.
+Prepare checks that binding before reserving the run ID. If the initial check refuses the configuration,
 correct it and use the same unused ID with a new reference path if an intent
 was saved. A later source-integrity failure can leave an unsealed run in
 state \code{"created"}. That record retains its run ID.
 
 \code{start_pairwise_decisions_run()} can incur provider charges. Keep the
-version-3 reference and the original config, input files and store.
+original preparation reference, config, input files and store.
 Start uses the route and backend tuple from the reference.
 Versions 1 and 2 support local status, audit and export. The installed
 CLI rechecks the original file and store commitments before dispatch.
 Only the start process receives the route's environment variables.
 OpenAI uses \code{OPENAI_API_KEY}. JudgmentLLM resolves \code{GOOGLE_API_KEY} and
-\code{GEMINI_API_KEY} for Gemini Developer in that order.
+\code{GEMINI_API_KEY} for Gemini Developer in that order. Jev uses
+\code{TYPESAFE_API_KEY} only for the sealed start. The key must contain only
+printable ASCII without whitespace. A missing or invalid key fails before
+the one-shot start is recorded.
 
 A prepared run can show \code{"submitted"} with zero provider invocations.
 Start requires clean local submission and invocation evidence. Before
@@ -106,7 +114,9 @@ normalization. With minimal capture, an interruption before normalization
 can leave an outcome unresolved even when physical usage is known.
 Account continuity across Gemini processes is unverified. Use
 \code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} to explicitly save Gemini
-outcomes for scientific import. For OpenAI the start is single-use and
+outcomes for scientific import. Jev also uses explicit publication,
+with the original run reference. Jev start is single-use, including after
+an interrupted reply. For OpenAI the start is single-use and
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} imports recorded outcomes.
 }
 \seealso{
