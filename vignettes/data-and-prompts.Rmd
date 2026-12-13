@@ -163,27 +163,99 @@ the saved reference and original schedule, and keep the submission result for
 collection. After an interruption, check the original run before taking any
 further action. Use `import_pairwise_batch_results()` to inspect locally saved
 results. To reopen a specific saved result cut, supply the original schedule,
-the preparation `reference` and the saved `result_cut`. Check
-`scientific$status` for gaps and use the admitted `model` rows for analysis.
+the preparation `reference` and the saved `result_cut`.
+
+### Check coverage before fitting
+
+Start with the saved schedule as your denominator. Check one criterion and one
+model and settings combination at a time. For this Batch import, use the
+matching rows from `scientific` and `model`. The schedule gives each planned
+presentation a `pair_uid`. The model table carries that same ID for each
+admitted comparison. Count those IDs once, even if the audit shows multiple
+attempts for a presentation.
+
+```{r fixed-writing-coverage}
+check_coverage <- function(plan, scientific, model) {
+  stopifnot(!anyDuplicated(plan$pair_uid), !anyDuplicated(model$pair_uid),
+            all(model$pair_uid %in% plan$pair_uid))
+  admitted <- plan$pair_uid %in% model$pair_uid
+  order <- factor(ifelse(plan$is_reversal, "reversed", "original"),
+                  levels = c("original", "reversed"))
+  planned_ids <- unique(c(plan$left_item_id, plan$right_item_id))
+  status <- scientific$status[match(plan$pair_uid, scientific$pair_uid)]
+  status[is.na(status)] <- "no record"
+
+  list(
+    comparisons = data.frame(
+      presentation = levels(order),
+      planned = as.integer(table(order)),
+      admitted = as.integer(table(order[admitted]))
+    ),
+    missing_essays = setdiff(planned_ids, c(model$A_id, model$B_id)),
+    gaps = data.frame(pair_uid = plan$pair_uid[!admitted], status = status[!admitted])
+  )
+}
+```
+
+Here are two invented outcomes for the same six scheduled comparisons. The
+tables use the columns needed from the Batch import. In the model table, `A_id`
+and `B_id` are the first and second presented essay IDs, and `better_id` is the
+winning essay's ID.
+
+```{r fixed-writing-coverage-examples}
+illustrative <- data.frame(
+  pair_uid = schedule$pair_uid,
+  trait_id = schedule$trait_id,
+  A_id = vapply(schedule$presented_order, `[`, "", 1L),
+  B_id = vapply(schedule$presented_order, `[`, "", 2L),
+  better_id = c("001", "001", "003", "001", "001", "003")
+)
+
+partial <- data.frame(
+  pair_uid = schedule$pair_uid,
+  status = c("accepted", "errored", "invalid", "accepted", "missing", "unresolved")
+)
+partial_model <- illustrative[partial$status == "accepted", ]
+check_coverage(schedule, partial, partial_model)
+
+one_missing <- partial
+one_missing$status <- ifelse(one_missing$pair_uid == "p2-reverse", "missing", "accepted")
+check_coverage(schedule, one_missing, illustrative[one_missing$status == "accepted", ])
+```
+
+In the first case, 2 of 6 comparisons connect essays `001` and `002`. A fit
+to those rows can return scores for both while omitting scheduled essay `003`.
+
+```{r fixed-writing-partial-fit, eval=requireNamespace("brglm2", quietly=TRUE)}
+partial_fit <- fit_bt_model(build_bt_data(partial_model), engine = "brglm2",
+                            verbose = FALSE)
+summarize_bt_fit(partial_fit)$ID
+```
+
+In the second case, all three essays appear in the 5 admitted comparisons.
+The gap table still shows that the reversal of `p2` is missing. Read the status
+alongside the counts. In the Batch import, `errored` records a verified error
+and `invalid` records a result that did not meet the checks for admission.
+`missing` and `unresolved` leave the outcome unknown. Coverage alone cannot
+tell you whether a comparison can be retried.
+
+If you only have a legacy results table without a mapping to the scheduled
+occurrence IDs, you can still check which essays appear. Report occurrence and
+reversal coverage as unknown unless you retained a verified mapping. Two rows
+with the same essay IDs can represent distinct presentations or attempts.
 
 ### Try the analysis with illustrative winners
 
-The six winners below are hand-assigned to demonstrate the calculation. In a
-collected study, pass the imported `model` rows to `build_bt_data()` instead.
-Here each winner is a sample ID even when its presentation position changes.
+For the scoring demonstration, use all six invented winners. In a collected
+study, pass the imported `model` rows to `build_bt_data()` after reviewing coverage.
 
 ```{r fixed-writing-analysis}
-illustrative <- data.frame(
-  ID1 = schedule$left_item_id,
-  ID2 = schedule$right_item_id,
-  better_id = c("001", "001", "003", "001", "001", "003")
-)
 illustrative_bt <- build_bt_data(illustrative)
 illustrative_bt
 ```
 
 `result` is 1 for a win by `object1` and 0 for a win by `object2`. Here those
-objects follow the original left and right IDs. With the optional `brglm2`
+objects follow presentation order. With the optional `brglm2`
 package installed, a Firth Bradley–Terry fit gives relative scores even when
 a sample wins or loses every comparison.
 
