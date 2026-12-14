@@ -52,15 +52,22 @@ if __name__ == "__main__":
     lane = Path(sys.argv[1])
     library = lane / "r-library"
     console = Path(sys.executable).with_name("judgmentllm")
-    if not console.is_file() or not os.access(console, os.X_OK):
-        raise SystemExit("The verified wheel must provide an installed JudgmentLLM console.")
+    gemini_preview = Path(sys.argv[2])
+    for executable in (console, gemini_preview):
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise SystemExit(f"The verified wheel must provide an installed console at {executable}.")
 
     os.chdir(os.environ["HOME"])
     block_sockets()
     # The R launcher disables bytecode writes for each fresh console process.
-    # Compile the verified environment once under the same socket filter.
-    if not compileall.compile_dir(sysconfig.get_path("purelib"), quiet=1):
-        raise SystemExit("Could not compile the installed backend environment.")
+    # Compile both verified environments once under the same socket filter.
+    preview_library = subprocess.check_output(
+        [gemini_preview.with_name("python"), "-IB", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        text=True,
+    ).strip()
+    for backend_library in (sysconfig.get_path("purelib"), preview_library):
+        if not compileall.compile_dir(backend_library, quiet=1):
+            raise SystemExit("Could not compile the installed backend environment.")
     print("Installed backend bytecode compiled.", flush=True)
 
     subprocess.run(
@@ -114,14 +121,16 @@ if __name__ == "__main__":
                 message("Installed console resolved the private HOME under ", args[5L], ".")
                 Sys.setenv(PAIRWISELLM_TEST_JUDGMENTLLM = args[2],
                            PAIRWISELLM_TEST_PAIRWISE_BATCH = "true",
-                           PAIRWISELLM_TEST_LIVE_CUTS = args[4])
+                           PAIRWISELLM_TEST_LIVE_CUTS = args[4],
+                           PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW = args[6L],
+                           PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW_OLDER = args[2])
                 results <- as.data.frame(testthat::test_package(
                   "pairwiseLLM", filter = "^(005[0-9]|006[01])-",
                   stop_on_failure = TRUE, stop_on_warning = TRUE
                 ))
                 stopifnot(length(unique(results$file)) == 12L, !any(results$skipped))
                 message(sum(results$passed), " assertions in 12 focused installed files under ", args[5L], ".")
-            """, library, console, probe, live_cuts, locale],
+            """, library, console, probe, live_cuts, locale, gemini_preview],
             cwd=home,
             env=env,
             check=True,

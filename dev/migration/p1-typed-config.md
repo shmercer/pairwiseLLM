@@ -199,8 +199,9 @@ synthetic test permits a bounded stop after preparation and verifies the local
 provenance in a fresh CLI process. Ordinary package tests omit the opt-in
 console variable and run with R package dependencies alone.
 
-For the Gemini prepared preview checks, use the filter `^0053-`, point
-`PAIRWISELLM_TEST_JUDGMENTLLM` to the #240 console with the locked Google
-SDK installed, and set `PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW=true`.
-Set `PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW_OLDER` to the #239 console to
-exercise the unsupported-capability response.
+For the Gemini prepared preview checks, use the filter `^0053-` and set
+`PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW` to the #240 console with the locked
+Google SDK installed. Set `PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW_OLDER` to an
+older console to exercise the unsupported-capability response. The Linux
+installed advisory check uses its existing base console for this negative
+control and a separate #240 console for the positive case.

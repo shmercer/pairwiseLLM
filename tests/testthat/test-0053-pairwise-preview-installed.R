@@ -451,8 +451,8 @@ test_that("installed V3 Batch previews and prepared requests have the same text 
 })
 
 test_that("installed Gemini prepared previews reproduce the sealed native Batch requests", {
-  executable <- p1b_console()
-  skip_if(Sys.getenv("PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW") != "true",
+  executable <- Sys.getenv("PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW")
+  skip_if(!nzchar(executable),
           "Install the reviewed Gemini native Batch preview backend.")
   withr::local_options(pairwisellm.backend = executable)
   setup <- check_setup(details = TRUE)
