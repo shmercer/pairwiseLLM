@@ -146,6 +146,7 @@ reference:
       - collect_pairwise_batch
       - import_pairwise_live_results
       - import_pairwise_batch_results
+      - pairwise_batch_coverage
       - import_pairwise_decisions_results
       - import_pairwise_decisions_result_cut
       - pairwise_request_usage
