@@ -1,15 +1,15 @@
 #' Import a saved grouped Decisions result cut
 #'
 #' @param reference Path to a saved result reference, or to the original
-#'   grouped OpenAI or bound Jev Decisions run reference from [prepare_pairwise_decisions_run()]
+#'   grouped OpenAI or supported bound Jev or Gemini Decisions run reference from [prepare_pairwise_decisions_run()]
 #'   or [write_pairwise_decisions_run_ref()]. Use a saved result reference from
 #'   [publish_pairwise_decisions_result_cut()] to reopen an external cut.
 #' @param handoff_sha256 Digest saved from `data.handoff_sha256` in the
 #'   original JudgmentLLM `results publish-decisions` reply. Required with
 #'   a run reference. With a result reference, omit it or supply the same digest.
 #' @param executable Path to the verified installed JudgmentLLM console.
-#'   Use the `gemini_comparative_decisions_live` wheel for a bound Gemini live
-#'   external cut, the `comparative_decisions_external_cut` wheel for earlier
+#'   Use `gemini_comparative_decisions_independent` for an independent Gemini
+#'   cut, `gemini_comparative_decisions_live` for an earlier bound Gemini external cut, the `comparative_decisions_external_cut` wheel for earlier
 #'   external cuts, or `comparative_decisions_result_reader` for an in-store
 #'   OpenAI cut. A bound Jev cut uses the exact
 #'   `jev_comparative_decisions_live` installation.
@@ -77,13 +77,16 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
     }
   }
   provider <- pairwise_decisions_run_provider(ref)
-  if (identical(provider, "gemini")) {
+  if (identical(provider, "gemini") &&
+      !identical(ref$backend, read_backend_pin()$gemini_comparative_decisions_independent)) {
     pairwise_config_error("reference", "use the saved external result reference for a bound Gemini run")
   }
   pairwise_batch_outside_store(pairwise_base_dir(tempdir()), ref$store, "tempdir")
   pin <- read_backend_pin()
   jev <- identical(provider, "typesafe")
-  role <- if (jev) "jev_comparative_decisions_live" else "comparative_decisions_result_reader"
+  role <- if (jev) "jev_comparative_decisions_live" else if (identical(provider, "gemini")) {
+    "gemini_comparative_decisions_independent"
+  } else "comparative_decisions_result_reader"
   reader <- pairwise_check_backend_identity(executable, pin, role, "comparative Decisions result cuts",
                                               "pairwisellm_decisions_backend")$backend
   opened <- pairwise_open_decisions_result_cut(ref, handoff_sha256, reader, pin[[role]]$handoff_version,
@@ -111,9 +114,21 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
       !identical(ref$preparation_identity, m[["preparation_identity"]])) {
     pairwise_decisions_run_error("the sealed preparation identity")
   }
+  if (identical(provider, "gemini") &&
+      (!pairwise_sha256(m[["bound_start_identity_sha256"]]) ||
+       !m$execution$mode %in% c("live", "bulk_live") ||
+       !identical(m$execution$request_grouping$mode, "single") ||
+       !identical(m$execution$request_grouping$max_questions_per_request, 1L))) {
+    pairwise_decisions_error("sealed independent Gemini preparation")
+  }
   source <- pairwise_decisions_cut_source(cut$manifest, m, schedule, ref$store, ref$schedule_file)
   pairwise_decisions_check_run_seals(ref, m, source)
   if (jev) source$bound_jev <- TRUE
+  if (identical(provider, "gemini")) {
+    source$bound_gemini <- TRUE
+    source$mode <- m$execution$mode
+    source$independent <- identical(m$execution$request_grouping$mode, "single")
+  }
   mapped <- pairwise_map_decisions_result_cut(opened, pairs, schedule, source, schemas, ref)
   if (!is.null(reference_out)) {
     pairwise_write_decisions_result_ref(reference_out, ref$store,

@@ -122,7 +122,7 @@ pairwise_decisions_validate_run_ref <- function(ref) {
     wheel = "judgmentllm-0.1.0a3-py3-none-any.whl",
     wheel_sha256 = "497f194685ce34325e94f0d5361d25504a26152091e6cea6c796ef4626598abb")
   version <- if (backend_json_object(ref)) ref[["schema_version"]]
-  gemini <- identical(version, 3L) && identical(ref$backend, pin$gemini_comparative_decisions_live)
+  gemini <- identical(version, 3L) && pairwise_decisions_gemini_pin_matches(ref, pin)
   jev <- identical(version, 4L) && pairwise_decisions_jev_pin_matches(ref, pin)
   if (identical(version, 4L)) fields <- c(fields, "provider")
   if (identical(version, 3L) || identical(version, 4L)) fields <- c(fields, "preparation_identity")
@@ -154,9 +154,15 @@ pairwise_decisions_jev_pin_matches <- function(ref, pin) {
     identical(ref[["backend"]], pin$jev_comparative_decisions_live)
 }
 
+pairwise_decisions_gemini_pin_matches <- function(ref, pin) {
+  identical(ref[["backend"]], pin$gemini_comparative_decisions_live) ||
+    (!is.null(pin[["gemini_comparative_decisions_independent"]]) &&
+       identical(ref[["backend"]], pin$gemini_comparative_decisions_independent))
+}
+
 pairwise_decisions_run_provider <- function(ref) {
   if (identical(ref[["provider"]], "typesafe")) return("typesafe")
-  if (identical(ref$backend, read_backend_pin()$gemini_comparative_decisions_live)) "gemini" else "openai"
+  if (pairwise_decisions_gemini_pin_matches(ref, read_backend_pin())) "gemini" else "openai"
 }
 
 pairwise_decisions_run_backend <- function(ref, executable) {
@@ -168,8 +174,11 @@ pairwise_decisions_run_backend <- function(ref, executable) {
     return(pairwise_check_backend_identity(executable, pin, "jev_comparative_decisions_live",
       "bound Jev comparative Decisions", "pairwisellm_decisions_backend")$backend)
   }
-  pairwise_check_backend_identity(executable, pin, "gemini_comparative_decisions_live",
-    "bound grouped Gemini comparative Decisions", "pairwisellm_decisions_backend")$backend
+  role <- if (identical(ref$backend, pin$gemini_comparative_decisions_independent)) {
+    "gemini_comparative_decisions_independent"
+  } else "gemini_comparative_decisions_live"
+  pairwise_check_backend_identity(executable, pin, role,
+    "bound Gemini comparative Decisions", "pairwisellm_decisions_backend")$backend
 }
 
 pairwise_decisions_run_query <- function(backend, ref, command, extra = character()) {
@@ -196,8 +205,12 @@ pairwise_decisions_run_target <- function(ref, backend,
   m <- pairwise_decisions_source_manifest(manifest, backend$schemas, ref$run_id, ref$source_manifest_sha256,
                                            provider = provider, bound_jev = identical(provider, "typesafe"))
   if (identical(provider, "gemini") &&
-      (!identical(m$execution[["mode"]], "live") ||
-       !identical(m$execution$request_grouping[["mode"]], "auto") ||
+      (!((identical(m$execution[["mode"]], "live") &&
+          identical(m$execution$request_grouping[["mode"]], "auto")) ||
+         (identical(ref$backend, read_backend_pin()$gemini_comparative_decisions_independent) &&
+          m$execution[["mode"]] %in% c("live", "bulk_live") &&
+          identical(m$execution$request_grouping[["mode"]], "single") &&
+          identical(m$execution$request_grouping[["max_questions_per_request"]], 1L))) ||
        !pairwise_sha256(m[["bound_start_identity_sha256"]]))) {
     pairwise_decisions_run_error("the sealed ordinary live Gemini preparation")
   }

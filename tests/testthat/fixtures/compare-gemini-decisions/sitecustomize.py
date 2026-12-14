@@ -45,6 +45,7 @@ socket.socket.connect = connect
 import httpx2  # noqa: E402
 
 bound = os.environ.get("PAIRWISE_GEMINI_BOUND") == "1"
+independent = os.environ.get("PAIRWISE_GEMINI_SINGLE") == "1"
 fault = os.environ.get("PAIRWISE_GEMINI_FAULT", "")
 
 if bound:
@@ -79,7 +80,7 @@ if bound:
             # Interrupt the last receipt so the next process can reconcile it
             # with no untouched requests or SDK placeholder.
             ledger = Path(os.environ["PAIRWISE_GEMINI_LEDGER"])
-            if stage != "after_evidence_receipt" or len(ledger.read_text().splitlines()) == 4:
+            if stage != "after_evidence_receipt" or len(ledger.read_text().splitlines()) == (12 if independent else 4):
                 os._exit(79)
         return execution_checkpoint(self, stage, *args)
 
@@ -115,7 +116,7 @@ def respond(request):
     with ledger.open("a", encoding="utf-8") as stream:
         stream.write(f"{len(questions)}\n")
     if bound:
-        assert body["model"] == "gemini-decision-1" and len(questions) == 3
+        assert body["model"] == "gemini-decision-1" and len(questions) == (1 if independent else 3)
         assert request.headers["x-goog-api-key"] != os.environ.get("GEMINI_API_KEY")
         with ledger.with_suffix(".jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(list(questions)) + "\n")

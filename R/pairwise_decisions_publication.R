@@ -1,6 +1,6 @@
 #' Publish a grouped comparative Decisions research cut
 #'
-#' @param reference For bound Jev only, the original run reference from
+#' @param reference For bound Jev or independent Gemini, the original run reference from
 #'   [prepare_pairwise_decisions_run()]. Omit the run coordinates, destination
 #'   and `source_quiescent` to publish a settled cut in the original store.
 #'   `reference_out` is optional in this form. Use the exact
@@ -48,7 +48,8 @@
 #'   cannot be written into a backing directory also mounted inside the store
 #'   or cut.
 #'
-#'   Supports verified auto-grouped V4 OpenAI live and Gemini Developer live
+#'   Supports verified independent bound Gemini Developer live or managed bulk-live,
+#'   and auto-grouped V4 OpenAI live and Gemini Developer live
 #'   or managed bulk-live comparative Decisions. The cut and its reference
 #'   preserve zero, partial and complete selections and use the existing
 #'   scientific admission rules. Keep the original store, schedule, external cut
@@ -69,11 +70,14 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
   if (!is.null(reference)) {
     if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) ||
         !missing(schedule_file) || !missing(destination) || !missing(source_quiescent)) {
-      pairwise_config_error("reference", "use only the original bound Jev reference for in-store publication")
+      pairwise_config_error("reference", "use only the original bound run reference for in-store publication")
     }
     ref <- pairwise_decisions_read_run_ref(reference)
-    if (!identical(pairwise_decisions_run_provider(ref), "typesafe")) {
-      pairwise_config_error("reference", "supply an original bound Jev reference")
+    provider <- pairwise_decisions_run_provider(ref)
+    if (!(identical(provider, "typesafe") ||
+          (identical(provider, "gemini") &&
+           identical(ref$backend, read_backend_pin()$gemini_comparative_decisions_independent)))) {
+      pairwise_config_error("reference", "supply an original supported bound run reference")
     }
     pairwise_decisions_cut_linux("reference")
     backend <- pairwise_decisions_run_backend(ref, executable)

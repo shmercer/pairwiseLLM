@@ -51,7 +51,7 @@ compatibility record. Use \code{gemini_comparative_decisions_live} for a bound
 Gemini live run and \code{comparative_decisions_external_cut} for earlier runs.
 With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery options.}
 
-\item{reference}{For bound Jev only, the original run reference from
+\item{reference}{For bound Jev or independent Gemini, the original run reference from
 \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}. Omit the run coordinates, destination
 and \code{source_quiescent} to publish a settled cut in the original store.
 \code{reference_out} is optional in this form. Use the exact
@@ -93,7 +93,8 @@ unnamed temporary files and hard links for the reference. The reference
 cannot be written into a backing directory also mounted inside the store
 or cut.
 
-Supports verified auto-grouped V4 OpenAI live and Gemini Developer live
+Supports verified independent bound Gemini Developer live or managed bulk-live,
+and auto-grouped V4 OpenAI live and Gemini Developer live
 or managed bulk-live comparative Decisions. The cut and its reference
 preserve zero, partial and complete selections and use the existing
 scientific admission rules. Keep the original store, schedule, external cut

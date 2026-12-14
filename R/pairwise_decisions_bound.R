@@ -1,8 +1,8 @@
 #' Prepare and start a bound grouped comparative Decisions run
 #'
-#' @param config Path to the original RunSpec V4 file for ordinary live
-#'   Decisions comparisons with explicit `pair_presentations`. Use auto grouping
-#'   for OpenAI or Gemini and explicit single grouping for bound Jev.
+#' @param config Path to the original RunSpec V4 file for live or supported
+#'   managed bulk-live Decisions comparisons with explicit `pair_presentations`. Use auto grouping
+#'   for OpenAI or Gemini, or single grouping for Gemini or bound Jev.
 #' @param run_id Caller-selected unused run ID.
 #' @param store Existing local JudgmentLLM store.
 #' @param schedule_file Original schedule from [write_pairwise_decisions_schedule()].
@@ -12,8 +12,9 @@
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @param provider `"openai"` for the existing OpenAI route or `"gemini"` for
 #'   Gemini Developer Decisions with model `gemini-decision-1`. Gemini requires
-#'   the exact `gemini_comparative_decisions_live` build in the compatibility
-#'   record, installed with its `google` extra. Use `"typesafe"` for Linux,
+#'   the reviewed Gemini build in the compatibility record, installed with its
+#'   `google` extra. Single-question live or managed bulk-live uses
+#'   `gemini_comparative_decisions_independent`. Use `"typesafe"` for Linux,
 #'   ordinary live `jev-1.14.0` Choice with one question per request. Install
 #'   the exact `jev_comparative_decisions_live` build with its `typesafe` extra.
 #' @param timeout Maximum seconds to wait for the paid start command.
@@ -94,10 +95,20 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
   config <- pairwise_path(config, "config")
   config <- pairwise_path_utf8(normalizePath(pairwise_os_path(config), winslash = "/", mustWork = TRUE))
   config_sha256 <- pairwise_decisions_prepare_config(config, provider)
+  gemini_role <- if (identical(provider, "gemini")) {
+    document <- if (tolower(tools::file_ext(config)) == "json") {
+      jsonlite::parse_json(rawToChar(pairwise_decisions_file_bytes(config)))
+    } else {
+      yaml::yaml.load(rawToChar(pairwise_decisions_file_bytes(config)), eval.expr = FALSE)
+    }
+    if (identical(document$execution$request_grouping$mode, "single")) {
+      "gemini_comparative_decisions_independent"
+    } else "gemini_comparative_decisions_live"
+  }
   reference <- pairwise_path(reference, "reference")
   intent <- list(kind = "pairwise_grouped_decisions_preparation", schema_version = if (jev) 3L else 2L,
     backend = switch(provider, typesafe = pin$jev_comparative_decisions_live,
-                     gemini = pin$gemini_comparative_decisions_live, openai = pin$backend),
+                     gemini = pin[[gemini_role]], openai = pin$backend),
     run_id = pairwise_value(run_id, "id", "run_id"),
     store = pairwise_base_dir(store), config = config,
     config_sha256 = config_sha256,
@@ -266,7 +277,7 @@ pairwise_decisions_read_preparation_intent <- function(path) {
       (jev && !pairwise_decisions_jev_pin_matches(intent, pin)) ||
       (!legacy && !jev && (!identical(intent$schema_version, 2L) ||
                          !(identical(intent$backend, pin$backend) ||
-                           identical(intent$backend, pin$gemini_comparative_decisions_live)))) ||
+                           pairwise_decisions_gemini_pin_matches(intent, pin)))) ||
       (!legacy && !pairwise_id(intent$preparation_identity)) ||
       !pairwise_id(intent$run_id) || !pairwise_sha256(intent$config_sha256) ||
       !pairwise_sha256(intent$schedule_sha256) ||
@@ -518,7 +529,9 @@ pairwise_decisions_complete_preparation <- function(reference, intent, backend, 
   if (length(config) != 1L || !identical(config[[1L]][["raw_sha256"]], intent$config_sha256) ||
       !identical(config[[1L]][["original_location"]], intent$config) ||
       !identical(target$source$schedule_sha256, intent$schedule_sha256) ||
-      !identical(target$settings$execution$request_grouping[["mode"]], if (jev) "single" else "auto")) {
+      !(target$settings$execution$request_grouping[["mode"]] %in%
+        if (jev) "single" else if (identical(pairwise_decisions_run_provider(ref), "gemini"))
+          c("auto", "single") else "auto")) {
     pairwise_decisions_run_error("the original preparation configuration and schedule")
   }
   ref$configuration_sha256 <- target$settings$configuration_sha256
