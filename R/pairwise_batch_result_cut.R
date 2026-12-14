@@ -30,7 +30,9 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   pin <- read_backend_pin()
   reader <- "anthropic_comparative_haiku_reader"
   roles <- "comparative_batch_result_reader"
-  if (pairwise_is_anthropic_batch(ref)) {
+  if (identical(ref$backend, pin$gemini_comparative_batch_ordinary)) {
+    roles <- "gemini_comparative_batch_ordinary"
+  } else if (pairwise_is_anthropic_batch(ref)) {
     legacy <- c("anthropic_comparative_ordinary", if (!pairwise_is_ordinary_anthropic_batch(ref, pin)) roles)
     roles <- pairwise_anthropic_batch_roles(pin, ref, legacy)
     if (identical(ref$backend, pin$anthropic_comparative_lifecycle)) roles <- c(roles, reader)

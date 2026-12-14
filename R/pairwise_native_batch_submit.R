@@ -3,12 +3,13 @@
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
 #' @param executable Installed console from the `openai_comparative_ordinary`,
-#'   `anthropic_comparative_lifecycle` or earlier `anthropic_comparative_ordinary`
+#'   `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
+#'   or `gemini_comparative_batch_ordinary`
 #'   wheel in the package compatibility record. With `NULL`, use the discovery
 #'   order in [pairwisellm_backend()].
 #'   Verify the wheel digest at installation.
 #' @param pairs The original scientific schedule, required for Anthropic
-#'   Messages. Its row order, occurrence IDs, presentation and lineage must
+#'   Messages and configured Gemini Developer. Its row order, occurrence IDs, presentation and lineage must
 #'   match the saved preparation.
 #' @return A list with the original `reference`, verified `submission_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`,
@@ -19,12 +20,21 @@
 #' @details This explicitly invokes the installed `batch submit` once on
 #'   Linux for an original single-shard OpenAI Responses preparation with
 #'   `"gpt-6-luna"` or `"gpt-6.1-terra"`, or for a bounded Anthropic Messages
-#'   preparation with `"claude-haiku-5-5"` or `"claude-sonnet-5-5"`.
+#'   preparation with `"claude-haiku-5-5"` or `"claude-sonnet-5-5"`, or
+#'   a configured V16 Gemini Developer preparation with `"gemini-3.5-flash-lite"`
+#'   or `"gemini-3.8-flash"`.
 #'   See [prepare_pairwise_batch()] for the admitted study settings. Keep
 #'   the original store, RunSpec and source files in place for the first send.
 #'   The selected console must report the reviewed installed build fingerprint.
 #'   Use the same install for preparation, submission or recovery, collection
 #'   and scientific import. Earlier supported references can be reopened directly.
+#'
+#'   For the configured Gemini role set `GOOGLE_API_KEY` or `GEMINI_API_KEY`
+#'   (Google takes precedence). The key must be present before the permanent
+#'   submission claim is created. A claimed run cannot be submitted again;
+#'   after interruption, collection recovers the original retained receipt
+#'   without creating a new job. An uncertain create stays unresolved.
+#'   Use the same original credential for collection.
 #'
 #'   Set `OPENAI_API_KEY` or the workspace-scoped `ANTHROPIC_API_KEY` in the
 #'   invoking environment for the first send. The launcher passes the selected
@@ -53,8 +63,14 @@
 submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   anthropic <- pairwise_is_anthropic_batch(ref)
+  gemini <- identical(ref$backend, read_backend_pin()$gemini_comparative_batch_ordinary)
   pin <- read_backend_pin()
-  if (anthropic) {
+  if (gemini) {
+    schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
+    checked <- pairwise_check_batch_backend_identity(executable, pin, "gemini_comparative_batch_ordinary", "Gemini comparative Batch")
+    chosen <- checked$pin
+    backend <- checked$backend
+  } else if (anthropic) {
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
     checked <- pairwise_check_anthropic_batch_backend(executable, pin, ref)
     chosen <- checked$pin
@@ -65,7 +81,10 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
     backend <- pairwise_check_ordinary_batch_backend(executable, pin)
   }
   target <- pairwise_native_batch_target(ref, backend)
-  if (anthropic) {
+  if (gemini) {
+    pairwise_verify_gemini_batch_scope(target$manifest)
+    pairwise_batch_verify_schedule(target$manifest, schedule)
+  } else if (anthropic) {
     pairwise_verify_anthropic_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
     original <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target)
@@ -75,15 +94,27 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   lost <- function(e) {
     stop(errorCondition(
       paste("The Batch submit response is unavailable.",
-            if (anthropic && !is.null(pin$anthropic_comparative_create_proof_recovery))
+            if (gemini) "Use collect_pairwise_batch() with the original reference and credential; it recovers the retained receipt without resending."
+            else if (anthropic && !is.null(pin$anthropic_comparative_create_proof_recovery))
               "For local recovery, use recover_pairwise_batch_receipt() with the original reference."
             else sprintf("Use the original reference and unset %s for local receipt recovery.", key_name)),
       class = "pairwisellm_batch_submit_response_lost", reference = ref
     ))
   }
   args <- c("batch", "submit", target$args)
+  if (gemini) {
+    env <- pairwise_gemini_batch_env()
+    claim <- file.path(ref$store, ".pairwise-gemini-submit-attempted")
+    if (!dir.create(claim, mode = "0700", showWarnings = FALSE)) {
+      pairwise_config_error("reference", "submission was already attempted; collect the original run")
+    }
+    args <- c(args, paste0("--config=", file.path(ref$store, "pairwise-batch-config.json")),
+              paste0("--gemini-developer-seal=", ref$source_manifest_sha256))
+  }
   process <- tryCatch(
-    if (anthropic) {
+    if (gemini) {
+      run_backend_process(backend$executable, args, timeout = 60, gemini_env = env)
+    } else if (anthropic) {
       key <- if (is.null(original)) pairwise_batch_key(key_name)
       run_backend_process(backend$executable, args, timeout = 60, anthropic_key = key)
     } else run_backend_process(backend$executable, args,
@@ -93,7 +124,7 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   report <- tryCatch(pairwise_native_batch_control(process, command, ref, target),
                      pairwisellm_invalid_backend_control = lost)
   receipt <- report$data[["create_receipt"]]
-  if (identical(report$status, "ok") || !is.null(receipt)) {
+  if (!gemini && (identical(report$status, "ok") || !is.null(receipt))) {
     if (!backend_json_object(receipt) ||
         !pairwise_sha256(receipt[["instance_id"]]) || !pairwise_sha256(receipt[["intent_sha256"]]) ||
         !identical(receipt[["outcome"]], "accepted") || !pairwise_id(receipt[["remote_id"]]) ||

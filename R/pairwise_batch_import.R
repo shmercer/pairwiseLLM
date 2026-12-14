@@ -133,6 +133,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (backend_pin == "default") {
       if (identical(ref$backend, pin$openai_comparative_ordinary)) {
         backend_pin <- "openai_comparative_ordinary"
+      } else if (identical(ref$backend, pin$gemini_comparative_batch_ordinary)) {
+        backend_pin <- "gemini_comparative_batch_ordinary"
       } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
         backend_pin <- "anthropic_comparative_ordinary"
       }
@@ -143,11 +145,12 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     backend <- switch(backend_pin,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin),
       anthropic_comparative_ordinary = checked$backend,
+      gemini_comparative_batch_ordinary = pairwise_check_batch_backend_identity(executable, pin, backend_pin, "Gemini comparative Batch")$backend,
       pairwisellm_backend(executable))
     args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
     report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
     bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
-    reader_pin <- if (anthropic) checked$pin else if (ordinary) pin[[backend_pin]] else pin$backend
+    reader_pin <- if (anthropic) checked$pin else if (ordinary || identical(backend_pin, "gemini_comparative_batch_ordinary")) pin[[backend_pin]] else pin$backend
     run_status <- report$run_status
     manifest_path <- report$data$manifest_path
   }

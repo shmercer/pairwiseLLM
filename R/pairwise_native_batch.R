@@ -28,7 +28,9 @@
 #'   Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
 #'   original Anthropic create request to 100,000 bytes. When omitted for
 #'   Anthropic, the installed fingerprint selects a reviewed ordinary console.
-#'   Use `"default"` explicitly for the earlier offline preparation path.
+#'   Use `"gemini_comparative_batch_ordinary"` for a configured Gemini
+#'   Developer job of 1 to 16 comparisons on Linux. Use `"default"`
+#'   explicitly for the earlier offline preparation path.
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -45,7 +47,9 @@
 #'   If interrupted, retain the store and inspect the supplied run ID with the
 #'   installed CLI's plain local Batch status.
 #'
-#'   Gemini uses the offline V16 format for the local provenance export.
+#'   The configured Gemini role prepares a V16 execution intent offline and
+#'   saves the original config for later controls. Keep the source files in
+#'   place. Other Gemini preparations retain the earlier offline path.
 #'   See [submit_pairwise_batch()] and [collect_pairwise_batch()] for the
 #'   ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
 #'   Ordinary preparation and subsequent status on its saved reference
@@ -68,10 +72,11 @@
 #' @export
 prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL,
                                    backend_pin = c("default", "openai_comparative_ordinary",
-                                                   "anthropic_comparative_ordinary")) {
+                                                   "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
   openai <- identical(role, "openai_comparative_ordinary")
+  gemini <- identical(role, "gemini_comparative_batch_ordinary")
   wire <- pairwise_spec_wire(spec)
   pin <- read_backend_pin()
   checked <- if (automatic && identical(wire$provider, "anthropic")) {
@@ -88,7 +93,13 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_config_error("pairs", "supply the exact schedule written to the spec's pair source")
   }
 
-  backend <- if (openai) {
+  backend <- if (gemini) {
+    if (!identical(wire$provider, "gemini") || length(schedule) > 16L ||
+        !identical(Sys.info()[["sysname"]], "Linux")) {
+      pairwise_config_error("spec", "use Linux Gemini Developer Batch with 1 to 16 comparisons")
+    }
+    pairwise_check_batch_backend_identity(executable, pin, role, "Gemini comparative Batch")$backend
+  } else if (openai) {
     pairwise_require_ordinary_batch(list(kind = route$kind))
     if (!wire$model %in% pairwise_ordinary_batch_models) {
       pairwise_config_error("spec",
@@ -111,7 +122,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_config_error("store", "supply a new directory in an existing parent")
   }
   store <- pairwise_base_dir(store)
-  if (wire$provider == "openai" || anthropic) {
+  if (wire$provider == "openai" || anthropic || gemini) {
     config <- file.path(store, "pairwise-batch-config.json")
   } else {
     config_dir <- pairwise_tempdir()
@@ -133,6 +144,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   pairwise_verify_native_batch_manifest(manifest, route$kind, materials)
   if (openai) pairwise_verify_ordinary_batch_route(manifest)
   if (anthropic) pairwise_verify_anthropic_batch_scope(manifest)
+  if (gemini) pairwise_verify_gemini_batch_scope(manifest)
   pairwise_verify_native_batch_status(prepared, manifest)
   if (!identical(prepared$data[["source_manifest_sha256"]], source$sha256) ||
       !identical(manifest$generation$model, wire$model) ||
@@ -148,7 +160,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
   ref <- list(kind = route$kind, schema_version = 1L,
-              backend = if (anthropic) checked$pin else if (openai) pin[[role]] else pin$backend,
+              backend = if (anthropic) checked$pin else if (openai || gemini) pin[[role]] else pin$backend,
               run_id = run_id, store = store,
               source_manifest_sha256 = source$sha256, schedule_sha256 = schedule_sha,
               crosswalk_sha256 = pairwise_native_batch_initial_sha(crosswalk, manifest, schedule_sha))
@@ -166,6 +178,8 @@ pairwise_batch_status <- function(reference, executable = NULL) {
   pin <- read_backend_pin()
   backend <- if (identical(ref$backend, pin$openai_comparative_ordinary)) {
     pairwise_check_ordinary_batch_backend(executable, pin)
+  } else if (identical(ref$backend, pin$gemini_comparative_batch_ordinary)) {
+    pairwise_check_batch_backend_identity(executable, pin, "gemini_comparative_batch_ordinary", "Gemini comparative Batch")$backend
   } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
     pairwise_check_anthropic_batch_backend(executable, pin, ref)$backend
   } else {
@@ -330,6 +344,7 @@ pairwise_read_native_batch_ref <- function(store) {
         (ref$kind %in% kinds[c("openai", "anthropic")] &&
          identical(ref$backend, pin$previous_backends$anthropic_preparation)) ||
         pairwise_is_ordinary_anthropic_batch(ref, pin) ||
+        (identical(ref$kind, kinds[["gemini"]]) && identical(ref$backend, pin$gemini_comparative_batch_ordinary)) ||
         (identical(ref$kind, kinds[["openai"]]) &&
          (identical(ref$backend, pin$previous_backends$openai_preparation) ||
           identical(ref$backend, pin$openai_comparative_ordinary)))) ||
@@ -456,4 +471,21 @@ pairwise_verify_native_batch_crosswalk <- function(data, manifest, ref) {
                  ref$crosswalk_sha256)) {
     pairwise_native_batch_error("the sealed schedule and crosswalk")
   }
+}
+
+# Configured execution is deliberately separate from earlier offline references.
+pairwise_verify_gemini_batch_scope <- function(manifest) {
+  if (!identical(manifest$batch_shard_count, 1L) || manifest$batch_member_count < 1L ||
+      manifest$batch_member_count > 16L) {
+    pairwise_config_error("reference", "use one Gemini Developer job with 1 to 16 comparisons")
+  }
+}
+
+pairwise_gemini_batch_env <- function() {
+  for (name in c("GOOGLE_API_KEY", "GEMINI_API_KEY")) {
+    value <- pairwise_batch_key(name)
+    if (!is.null(value)) return(stats::setNames(value, name))
+  }
+  stop(errorCondition("Configure GOOGLE_API_KEY or GEMINI_API_KEY before submission or collection.",
+                      class = "pairwisellm_batch_missing_key"))
 }

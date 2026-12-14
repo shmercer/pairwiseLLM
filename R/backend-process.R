@@ -50,8 +50,11 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
               pairwise_string(anthropic_key), nzchar(anthropic_key))
   }
   if (length(gemini_env)) {
-    stopifnot(identical(args[1:2], c("runs", "start")), is.null(openai_key),
-              any(grepl("^--preparation-seal=[0-9a-f]{64}$", args)),
+    stopifnot(is.null(openai_key), is.null(anthropic_key), !openai_batch_keyring,
+              ((identical(args[1:2], c("runs", "start")) &&
+                any(grepl("^--preparation-seal=[0-9a-f]{64}$", args))) ||
+               (identical(args[1], "batch") && args[2] %in% c("submit", "collect") &&
+                any(grepl("^--gemini-developer-seal=[0-9a-f]{64}$", args)))),
               is.character(gemini_env), !anyNA(gemini_env), !anyDuplicated(names(gemini_env)),
               !is.null(names(gemini_env)),
               all(names(gemini_env) %in% c("GOOGLE_API_KEY", "GEMINI_API_KEY")))

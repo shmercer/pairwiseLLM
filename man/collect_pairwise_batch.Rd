@@ -25,7 +25,8 @@ retained outside the store with the original R schedule.}
 package compatibility record. Use \code{openai_comparative_ordinary} for
 ordinary OpenAI collection, \code{anthropic_comparative_lifecycle} for Anthropic
 collection (or the earlier ordinary or recovery console for compatible
-saved references), \code{openai_comparative_collection} for sealed collection
+saved references), \code{gemini_comparative_batch_ordinary} for configured
+Gemini Developer collection, \code{openai_comparative_collection} for sealed collection
 or \code{openai_comparative_progress} for sealed POSIX collection with progress.
 With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
@@ -47,7 +48,8 @@ in interactive POSIX R sessions with a capable console. Use \code{FALSE} for
 quiet collection or \code{TRUE} to request progress in interactive R or in a
 script. \code{TRUE} requires POSIX and a console advertising \code{--progress-jsonl}.}
 
-\item{pairs}{The original scientific schedule, required for Anthropic Messages.}
+\item{pairs}{The original scientific schedule, required for Anthropic Messages
+and configured Gemini Developer.}
 
 \item{create_proof}{For Anthropic Messages, the complete \code{data$create_proof}
 saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or the complete proof returned by
@@ -83,6 +85,14 @@ The collection child receives the expected proof commitment and verifies
 it against the job before provider reads. R checks the echoed commitment.
 A partial interruption before the job check can omit the echo. Attribute
 a collection response to the saved receipt only when the echo is present.
+
+Configured Gemini collection uses \code{credential = "ordinary"} and the
+original Gemini credential. It recovers a retained create acknowledgment
+before reading the original job, without resubmitting. It supports one
+V16 job with at most 16 members and a 64 KiB aggregate result File.
+A V4 named audit can be reopened, but is not a registered settled cut.
+Explicit thinking, separate explanation orders, retry and remote
+cancellation are outside this route. Progress covers collection only.
 
 A bounded wait polls the original job. A one-pass call collects ready
 sources. Progress appears as R messages with elapsed time and available

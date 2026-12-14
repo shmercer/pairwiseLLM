@@ -12,7 +12,7 @@ prepare_pairwise_batch(
   store,
   executable = NULL,
   backend_pin = c("default", "openai_comparative_ordinary",
-    "anthropic_comparative_ordinary")
+    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -49,7 +49,9 @@ single-shard Linux OpenAI Responses run for \code{"gpt-6-luna"} or
 Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
 original Anthropic create request to 100,000 bytes. When omitted for
 Anthropic, the installed fingerprint selects a reviewed ordinary console.
-Use \code{"default"} explicitly for the earlier offline preparation path.}
+Use \code{"gemini_comparative_batch_ordinary"} for a configured Gemini
+Developer job of 1 to 16 comparisons on Linux. Use \code{"default"}
+explicitly for the earlier offline preparation path.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
@@ -76,7 +78,9 @@ RunSpec in the private store for JudgmentLLM to verify.
 If interrupted, retain the store and inspect the supplied run ID with the
 installed CLI's plain local Batch status.
 
-Gemini uses the offline V16 format for the local provenance export.
+The configured Gemini role prepares a V16 execution intent offline and
+saves the original config for later controls. Keep the source files in
+place. Other Gemini preparations retain the earlier offline path.
 See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
 ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
 Ordinary preparation and subsequent status on its saved reference
@@ -103,6 +107,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},
