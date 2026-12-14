@@ -1,3 +1,69 @@
+test_that("the #239 reader is scoped to read-only Haiku cuts originally prepared by #219", {
+  folder <- withr::local_tempdir()
+  study <- p4_study_spec(folder, "claude-haiku-5-5")
+  pairs <- study$pairs[1:3, ]
+  unlink(study$spec$pairs)
+  write_pairwise_pairs(pairs, study$spec$pairs)
+
+  pin <- read_backend_pin()
+  reader <- pin$anthropic_comparative_haiku_reader
+  identity <- list(installed_identity_version = reader$installed_identity_version,
+    package_version = reader$version, package_payload_sha256 = reader$package_payload_sha256,
+    named_batch_audit_verification = list(schema_version = reader$named_batch_audit_verification_version,
+                                          audit_schema_versions = list(3L)))
+  ref <- list(kind = pairwise_native_batch_routes$anthropic$kind,
+    backend = pin$anthropic_comparative_lifecycle, run_id = "001",
+    store = file.path(folder, "original"),
+    schedule_sha256 = pairwise_batch_schedule_commitment(pairwise_batch_schedule(pairs))$sha256)
+  bundle_id <- strrep("a", 64L)
+  proof <- list(state = "accepted")
+  model <- "claude-haiku-5-5"
+  commands <- list()
+  local_mocked_bindings(
+    check_installed_backend = function(executable, pin) list(executable = executable, version = reader$version),
+    probe_backend_identity = function(...) list(status = "ok", data = identity),
+    pairwise_verify_native_batch_reference = function(reference) reference,
+    pairwise_batch_source_manifest = function(...) list(manifest = list(
+      generation = list(model = model), batch_shard_count = 1L, batch_member_count = nrow(pairs))),
+    pairwise_verify_native_batch_manifest = function(...) NULL,
+    pairwise_batch_query = function(backend, command, args, ...) {
+      commands[[length(commands) + 1L]] <<- command
+      expect_identical(command, c("batch", "result-cut"))
+      expect_true(paste0("--reader-sha256=", reader$package_payload_sha256) %in% args)
+      path <- file.path(folder, "crosswalk.jsonl")
+      list(artifacts = list(crosswalk = path), data = list(
+        result_cut_version = reader$result_cut_version, reader = identity,
+        audit_manifest = list(bundle_id = bundle_id, schema_version = 3L),
+        crosswalk = list(schema_version = 1L, run_id = ref$run_id, artifacts = list(crosswalk = path))))
+    },
+    pairwise_batch_checked_bundle = function(...) list(run_directory = folder),
+    pairwise_check_batch_crosswalk_descriptor = function(...) {
+      stop(errorCondition("Reached read-only crosswalk verification.", class = "test_haiku_reader_selected"))
+    },
+    .package = "pairwiseLLM"
+  )
+  expect_error(verify_pairwise_batch_result_cut(ref, bundle_id), class = "test_haiku_reader_selected")
+
+  model <- "claude-sonnet-5-5"
+  expect_error(verify_pairwise_batch_result_cut(ref, bundle_id), "original Haiku Messages")
+  legacy <- utils::modifyList(ref, list(backend = pin$anthropic_comparative_ordinary))
+  openai <- utils::modifyList(ref, list(kind = pairwise_native_batch_routes$openai$kind,
+                                      backend = pin$openai_comparative_ordinary))
+  mismatch <- "pairwisellm_batch_backend_build_mismatch"
+  expect_error(recover_pairwise_batch_receipt(ref), class = mismatch)
+  expect_error(pairwise_batch_status(ref), class = mismatch)
+  expect_error(verify_pairwise_batch_result_cut(legacy, bundle_id), class = mismatch)
+  expect_error(verify_pairwise_batch_result_cut(openai, bundle_id), class = mismatch)
+
+  store <- file.path(folder, "unprepared")
+  expect_error(prepare_pairwise_batch(study$spec, pairs, "001", store), class = mismatch)
+  expect_false(file.exists(store))
+  expect_error(submit_pairwise_batch(ref, pairs = pairs), class = mismatch)
+  expect_error(collect_pairwise_batch(ref, credential = "ordinary", pairs = pairs, create_proof = proof),
+               class = mismatch)
+  expect_identical(commands, rep(list(c("batch", "result-cut")), 2L))
+})
+
 p4_check_anthropic_receipt_recovery <- function(lifecycle = FALSE) {
   folder <- withr::local_tempdir()
   older <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_RECOVERY")

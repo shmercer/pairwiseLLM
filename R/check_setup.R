@@ -149,9 +149,15 @@ setup_build_status <- function(executable, version, pin, details) {
       identical(data$package_payload_sha256, record$package_payload_sha256)
   }, logical(1L))]
   result <- if (length(roles)) {
-    list(status = "verified",
-         message = paste("The installed package fingerprint matches a reviewed JudgmentLLM build.",
-                         "See your workflow guide for supported actions."))
+    message <- if ("anthropic_comparative_haiku_reader" %in% roles) {
+      paste("Verified for read-only access to named V3 audits for Haiku comparative Messages Batch",
+            "prepared with the reviewed JudgmentLLM #219 wheel.",
+            "Use the reviewed workflow build for receipt recovery, preparation, submission and collection.")
+    } else {
+      paste("The installed package fingerprint matches a reviewed JudgmentLLM build.",
+            "See your workflow guide for supported actions.")
+    }
+    list(status = "verified", message = message)
   } else {
     list(status = "unrecognized",
          message = paste("The installed package fingerprint matches no reviewed JudgmentLLM build.",
