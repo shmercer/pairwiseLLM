@@ -136,6 +136,7 @@ pairwise_backend_command_error <- function(command, status, category = NULL) {
     ""
   )
   context <- switch(command, `batch collect` = "collection", `batch submit` = "submission",
+                    `batch resume` = "resumption",
                     "offline processing")
   stop(errorCondition(
     sprintf("JudgmentLLM %s failed during %s.%s", command, context, hint),

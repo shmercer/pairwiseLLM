@@ -31,6 +31,10 @@
 #'   Use `"gemini_comparative_batch_ordinary"` for a configured Gemini
 #'   Developer job of 1 to 16 comparisons on Linux. Use `"default"`
 #'   explicitly for the earlier offline preparation path.
+#'   Use `"openai_comparative_original_waves"` for ordinary OpenAI Responses
+#'   with full capture, the same 2,048-token cap, a criteria data frame or
+#'   document, and the `"pairwise_forced_choice"` preset or a template file.
+#'   JudgmentLLM seals one or more original jobs from the scheduled requests.
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -52,6 +56,10 @@
 #'   place. Other Gemini preparations retain the earlier offline path.
 #'   See [submit_pairwise_batch()] and [collect_pairwise_batch()] for the
 #'   ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
+#'   For partitioned OpenAI Responses, `data$original_jobs` lists the sealed
+#'   jobs in order. A durable create receipt can appear there before local
+#'   projection increments `data$batch$accepted_jobs`. Use
+#'   [resume_pairwise_batch()] to advance the original work explicitly.
 #'   Ordinary preparation and subsequent status on its saved reference
 #'   verify the selected console's installed build fingerprint.
 #'
@@ -72,10 +80,12 @@
 #' @export
 prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL,
                                    backend_pin = c("default", "openai_comparative_ordinary",
-                                                   "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary")) {
+                                                   "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
+                                                   "openai_comparative_original_waves")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
-  openai <- identical(role, "openai_comparative_ordinary")
+  waves <- identical(role, "openai_comparative_original_waves")
+  openai <- identical(role, "openai_comparative_ordinary") || waves
   gemini <- identical(role, "gemini_comparative_batch_ordinary")
   wire <- pairwise_spec_wire(spec)
   pin <- read_backend_pin()
@@ -84,7 +94,12 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   anthropic <- identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   route <- pairwise_native_batch_check_spec(wire, anthropic)
-  materials <- pairwise_native_batch_source_commitments(wire)
+  if (waves && (!identical(wire$capture %||% "full", "full") ||
+                (is.null(wire$prompt$file) &&
+                 !identical(wire$prompt$preset, "pairwise_forced_choice")))) {
+    pairwise_config_error("spec", "use full capture and a forced-choice preset or template file")
+  }
+  materials <- pairwise_native_batch_source_commitments(wire, waves = waves)
   run_id <- pairwise_value(run_id, "id", "run_id")
   schedule <- pairwise_batch_schedule(pairs)
   bytes <- pairwise_batch_schedule_bytes(schedule)
@@ -105,7 +120,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
       pairwise_config_error("spec",
         "use gpt-6-luna or gpt-6.1-terra on OpenAI Responses for ordinary comparative Batch")
     }
-    pairwise_check_ordinary_batch_backend(executable, pin)
+    pairwise_check_ordinary_batch_backend(executable, pin, role)
   } else if (anthropic) {
     if (!identical(wire$provider, "anthropic") || !length(schedule) || length(schedule) > 27L) {
       pairwise_config_error("spec", "use Anthropic Messages with 1 to 27 scheduled comparisons")
@@ -130,6 +145,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     config <- file.path(config_dir, "batch.json")
   }
   write_pairwise_wire(wire, config)
+  if (waves) materials$configuration <- pairwise_native_batch_file_commitment(config, "configuration")
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
   prepare_args <- c(args, paste0("--config=", config))
   if (wire$provider == "gemini") {
@@ -141,8 +157,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   directory <- pairwise_native_batch_directory(prepared, store)
   source <- pairwise_batch_source_manifest(directory, run_id)
   manifest <- source$manifest
-  pairwise_verify_native_batch_manifest(manifest, route$kind, materials)
-  if (openai) pairwise_verify_ordinary_batch_route(manifest)
+  pairwise_verify_native_batch_manifest(manifest, route$kind, materials, waves = waves)
+  if (openai) pairwise_verify_ordinary_batch_route(manifest, waves = waves)
   if (anthropic) pairwise_verify_anthropic_batch_scope(manifest)
   if (gemini) pairwise_verify_gemini_batch_scope(manifest)
   pairwise_verify_native_batch_status(prepared, manifest)
@@ -159,6 +175,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                              error = pairwise_native_batch_error)
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
+  pairwise_verify_openai_original_jobs(prepared, manifest, links)
   ref <- list(kind = route$kind, schema_version = 1L,
               backend = if (anthropic) checked$pin else if (openai || gemini) pin[[role]] else pin$backend,
               run_id = run_id, store = store,
@@ -176,8 +193,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
 pairwise_batch_status <- function(reference, executable = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
-  backend <- if (identical(ref$backend, pin$openai_comparative_ordinary)) {
-    pairwise_check_ordinary_batch_backend(executable, pin)
+  openai_role <- pairwise_openai_batch_role(ref, pin)
+  backend <- if (identical(ref$backend, pin[[openai_role]])) {
+    pairwise_check_ordinary_batch_backend(executable, pin, openai_role)
   } else if (identical(ref$backend, pin$gemini_comparative_batch_ordinary)) {
     pairwise_check_batch_backend_identity(executable, pin, "gemini_comparative_batch_ordinary", "Gemini comparative Batch")$backend
   } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
@@ -213,7 +231,9 @@ pairwise_native_batch_target <- function(ref, backend) {
   }
   directory <- pairwise_native_batch_directory(status, ref$store)
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
-  pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
+  waves <- pairwise_openai_waves_reference(ref, read_backend_pin())
+  pairwise_verify_native_batch_manifest(source$manifest, ref$kind, waves = waves)
+  if (waves) pairwise_verify_ordinary_batch_route(source$manifest, waves = TRUE)
   pairwise_verify_native_batch_status(status, source$manifest)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, ref$run_id, directory,
                                              ref$source_manifest_sha256,
@@ -224,6 +244,7 @@ pairwise_native_batch_target <- function(ref, backend) {
     pairwise_native_batch_error("the local Batch status")
   }
   pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
+  pairwise_verify_openai_original_jobs(status, source$manifest, links)
   list(args = args, directory = directory, manifest = source$manifest,
        status = list(reference = ref, run_status = status$run_status,
                      data = status$data, crosswalk = links))
@@ -284,24 +305,27 @@ pairwise_native_batch_check_spec <- function(wire, ordinary_anthropic = FALSE) {
   route
 }
 
-pairwise_native_batch_source_commitments <- function(wire) {
+pairwise_native_batch_source_commitments <- function(wire, waves = FALSE) {
   paths <- list(criteria = wire$criteria, template = wire$prompt$file)
-  Map(function(path, role) {
-    source <- tryCatch({
-      if (pairwise_string(path)) {
-        path <- pairwise_os_path(path)
-        if (isTRUE(utils::file_test("-f", path))) {
-          location <- pairwise_path_utf8(normalizePath(path, winslash = "/", mustWork = TRUE))
-          con <- file(pairwise_os_path(location), "rb")
-          on.exit(close(con))
-          sha <- paste0(openssl::sha256(con))
-          list(original_location = location, raw_sha256 = sha, byte_length = seek(con))
-        }
+  if (waves) paths <- Filter(pairwise_string, paths)
+  Map(pairwise_native_batch_file_commitment, paths, names(paths))
+}
+
+pairwise_native_batch_file_commitment <- function(path, role) {
+  source <- tryCatch({
+    if (pairwise_string(path)) {
+      path <- pairwise_os_path(path)
+      if (isTRUE(utils::file_test("-f", path))) {
+        location <- pairwise_path_utf8(normalizePath(path, winslash = "/", mustWork = TRUE))
+        con <- file(pairwise_os_path(location), "rb")
+        on.exit(close(con))
+        sha <- paste0(openssl::sha256(con))
+        list(original_location = location, raw_sha256 = sha, byte_length = seek(con))
       }
-    }, warning = function(w) NULL, error = function(e) NULL)
-    if (is.null(source)) pairwise_config_error(role, paste("supply a readable", role, "file"))
-    source
-  }, paths, names(paths))
+    }
+  }, warning = function(w) NULL, error = function(e) NULL)
+  if (is.null(source)) pairwise_config_error(role, paste("supply a readable", role, "file"))
+  source
 }
 
 pairwise_native_batch_error <- function(part) {
@@ -347,7 +371,8 @@ pairwise_read_native_batch_ref <- function(store) {
         (identical(ref$kind, kinds[["gemini"]]) && identical(ref$backend, pin$gemini_comparative_batch_ordinary)) ||
         (identical(ref$kind, kinds[["openai"]]) &&
          (identical(ref$backend, pin$previous_backends$openai_preparation) ||
-          identical(ref$backend, pin$openai_comparative_ordinary)))) ||
+          identical(ref$backend, pin$openai_comparative_ordinary) ||
+          pairwise_openai_waves_reference(ref, pin)))) ||
       !pairwise_id(ref$run_id) ||
       !identical(ref$store, store) || !all(vapply(ref[seals], pairwise_sha256, logical(1L)))) {
     pairwise_native_batch_error("the saved reference")
@@ -355,8 +380,8 @@ pairwise_read_native_batch_ref <- function(store) {
   ref
 }
 
-pairwise_verify_native_batch_manifest <- function(manifest, kind, materials = NULL) {
-  pairwise_verify_native_batch_sources(manifest, materials)
+pairwise_verify_native_batch_manifest <- function(manifest, kind, materials = NULL, waves = FALSE) {
+  pairwise_verify_native_batch_sources(manifest, materials, waves)
   generation <- manifest[["generation"]]
   execution <- manifest[["execution"]]
   context <- manifest[["batch_context"]]
@@ -381,8 +406,9 @@ pairwise_verify_native_batch_manifest <- function(manifest, kind, materials = NU
   }
 }
 
-pairwise_verify_native_batch_sources <- function(manifest, materials) {
-  fail <- function() pairwise_native_batch_error("the sealed criteria and template sources")
+pairwise_verify_native_batch_sources <- function(manifest, materials, waves = FALSE) {
+  fail <- function() pairwise_native_batch_error(if (waves) "the sealed configuration and assessment sources"
+                                                   else "the sealed criteria and template sources")
   sources <- manifest[["sources"]]
   roles <- vapply(sources, function(x) {
     if (!is.list(x) || !backend_json_object(x) || !pairwise_id(x[["role"]]) ||
@@ -390,17 +416,23 @@ pairwise_verify_native_batch_sources <- function(manifest, materials) {
     x$role
   }, "")
   if (anyDuplicated(vapply(sources, `[[`, "", "source_id"))) fail()
-  for (role in c("criteria", "template")) {
+  checked <- c("criteria", "template")
+  if (waves) {
+    checked <- c("configuration", intersect(checked, roles))
+    if (!is.null(materials) && !setequal(names(materials), checked)) fail()
+  }
+  for (role in checked) {
     index <- which(roles == role)
     if (length(index) != 1L) fail()
     source <- sources[[index]]
-    formats <- if (role == "criteria") c("json", "yaml", "yml") else "text"
+    formats <- switch(role, configuration = "json", criteria = c("json", "yaml", "yml"),
+                      template = "text")
     if (!identical(source[["schema_version"]], 1L) ||
         !identical(source[["ordinal"]], index - 1L) ||
         !pairwise_string(source[["original_location"]]) || !nzchar(source$original_location) ||
         !pairwise_string(source[["format"]]) || !source$format %in% formats ||
         !pairwise_sha256(source[["raw_sha256"]]) || !pairwise_batch_count(source[["byte_length"]]) ||
-        (role == "criteria" && !pairwise_sha256(source[["canonical_sha256"]]))) fail()
+        (role != "template" && !pairwise_sha256(source[["canonical_sha256"]]))) fail()
 
     snapshot <- source[["snapshot"]]
     if (identical(manifest[["capture"]], "full")) {

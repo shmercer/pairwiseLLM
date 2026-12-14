@@ -29,6 +29,19 @@
     "installed_identity_version": 1,
     "package_payload_sha256": "47b8dbbf77ce34f53ebd889bb3891fc207135de4baa990813a39bcb401551b6b"
   },
+  "openai_comparative_original_waves": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "b3cbfeb1aa9d9833f7acfe7ccf79ed4872740619",
+    "tree": "6af44f8272b7d35e019cccef4750d0d0417d1556",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "4b61157c453618834391bd42c4a6cdc8c95bbe1d23f53eba7f39308e96d0e70d",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "a50bd7a1447992f02e42c3d500ecdbafb2c61d2c72388fbe6ca069031f5d8a73",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "openai_comparative_ordinary_previous": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

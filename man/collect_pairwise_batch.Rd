@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_native_batch_collect.R
 \name{collect_pairwise_batch}
 \alias{collect_pairwise_batch}
-\title{Collect an original native comparative Batch job}
+\title{Collect original native comparative Batch jobs}
 \usage{
 collect_pairwise_batch(
   reference,
@@ -23,8 +23,9 @@ retained outside the store with the original R schedule.}
 
 \item{executable}{Path to the installed JudgmentLLM console from the
 package compatibility record. Use \code{openai_comparative_ordinary} for
-ordinary OpenAI collection, \code{anthropic_comparative_lifecycle} for Anthropic
-collection (or the earlier ordinary or recovery console for compatible
+single-job OpenAI collection on the earlier pin and
+\code{openai_comparative_original_waves} for its saved references. Use
+\code{anthropic_comparative_lifecycle} for Anthropic collection (or the earlier ordinary or recovery console for compatible
 saved references), \code{gemini_comparative_batch_ordinary} for configured
 Gemini Developer collection, \code{openai_comparative_collection} for sealed collection
 or \code{openai_comparative_progress} for sealed POSIX collection with progress.
@@ -40,8 +41,9 @@ overall wait. JudgmentLLM uses a minimum interval of 30 seconds.}
 
 \item{max_result_rows}{Maximum result rows per pass, an integer from 1 to 128.}
 
-\item{credential}{Use \code{"keyring"} (the default) for historical sealed jobs
-or \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
+\item{credential}{Use \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.
+The original-waves reference selects \code{"ordinary"} by default.
+Historical sealed jobs default to \code{"keyring"}.}
 
 \item{progress}{A logical scalar or \code{NULL} (default). \code{NULL} shows progress
 in interactive POSIX R sessions with a capable console. Use \code{FALSE} for
@@ -63,7 +65,7 @@ Exit 0 means the collection pass settled, including any terminal failures.
 Refusals and processing errors raise a backend command error.
 }
 \description{
-Collect an original native comparative Batch job
+Collect original native comparative Batch jobs
 }
 \details{
 This invokes one installed \verb{batch collect} command with the original
@@ -71,7 +73,7 @@ run ID and store. JudgmentLLM verifies the original accepted job and its
 receipts and owns the wait and provider reads. Keep the original source
 files in place. Historical jobs require the preparation seal and original
 Linux Secret Service session. Ordinary collection uses the original
-configured \code{OPENAI_API_KEY} and the single-shard Linux study route in
+configured \code{OPENAI_API_KEY} on the Linux routes in
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}. The key reaches only the collecting CLI child.
 JudgmentLLM refuses a replacement credential before remote reads.
 Verify the wheel digest when provisioning the executable. Ordinary
@@ -94,7 +96,9 @@ A V4 named audit can be reopened, but is not a registered settled cut.
 Explicit thinking, separate explanation orders, retry and remote
 cancellation are outside this route. Progress covers collection only.
 
-A bounded wait polls the original job. A one-pass call collects ready
+For partitioned OpenAI, collection reads already accepted jobs. Use
+\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} to authorize the next eligible original job.
+A bounded wait polls accepted jobs. A one-pass call collects ready
 sources. Progress appears as R messages with elapsed time and available
 local counts. During a wait, JudgmentLLM can report at most once per
 10 seconds between start and completion. Poll intervals and wait limits
@@ -111,6 +115,7 @@ schedule to read a verified cut, including after a partial exit.
 
 Other native comparative Batch:
 \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
+\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}},
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}
 }
 \concept{native comparative Batch}

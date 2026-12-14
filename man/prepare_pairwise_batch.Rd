@@ -12,7 +12,8 @@ prepare_pairwise_batch(
   store,
   executable = NULL,
   backend_pin = c("default", "openai_comparative_ordinary",
-    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary")
+    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
+    "openai_comparative_original_waves")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -51,7 +52,11 @@ original Anthropic create request to 100,000 bytes. When omitted for
 Anthropic, the installed fingerprint selects a reviewed ordinary console.
 Use \code{"gemini_comparative_batch_ordinary"} for a configured Gemini
 Developer job of 1 to 16 comparisons on Linux. Use \code{"default"}
-explicitly for the earlier offline preparation path.}
+explicitly for the earlier offline preparation path.
+Use \code{"openai_comparative_original_waves"} for ordinary OpenAI Responses
+with full capture, the same 2,048-token cap, a criteria data frame or
+document, and the \code{"pairwise_forced_choice"} preset or a template file.
+JudgmentLLM seals one or more original jobs from the scheduled requests.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
@@ -83,6 +88,10 @@ saves the original config for later controls. Keep the source files in
 place. Other Gemini preparations retain the earlier offline path.
 See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
 ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
+For partitioned OpenAI Responses, \code{data$original_jobs} lists the sealed
+jobs in order. A durable create receipt can appear there before local
+projection increments \code{data$batch$accepted_jobs}. Use
+\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} to advance the original work explicitly.
 Ordinary preparation and subsequent status on its saved reference
 verify the selected console's installed build fingerprint.
 

@@ -11,7 +11,7 @@ submit_pairwise_batch(reference, executable = NULL, pairs = NULL)
 retained outside the store with the original R schedule.}
 
 \item{executable}{Installed console from the \code{openai_comparative_ordinary},
-\code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
+\code{openai_comparative_original_waves}, \code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
 or \code{gemini_comparative_batch_ordinary}
 wheel in the package compatibility record. With \code{NULL}, use the discovery
 order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
@@ -24,8 +24,9 @@ match the saved preparation.}
 \value{
 A list with the original \code{reference}, verified \code{submission_backend}
 pin, integer \code{exit_status}, \code{status} (\code{"ok"} or \code{"partial"}), \code{run_status},
-and public Batch status \code{data}. Success includes \code{data$create_receipt}
-for the original accepted job. Anthropic also returns \code{data$create_proof}
+and public Batch status \code{data}. For a single accepted job, read
+\code{data$create_receipt}. For partitioned OpenAI runs, read each job's verified
+\code{acceptance$create_receipt} in \code{data$original_jobs}, including on exit 3. Anthropic also returns \code{data$create_proof}
 with the complete receipt and its commitment. Save it with the original
 reference and schedule. Exit 3 preserves an unresolved outcome.
 }
@@ -34,7 +35,7 @@ Submit or recover an ordinary native comparative Batch job
 }
 \details{
 This explicitly invokes the installed \verb{batch submit} once on
-Linux for an original single-shard OpenAI Responses preparation with
+Linux for an original OpenAI Responses preparation with
 \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"}, or for a bounded Anthropic Messages
 preparation with \code{"claude-haiku-5-5"} or \code{"claude-sonnet-5-5"}, or
 a configured V16 Gemini Developer preparation with \code{"gemini-3.5-flash-lite"}
@@ -57,7 +58,11 @@ invoking environment for the first send. The launcher passes the selected
 key only to the submitting CLI child. JudgmentLLM journals the create,
 verifies the original receipt and controls whether a first send is allowed.
 
-To recover after a partial or interrupted response, start with the
+For partitioned OpenAI, use submit to start the first wave, local status
+to inspect saved receipts, and \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} to advance
+eligible original work. Use the original credential for remote controls.
+
+For single-job OpenAI or Anthropic recovery, start with the
 original reference in a fresh R session with the route's key unset.
 Call this function to recover a retained original receipt, including one
 written before local projection. JudgmentLLM recovers that receipt
@@ -79,6 +84,7 @@ with the original schedule and selected result cut to admit scientific evidence.
 
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
-\code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}
+\code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
+\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}}
 }
 \concept{native comparative Batch}
