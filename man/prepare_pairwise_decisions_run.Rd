@@ -26,9 +26,9 @@ start_pairwise_decisions_run(
 )
 }
 \arguments{
-\item{config}{Path to the original RunSpec V4 file for ordinary live
-Decisions comparisons with explicit \code{pair_presentations}. Use auto grouping
-for OpenAI or Gemini and explicit single grouping for bound Jev.}
+\item{config}{Path to the original RunSpec V4 file for live or supported
+managed bulk-live Decisions comparisons with explicit \code{pair_presentations}. Use auto grouping
+for OpenAI or Gemini, or single grouping for Gemini or bound Jev.}
 
 \item{run_id}{Caller-selected unused run ID.}
 
@@ -44,8 +44,9 @@ schedule and the intent saved at this path with \code{.prepare.json} appended.}
 
 \item{provider}{\code{"openai"} for the existing OpenAI route or \code{"gemini"} for
 Gemini Developer Decisions with model \code{gemini-decision-1}. Gemini requires
-the exact \code{gemini_comparative_decisions_live} build in the compatibility
-record, installed with its \code{google} extra. Use \code{"typesafe"} for Linux,
+the reviewed Gemini build in the compatibility record, installed with its
+\code{google} extra. Single-question live or managed bulk-live uses
+\code{gemini_comparative_decisions_independent}. Use \code{"typesafe"} for Linux,
 ordinary live \verb{jev-1.14.0} Choice with one question per request. Install
 the exact \code{jev_comparative_decisions_live} build with its \code{typesafe} extra.}
 

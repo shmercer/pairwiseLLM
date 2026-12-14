@@ -245,7 +245,12 @@
     "batch_crosswalk": 1,
     "batch_crosswalk_file": 1,
     "batch_crosswalk_row": "batch-occurrence-link-v1",
-    "batch_audit": [1, 2, 3, 4],
+    "batch_audit": [
+      1,
+      2,
+      3,
+      4
+    ],
     "normalized_result": 1,
     "live_provenance": 1,
     "live_occurrences": 1,
@@ -267,5 +272,18 @@
     "decisions_jev_physical": 3,
     "decisions_gemini_executable": 11,
     "decisions_gemini_physical": 4
+  },
+  "gemini_comparative_decisions_independent": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "4721f7fa66a84308546ccc6cb7918c714c1ce2a1",
+    "tree": "5947c59626cafdfc2354310a6859054b22f58561",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "d66708d0e4fb3aff72767ba80b12378ab0323fba53d52811e8d50393287ce628",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "0e52a4fee086a03a09e0cf7540124725cb0405d5280ab897a9f36206c483520b",
+    "preparation_binding_version": 1,
+    "handoff_version": 2
   }
 }

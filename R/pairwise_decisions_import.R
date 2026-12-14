@@ -728,7 +728,7 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
   by_physical <- split(seq_along(questions), physical_index)
   if (any(lengths(by_physical) != 1L)) {
     if (identical(provider, "typesafe")) pairwise_decisions_error("single-question TypeSafe Jev attempts")
-    if (!grouped && identical(provider, "gemini")) {
+    if (identical(provider, "gemini") && isTRUE(source[["independent"]])) {
       pairwise_decisions_error("independent single-question Gemini attempts")
     }
   }

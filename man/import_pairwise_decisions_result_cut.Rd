@@ -13,7 +13,7 @@ import_pairwise_decisions_result_cut(
 }
 \arguments{
 \item{reference}{Path to a saved result reference, or to the original
-grouped OpenAI or bound Jev Decisions run reference from \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}
+grouped OpenAI or supported bound Jev or Gemini Decisions run reference from \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}
 or \code{\link[=write_pairwise_decisions_run_ref]{write_pairwise_decisions_run_ref()}}. Use a saved result reference from
 \code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} to reopen an external cut.}
 
@@ -22,8 +22,8 @@ original JudgmentLLM \verb{results publish-decisions} reply. Required with
 a run reference. With a result reference, omit it or supply the same digest.}
 
 \item{executable}{Path to the verified installed JudgmentLLM console.
-Use the \code{gemini_comparative_decisions_live} wheel for a bound Gemini live
-external cut, the \code{comparative_decisions_external_cut} wheel for earlier
+Use \code{gemini_comparative_decisions_independent} for an independent Gemini
+cut, \code{gemini_comparative_decisions_live} for an earlier bound Gemini external cut, the \code{comparative_decisions_external_cut} wheel for earlier
 external cuts, or \code{comparative_decisions_result_reader} for an in-store
 OpenAI cut. A bound Jev cut uses the exact
 \code{jev_comparative_decisions_live} installation.
