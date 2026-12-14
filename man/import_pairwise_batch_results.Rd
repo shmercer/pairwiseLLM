@@ -96,6 +96,9 @@ has an admitted result. \code{provenance$run_status} is \code{NULL} for a saved 
 A saved partial cut keeps its original evidence after the run advances.
 Inspect \code{scientific$status} before treating the evidence as a complete analysis.
 For an ordinary Anthropic cut, use the reviewed Anthropic console.
+On Pop!_OS, the \code{anthropic_comparative_haiku_reader} wheel can verify and
+import a saved V3 audit for Haiku runs prepared with the #219 lifecycle
+wheel. Pass the original schedule and both saved references to import.
 
 The coordinate form publishes an immutable Batch provenance export and
 verifies the file-backed crosswalk for that audit cut. The recorded seal authenticates the preparation

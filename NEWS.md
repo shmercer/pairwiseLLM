@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* On Pop!_OS, use the shared JudgmentLLM #239 wheel to verify or import a
+  saved V3 Haiku comparative Messages Batch audit from a run prepared with
+  the #219 wheel (#397).
 * Use `pairwise_request_usage()` on an existing Batch or Decisions import to
   retrieve physical attempt IDs, reported usage, and response availability
   without reopening the cut (#352, #354).
