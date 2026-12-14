@@ -339,12 +339,15 @@ test_that("the setup report diagnoses missing, invalid and unavailable discovery
   expect_silent(value <- withVisible(check_setup(provider = "openai", quiet = TRUE)))
   expect_false(value$visible)
   expect_identical(value$value$backend$status, "missing")
+  expect_match(value$value$backend$message, "check_setup(executable = ...)", fixed = TRUE)
+  expect_match(value$value$backend$message, "options(pairwisellm.backend = ...)", fixed = TRUE)
   expect_identical(value$value$build$status, "not_checked")
   expect_identical(value$value$credentials$status, "present")
 
   withr::local_envvar(PAIRWISELLM_BACKEND = "./private-path-sentinel")
   expect_message(report <- check_setup(quiet = FALSE, details = TRUE), "PAIRWISELLM_BACKEND")
   expect_identical(report$backend$status, "unusable")
+  expect_match(report$backend$message, "options(pairwisellm.backend = ...)", fixed = TRUE)
   expect_null(report$backend$executable)
   expect_false(grepl("private-path-sentinel", report$backend$message, fixed = TRUE))
 

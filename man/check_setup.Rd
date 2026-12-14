@@ -54,6 +54,13 @@ reported by the console with the bundled \code{judgmentllm-compatibility.json}
 records. Wheel integrity and workflow-specific compatibility require
 their own checks. Older consoles may support only the version check.
 
+To select the reviewed console for your workflow, pass its path as \code{executable} to
+check it once. To select it for subsequent calls in the current R session,
+set \code{options(pairwisellm.backend = "/path/to/judgmentllm")}. Then run
+\code{check_setup(quiet = FALSE)} again to confirm the fingerprint matches a
+reviewed build. The returned report gives this result as
+\code{build$status = "verified"}. On Windows, use the path to the console \code{.exe}.
+
 Credential checks inspect nonblank variables in the current R session.
 Keyrings, cloud identity, provider authentication and route access are
 outside this check. The diagnostic runs without credential handoff,
