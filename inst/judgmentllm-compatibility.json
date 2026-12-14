@@ -195,6 +195,19 @@
     "installed_identity_version": 1,
     "package_payload_sha256": "07de371376c802d911711b96d20f04fa318bebb33e844fed3ef8072f69367e4e"
   },
+  "gemini_comparative_batch_ordinary": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Configured Gemini Developer comparative V16 Batch and named V4 audit",
+    "commit": "4721f7fa66a84308546ccc6cb7918c714c1ce2a1",
+    "tree": "5947c59626cafdfc2354310a6859054b22f58561",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "d66708d0e4fb3aff72767ba80b12378ab0323fba53d52811e8d50393287ce628",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "0e52a4fee086a03a09e0cf7540124725cb0405d5280ab897a9f36206c483520b",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "previous_backends": {
     "grouped_decisions_preparation": {
       "name": "judgmentllm",

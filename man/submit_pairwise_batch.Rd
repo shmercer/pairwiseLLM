@@ -11,13 +11,14 @@ submit_pairwise_batch(reference, executable = NULL, pairs = NULL)
 retained outside the store with the original R schedule.}
 
 \item{executable}{Installed console from the \code{openai_comparative_ordinary},
-\code{anthropic_comparative_lifecycle} or earlier \code{anthropic_comparative_ordinary}
+\code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
+or \code{gemini_comparative_batch_ordinary}
 wheel in the package compatibility record. With \code{NULL}, use the discovery
 order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
 Verify the wheel digest at installation.}
 
 \item{pairs}{The original scientific schedule, required for Anthropic
-Messages. Its row order, occurrence IDs, presentation and lineage must
+Messages and configured Gemini Developer. Its row order, occurrence IDs, presentation and lineage must
 match the saved preparation.}
 }
 \value{
@@ -35,12 +36,21 @@ Submit or recover an ordinary native comparative Batch job
 This explicitly invokes the installed \verb{batch submit} once on
 Linux for an original single-shard OpenAI Responses preparation with
 \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"}, or for a bounded Anthropic Messages
-preparation with \code{"claude-haiku-5-5"} or \code{"claude-sonnet-5-5"}.
+preparation with \code{"claude-haiku-5-5"} or \code{"claude-sonnet-5-5"}, or
+a configured V16 Gemini Developer preparation with \code{"gemini-3.5-flash-lite"}
+or \code{"gemini-3.8-flash"}.
 See \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} for the admitted study settings. Keep
 the original store, RunSpec and source files in place for the first send.
 The selected console must report the reviewed installed build fingerprint.
 Use the same install for preparation, submission or recovery, collection
 and scientific import. Earlier supported references can be reopened directly.
+
+For the configured Gemini role set \code{GOOGLE_API_KEY} or \code{GEMINI_API_KEY}
+(Google takes precedence). The key must be present before the permanent
+submission claim is created. A claimed run cannot be submitted again;
+after interruption, collection recovers the original retained receipt
+without creating a new job. An uncertain create stays unresolved.
+Use the same original credential for collection.
 
 Set \code{OPENAI_API_KEY} or the workspace-scoped \code{ANTHROPIC_API_KEY} in the
 invoking environment for the first send. The launcher passes the selected

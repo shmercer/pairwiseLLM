@@ -6,7 +6,8 @@
 #'   package compatibility record. Use `openai_comparative_ordinary` for
 #'   ordinary OpenAI collection, `anthropic_comparative_lifecycle` for Anthropic
 #'   collection (or the earlier ordinary or recovery console for compatible
-#'   saved references), `openai_comparative_collection` for sealed collection
+#'   saved references), `gemini_comparative_batch_ordinary` for configured
+#'   Gemini Developer collection, `openai_comparative_collection` for sealed collection
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
 #'   With `NULL`, use the discovery order in [pairwisellm_backend()].
 #' @param wait_seconds Optional finite overall wait in seconds, greater than
@@ -21,7 +22,8 @@
 #'   in interactive POSIX R sessions with a capable console. Use `FALSE` for
 #'   quiet collection or `TRUE` to request progress in interactive R or in a
 #'   script. `TRUE` requires POSIX and a console advertising `--progress-jsonl`.
-#' @param pairs The original scientific schedule, required for Anthropic Messages.
+#' @param pairs The original scientific schedule, required for Anthropic Messages
+#'   and configured Gemini Developer.
 #' @param create_proof For Anthropic Messages, the complete `data$create_proof`
 #'   saved from [submit_pairwise_batch()], or the complete proof returned by
 #'   [recover_pairwise_batch_receipt()].
@@ -49,6 +51,14 @@
 #'   it against the job before provider reads. R checks the echoed commitment.
 #'   A partial interruption before the job check can omit the echo. Attribute
 #'   a collection response to the saved receipt only when the echo is present.
+#'
+#'   Configured Gemini collection uses `credential = "ordinary"` and the
+#'   original Gemini credential. It recovers a retained create acknowledgment
+#'   before reading the original job, without resubmitting. It supports one
+#'   V16 job with at most 16 members and a 64 KiB aggregate result File.
+#'   A V4 named audit can be reopened, but is not a registered settled cut.
+#'   Explicit thinking, separate explanation orders, retry and remote
+#'   cancellation are outside this route. Progress covers collection only.
 #'
 #'   A bounded wait polls the original job. A one-pass call collects ready
 #'   sources. Progress appears as R messages with elapsed time and available
@@ -88,7 +98,14 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   pin <- read_backend_pin()
   keyring <- identical(credential, "keyring")
   anthropic <- pairwise_is_anthropic_batch(ref)
-  if (anthropic) {
+  gemini <- identical(ref$backend, pin$gemini_comparative_batch_ordinary)
+  if (gemini) {
+    if (keyring || !is.null(create_proof)) pairwise_config_error("credential", "use ordinary for Gemini Batch")
+    schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
+    checked <- pairwise_check_batch_backend_identity(executable, pin, "gemini_comparative_batch_ordinary", "Gemini comparative Batch")
+    chosen <- checked$pin
+    backend <- checked$backend
+  } else if (anthropic) {
     if (keyring) pairwise_config_error("credential", "use ordinary for Anthropic Messages Batch")
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
     if (is.null(create_proof)) {
@@ -114,7 +131,12 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   target <- pairwise_native_batch_target(ref, backend)
   expected <- NULL
-  if (anthropic) {
+  if (gemini) {
+    pairwise_verify_gemini_batch_scope(target$manifest)
+    pairwise_batch_verify_schedule(target$manifest, schedule)
+    if (!dir.exists(file.path(ref$store, ".pairwise-gemini-submit-attempted")))
+      pairwise_config_error("reference", "submit the original Gemini preparation first")
+  } else if (anthropic) {
     pairwise_verify_anthropic_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
     proof <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target, create_proof)
@@ -130,16 +152,21 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
               "--poll-interval-seconds", pairwise_encode_json(poll_interval_seconds))
   }
   if (stream) args <- c(args, "--progress-jsonl")
+  if (gemini) args <- c(args, paste0("--config=", file.path(ref$store, "pairwise-batch-config.json")),
+                        paste0("--gemini-developer-seal=", ref$source_manifest_sha256))
   key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
-  key <- if (anthropic) pairwise_batch_key(key_name) else if (!keyring) pairwise_batch_openai_key()
-  if (!keyring && is.null(key)) {
+  key <- if (gemini) NULL else if (anthropic) pairwise_batch_key(key_name) else if (!keyring) pairwise_batch_openai_key()
+  if (!keyring && !gemini && is.null(key)) {
     stop(errorCondition(sprintf("Configure the original %s for ordinary Batch collection.", key_name),
                         class = "pairwisellm_batch_collection_missing_key"))
   }
   # Allow the CLI to finish publishing its bounded pass and control response.
   timeout <- (wait_seconds %||% deadline_seconds) + 30
   reader <- if (stream) pairwise_batch_progress_reader()
-  process <- if (anthropic) {
+  process <- if (gemini) {
+    run_backend_process(backend$executable, args, timeout = timeout,
+                        gemini_env = pairwise_gemini_batch_env(), stderr_callback = reader)
+  } else if (anthropic) {
     run_backend_process(backend$executable, args, timeout = timeout,
                         anthropic_key = key, stderr_callback = reader)
   } else {
