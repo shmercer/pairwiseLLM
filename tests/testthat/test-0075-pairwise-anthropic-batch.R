@@ -130,6 +130,10 @@ p4_check_anthropic_batch <- function(model, explicit_reasoning) {
   before <- import(partial_ref)
   expect_identical(before$scientific$status, c("missing", "missing", "accepted"))
   expect_false(before$provenance$scientific_complete)
+  coverage <- pairwise_batch_coverage(pairs, before, condition = model)
+  expect_identical(sum(coverage$comparisons$planned), 3L)
+  expect_identical(sum(coverage$comparisons$admitted), 1L)
+  expect_identical(coverage$gaps$status, c("missing", "missing"))
   settled <- fresh(paste("collect_pairwise_batch(s$reference, console, credential = 'ordinary',",
                          "pairs = s$pairs, create_proof = s$proof, progress = FALSE)"), original_key)
   expect_identical(settled$exit_status, 0L)
@@ -142,6 +146,9 @@ p4_check_anthropic_batch <- function(model, explicit_reasoning) {
   after <- fresh(paste("import_pairwise_batch_results(s$pairs, executable = console,",
                        "reference = s$reference, result_cut = s$cut)"))
   expect_true(after$provenance$scientific_complete)
+  complete_coverage <- pairwise_batch_coverage(pairs, after, condition = model)
+  expect_identical(sum(complete_coverage$comparisons$admitted), 3L)
+  expect_equal(nrow(complete_coverage$gaps), 0L)
   expect_identical(after$scientific[names(pairs)], tibble::as_tibble(pairs))
   expect_identical(after$scientific$winner_id, c("001", "001", "002"))
   expect_identical(after$scientific$winner_pos, c(1L, 2L, 2L))
