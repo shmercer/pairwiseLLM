@@ -19,7 +19,8 @@ CLI. For explicit V4 presentation sources, use the backend's scheduled
 member occurrence UID.}
 
 \item{prepared}{Logical. Set to \code{TRUE} to inspect the initial prepared
-request for supported V4 comparative Decisions routes.}
+request for supported V4 comparative Decisions and V3 Gemini Developer
+native Batch forced-choice routes.}
 }
 \value{
 \code{validate_pairwise()} returns validity, known counts, and
@@ -32,8 +33,11 @@ complete shared input, ordered named questions and combined display text.
 With \code{prepared = TRUE}, \code{data$availability} is \code{"exact"},
 \code{"minimal_capture"}, or \code{"withheld"}. An exact request includes the
 digest-verified \code{payload_text}, its decoded JSON \code{body}, and
-\code{choice_alias_map} keyed by question name. Each map names the presented
-item IDs by their wire aliases. Minimal capture and withheld previews have
+\code{choice_alias_map} keyed by the Decisions question name or the Gemini Batch
+field \code{winner_id}. Each map names the presented item IDs by their wire
+aliases. Gemini Batch also returns the digest-verified \code{prompt_text},
+original and presented orders in \code{batch_choice}, and the keyed JSONL row
+commitment in \code{batch_member}. Minimal capture and withheld previews have
 empty request arrays. A withheld preview returns \code{NULL} for \code{pair_uid}.
 Unsupported routes raise
 \code{pairwisellm_backend_command_error} with category \code{"unsupported_capability"}.
@@ -54,6 +58,13 @@ Gemini Decisions and TypeSafe Jev in supported live and bulk-live
 configurations. Its temporary preparation demonstrates the initial request
 body only. Saved run membership and live qualification require separate
 evidence.
+For Gemini Developer native Batch on \code{gemini-3.5-flash-lite} or
+\code{gemini-3.8-flash}, use the JudgmentLLM #240 build listed in
+\code{judgmentllm-compatibility.json} and the exact scheduled occurrence ID.
+The backend compiles the initial request in memory using its offline Batch
+preparer. Inspect the native winner schema at
+\code{body$generationConfig$responseJsonSchema}. Live Gemini comparative Batch
+remains gated.
 Preview allows up to 8 MiB of standard output for its JSON envelope.
 This includes JSON escaping and the V4 shared input in both shared input
 and combined display text. Preview standard error and each validation

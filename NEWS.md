@@ -20,6 +20,9 @@
   Bounded waits return partial status for import against the saved schedule (#352).
 * Verify native Batch crosswalks from the installed CLI's public JSONL file
   during preparation, reopening and partial import (#368).
+* Inspect the exact initial Gemini Developer native Batch forced-choice
+  request with `preview_pairwise(prepared = TRUE)` and the JudgmentLLM #240
+  build. The prepared preview runs offline (#349).
 * Prepare and reopen the #39 Gemini Developer native comparative Batch for
   `gemini-3.5-flash-lite` and `gemini-3.8-flash` with winner-only structured
   output and sealed occurrence reconciliation (#352).

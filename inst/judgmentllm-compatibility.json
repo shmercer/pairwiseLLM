@@ -169,6 +169,18 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "5bbe6f0873e7a83eca86a9d8ececc39bea046af8f2cb31bb95edcd80ba30cfd6"
   },
+  "gemini_comparative_batch_preview": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Offline prepared-request preview for V3 Gemini Developer native Batch forced-choice comparisons",
+    "commit": "88042de0efe8ca3e32b32662cd8b57e9fdff4293",
+    "tree": "3032064d5e233edd54367fc3d248f1cb0cda52be",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "a641d60cc4bca2db0da86250188c1e87e5d7497e9819a65dafb604604c05862e",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "07de371376c802d911711b96d20f04fa318bebb33e844fed3ef8072f69367e4e"
+  },
   "previous_backends": {
     "grouped_decisions_preparation": {
       "name": "judgmentllm",
