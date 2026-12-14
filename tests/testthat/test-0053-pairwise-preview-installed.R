@@ -450,6 +450,146 @@ test_that("installed V3 Batch previews and prepared requests have the same text 
   expect_true("incompatible_generation" %in% vapply(rejected$issues, `[[`, character(1L), "code"))
 })
 
+test_that("installed Gemini prepared previews reproduce the sealed native Batch requests", {
+  executable <- Sys.getenv("PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW")
+  skip_if(!nzchar(executable),
+          "Install the reviewed Gemini native Batch preview backend.")
+  withr::local_options(pairwisellm.backend = executable)
+  setup <- check_setup(details = TRUE)
+  expect_identical(pairwisellm_backend()$executable, setup$backend$executable)
+  expect_identical(setup$build$status, "verified")
+  expect_identical(setup$build$roles, "gemini_comparative_batch_preview")
+  expect_identical(setup$credentials$status, "not_checked")
+  python <- file.path(dirname(executable), if (.Platform$OS.type == "windows") "python.exe" else "python")
+  fixture <- normalizePath(test_path("fixtures", "judgmentllm-349", "gemini-prepared-seal.py"))
+
+  for (configured in c(FALSE, TRUE)) {
+    folder <- withr::local_tempdir()
+    source <- p1b_sources(folder, text = c(
+      "The observatory measures starlight by comparing two exposures.",
+      "A flood map works best when neighbours can read its légende."
+    ))
+    model <- if (configured) "gemini-3.5-flash-lite" else "gemini-3.8-flash"
+    generation <- if (configured) pairwise_generation(max_output_tokens = 113L, effort = "minimal")
+    spec <- p1b_spec(folder, source, "gemini", "models.generate_content", model,
+      generation = generation,
+      execution = pairwise_execution(mode = "batch_native", cache_policy = "off",
+                                      explanations = FALSE, grouping = "independent"),
+      prompt = pairwise_prompt(structured_output = "native",
+        native_mechanism = "gemini.generate_content.response_json_schema"),
+      # Both CLI invocations must resolve the same path in the configuration
+      # digest, even though the preview writes its configuration elsewhere.
+      output_path = file.path(folder, "unused default output"), capture = "full")
+    ids <- source$pairs$pair_uid
+    previews <- lapply(ids, function(uid) preview_pairwise(spec, uid, prepared = TRUE))
+    expect_identical(sort(list.files(folder)), c("pair data.jsonl", "sample data.jsonl"))
+    expect_error(preview_pairwise(spec, ids[1L]), class = "pairwisellm_preview_unavailable")
+    missing <- expect_error(preview_pairwise(spec, "0001", prepared = TRUE),
+                            class = "pairwisellm_backend_command_error")
+    expect_identical(missing$category, "not_found")
+    minimal <- spec
+    minimal$capture <- "minimal"
+    view <- preview_pairwise(minimal, ids[1L], prepared = TRUE)$data
+    expect_identical(view$availability, "minimal_capture")
+    expect_identical(view$requests, list())
+
+    config <- file.path(folder, "gemini.json")
+    store <- file.path(folder, "local seal")
+    write_pairwise_spec(spec, config)
+    prepared <- p1b_cli(executable, c("batch", "prepare", paste0("--config=", config),
+      paste0("--store=", store), "--run=preview"), "batch prepare")
+    expect_identical(prepared$data$batch$accepted_jobs, 0L)
+    crosswalk <- p1b_cli(executable, c("batch", "crosswalk", paste0("--store=", store),
+      "--run=preview"), "batch crosswalk")$data$rows
+    directory <- prepared$artifacts$run_directory
+    # The public V15 crosswalk gives committed IDs. The installed Python
+    # verifier opens the local seal to get the content-addressed artifact paths.
+    seal_result <- processx::run(python, c("-I", "-B", fixture, store),
+      env = pairwiseLLM:::backend_process_env(), timeout = 30000L)
+    seal <- jsonlite::parse_json(seal_result$stdout)
+    rows <- strsplit(p1b_artifact(directory, seal$input), "\n", fixed = TRUE)[[1L]]
+    expect_length(rows, 2L)
+    expect_identical(vapply(crosswalk, `[[`, character(1L), "pair_uid"), ids)
+
+    for (i in seq_along(ids)) {
+      report <- previews[[i]]
+      expect_identical(report$pair_uid, ids[i])
+      expect_identical(report$data$availability, "exact")
+      expect_length(report$data$requests, 1L)
+      entry <- report$data$requests[[1L]]
+      link <- crosswalk[[i]]
+      member <- seal$members[[i]]
+      order <- source$pairs$presented_order[[i]]
+      expect_identical(entry$batch_choice$original_order, list("001", "002"))
+      expect_identical(entry$batch_choice$presented_order, as.list(order))
+      expect_identical(entry$choice_alias_map$winner_id, stats::setNames(order, c("essay_01", "essay_02")))
+      expect_identical(entry$tasks[[1L]]$pair_uid, link$pair_uid)
+      expect_identical(entry$tasks[[1L]]$task_id, link$task_id)
+      fields <- c("request_uid", "attempt_id", "dependency_sha256", "membership_sha256")
+      expect_identical(entry[fields], member[fields])
+      expect_identical(charToRaw(enc2utf8(entry$prompt_text)), charToRaw(p1b_artifact(directory, member$prompt)))
+      expect_identical(charToRaw(enc2utf8(entry$payload_text)), charToRaw(p1b_artifact(directory, member$payload)))
+      row <- charToRaw(enc2utf8(paste0(rows[i], "\n")))
+      expect_identical(entry$batch_member, list(shard_id = link$shard_id, member_key = link$member_key,
+        position = i - 1L, row_sha256 = p1b_sha(row), row_bytes = length(row)))
+      expect_identical(jsonlite::parse_json(rows[i]), list(key = link$member_key, request = entry$body))
+      expect_length(entry$body$contents, 1L)
+      expect_identical(entry$body$contents[[1L]]$role, "user")
+      expect_identical(entry$body$contents[[1L]]$parts, list(list(text = entry$prompt_text)))
+      positions <- vapply(source$text[match(order, c("001", "002"))],
+                         function(essay) regexpr(essay, entry$prompt_text, fixed = TRUE)[[1L]], integer(1L))
+      expect_true(all(positions > 0L))
+      expect_lt(positions[1L], positions[2L])
+      expected <- list(candidateCount = 1L, responseMimeType = "application/json",
+        responseJsonSchema = list(type = "object", properties = list(
+          winner_id = list(type = "string", enum = list("essay_01", "essay_02"))),
+          required = list("winner_id"), additionalProperties = FALSE, propertyOrdering = list("winner_id")))
+      if (configured) {
+        expected$maxOutputTokens <- 113L
+        expected$thinkingConfig <- list(thinkingLevel = "MINIMAL")
+      }
+      actual <- entry$body$generationConfig
+      expect_setequal(names(actual), names(expected))
+      expect_identical(actual[names(expected)], expected)
+    }
+
+    wire <- pairwiseLLM:::pairwise_spec_wire(spec)
+    read_preview <- function(data) pairwiseLLM:::read_pairwise_prepared_preview(
+      data, wire, ids[1L], function() pairwiseLLM:::pairwise_backend_protocol_error("templates preview", 0L)
+    )
+    wrong_occurrence <- previews[[2L]]$data
+    expect_error(read_preview(wrong_occurrence), class = "pairwisellm_invalid_backend_control")
+    wrong_prompt <- previews[[1L]]$data
+    wrong_prompt$requests[[1L]]$prompt_text <- paste0(wrong_prompt$requests[[1L]]$prompt_text, "x")
+    expect_error(read_preview(wrong_prompt), class = "pairwisellm_invalid_backend_control")
+
+    unsupported <- spec
+    unsupported$generation <- pairwise_generation(temperature = 0.3)
+    error <- expect_error(preview_pairwise(unsupported, ids[1L], prepared = TRUE),
+                          class = "pairwisellm_backend_command_error")
+    expect_identical(error$category, "validation")
+  }
+})
+
+test_that("installed older backend fails closed for Gemini prepared preview", {
+  older <- Sys.getenv("PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW_OLDER")
+  skip_if(!nzchar(older), "Install the older JudgmentLLM backend for the unsupported-route check.")
+  folder <- withr::local_tempdir()
+  source <- p1b_sources(folder, text = c("A clock marks the tide.", "The bridge crosses a narrow inlet."))
+  spec <- p1b_spec(folder, source, "gemini", "models.generate_content", "gemini-3.5-flash-lite",
+    execution = pairwise_execution(mode = "batch_native"),
+    prompt = pairwise_prompt(structured_output = "native",
+      native_mechanism = "gemini.generate_content.response_json_schema"))
+  expect_identical(pairwisellm_backend(older)$version, "0.1.0a3")
+  for (capture in c("full", "minimal")) {
+    spec$capture <- capture
+    error <- expect_error(preview_pairwise(spec, source$pairs$pair_uid[1L], older, prepared = TRUE),
+                          class = "pairwisellm_backend_command_error")
+    expect_identical(error$category, "unsupported_capability")
+  }
+  expect_identical(sort(list.files(folder)), c("pair data.jsonl", "sample data.jsonl"))
+})
+
 test_that("installed synthetic V4 preview matches public prepared Decisions commitments", {
   executable <- p1b_console()
   folder <- withr::local_tempdir()

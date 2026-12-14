@@ -114,7 +114,7 @@ The `minimal_capture` and `withheld` statuses return empty request arrays
 and null route and preparation metadata. The backend withholds selections
 when its output screen recognizes a credential form or private path. Treat
 exact previews as private source-bearing content. Unsupported routes return
-the `unsupported_capability` category, including Gemini Developer Batch.
+the `unsupported_capability` category.
 
 The prepared body describes the initial request in the temporary
 `preview` preparation. Saved run membership, retries and live provider
@@ -122,14 +122,33 @@ qualification require separate evidence. The prepared preview can be
 verified independently of JudgmentLLM [#152](https://github.com/shmercer/judgmentLLM/pull/152)
 and the grouped P2 import.
 
+## Exact prepared V3 Gemini Developer Batch preview
+
+Use `preview_pairwise(spec, pair_uid, prepared = TRUE)` with the JudgmentLLM
+[#240 build](https://github.com/shmercer/judgmentLLM/blob/88042de0efe8ca3e32b32662cd8b57e9fdff4293/docs/cli-spec.md#offline-prepared-request-preview)
+for native forced-choice comparisons on `gemini-3.5-flash-lite` or
+`gemini-3.8-flash`. Supply the exact scheduled occurrence ID, including the
+distinct ID for a reversed occurrence. The CLI compiles the request in memory
+using its offline Batch preparer. The `gemini_comparative_batch_preview`
+compatibility record identifies the reviewed build in `check_setup(details = TRUE)`.
+
+The exact result preserves `prompt_text` and `payload_text` with verified
+UTF-8 byte commitments. Inspect the winner schema in
+`body$generationConfig$responseJsonSchema`, the original and presented order
+in `batch_choice`, and the keyed JSONL row commitment in `batch_member`.
+`choice_alias_map[["winner_id"]]` maps each alias to the presented item ID.
+Generation settings follow the backend's offline preparation contract. Older
+backends lacking this capability return `unsupported_capability`. The
+comparative Gemini Batch live route remains gated.
+
 ## Installed acceptance and remaining public contracts
 
 | Area | Evidence and dependency |
 | --- | --- |
 | V3 text Batch | OpenAI Responses and Anthropic Messages expose rendered text, schema, occurrence IDs, and order commitments through preview. Installed tests verify each preview's IDs and order, then compare exact prompt text and user-message roles across the digest-verified full-capture Batch artifacts, including the count of identical forward and same-order repeat payloads. The prepared comparison establishes payload parity only. Tests stop at offline preparation and assert zero accepted jobs. See the [P2 crosswalk dependency](#v3-prepared-occurrence-crosswalk-for-p2). |
 | V4 Decisions | One installed synthetic fixture calls `preview_pairwise()` on OpenAI, Gemini and TypeSafe Decisions for both orientations. It verifies the exact decoded payload digest, Unicode shared input, both named questions in committed order, leading-zero IDs, the Choice alias map and the typed privacy and unsupported outcomes. Separate synthetic `results provenance` coverage matches ordinary preview commitments by occurrence and question/task ID and verifies question renderer 2 in that manifest. |
-| Gemini Developer native Batch | R's ordinary preview gives an explicit unavailable error. The pinned CLI separately exposes a rendered prompt view and rejects prepared body inspection before preparation. Exact Gemini Batch body inspection remains unavailable. |
-| Native CJ study output | The installed OpenAI Responses, Anthropic Messages and Gemini Developer Batch routes reject explicit native output in the synthetic pairwise fixtures. The documented exact native study projections cover rubric scoring. Exact CJ native mechanism/admission and verification remain upstream [#114](https://github.com/shmercer/judgmentLLM/issues/114). |
+| Gemini Developer native Batch | Use the #240 build for the exact prepared preview. R's ordinary rendered preview continues to return an explicit unavailable error. |
+| Native CJ study output | At the original P1 pin, the OpenAI Responses, Anthropic Messages and Gemini Developer Batch fixtures rejected explicit native comparative output. See the [Gemini native preparation workflow](p4-gemini-native-preparation.md) for the separate study preparation contract. |
 | Template inspection and scheduled selectors | Preset listing is a human CLI table and source inspection uses an explicit copy. A versioned preset registry with source digest, a scheduled-presentation/criterion crosswalk before execution for V4 sources, and route-scoped preview support would remove the need for those indirect lookups. For some invalid V4 templates the CLI returns a generic `execution` error during validation. The R caller preserves the category and fails closed. |
 | Capabilities and controls | A versioned, exhaustive public route/model/control inventory is still needed. The installed validator admits some exact control combinations, such as Responses GPT-6 Luna with temperature zero and explicit reasoning effort `none`. That combination has offline fixture scope. Scoped explicit cache diagnostics use a preview without a pair selector and production token-rate limits lack a verified bound. Track explicit cache in [#57](https://github.com/shmercer/judgmentLLM/issues/57). |
 | Credentials and remote recovery | These entry points need no credential settings or provider calls. Gemini V16 remote keyring admission remains outside this wheel because the public wheel excludes `judgmentllm.keyring`. Remote execution and handoff belong to the execution increments. |
@@ -179,3 +198,10 @@ available. The core wheel is sufficient for the Decisions tests. The V4
 synthetic test permits a bounded stop after preparation and verifies the local
 provenance in a fresh CLI process. Ordinary package tests omit the opt-in
 console variable and run with R package dependencies alone.
+
+For the Gemini prepared preview checks, use the filter `^0053-` and set
+`PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW` to the #240 console with the locked
+Google SDK installed. Set `PAIRWISELLM_TEST_GEMINI_BATCH_PREVIEW_OLDER` to an
+older console to exercise the unsupported-capability response. The Linux
+installed advisory check uses its existing base console for this negative
+control and a separate #240 console for the positive case.

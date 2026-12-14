@@ -6,7 +6,8 @@
 #'   CLI. For explicit V4 presentation sources, use the backend's scheduled
 #'   member occurrence UID.
 #' @param prepared Logical. Set to `TRUE` to inspect the initial prepared
-#'   request for supported V4 comparative Decisions routes.
+#'   request for supported V4 comparative Decisions and V3 Gemini Developer
+#'   native Batch forced-choice routes.
 #' @return `validate_pairwise()` returns validity, known counts, and
 #'   content-free issue codes. `preview_pairwise()` returns the exact installed
 #'   CLI preview in `data`, with the backend version, requested occurrence ID,
@@ -17,8 +18,11 @@
 #'   With `prepared = TRUE`, `data$availability` is `"exact"`,
 #'   `"minimal_capture"`, or `"withheld"`. An exact request includes the
 #'   digest-verified `payload_text`, its decoded JSON `body`, and
-#'   `choice_alias_map` keyed by question name. Each map names the presented
-#'   item IDs by their wire aliases. Minimal capture and withheld previews have
+#'   `choice_alias_map` keyed by the Decisions question name or the Gemini Batch
+#'   field `winner_id`. Each map names the presented item IDs by their wire
+#'   aliases. Gemini Batch also returns the digest-verified `prompt_text`,
+#'   original and presented orders in `batch_choice`, and the keyed JSONL row
+#'   commitment in `batch_member`. Minimal capture and withheld previews have
 #'   empty request arrays. A withheld preview returns `NULL` for `pair_uid`.
 #'   Unsupported routes raise
 #'   `pairwisellm_backend_command_error` with category `"unsupported_capability"`.
@@ -34,6 +38,13 @@
 #'   configurations. Its temporary preparation demonstrates the initial request
 #'   body only. Saved run membership and live qualification require separate
 #'   evidence.
+#'   For Gemini Developer native Batch on `gemini-3.5-flash-lite` or
+#'   `gemini-3.8-flash`, use the JudgmentLLM #240 build listed in
+#'   `judgmentllm-compatibility.json` and the exact scheduled occurrence ID.
+#'   The backend compiles the initial request in memory using its offline Batch
+#'   preparer. Inspect the native winner schema at
+#'   `body$generationConfig$responseJsonSchema`. Live Gemini comparative Batch
+#'   remains gated.
 #'   Preview allows up to 8 MiB of standard output for its JSON envelope.
 #'   This includes JSON escaping and the V4 shared input in both shared input
 #'   and combined display text. Preview standard error and each validation
@@ -164,6 +175,11 @@ read_pairwise_prepared_preview <- function(data, wire, pair_uid, fail) {
     if (length(data$requests) || !all(vapply(data[identity], is.null, logical(1L)))) fail()
     return(data)
   }
+  if (wire$schema_version == 3L && identical(wire$provider, "gemini") &&
+      identical(wire$endpoint, "models.generate_content") &&
+      identical(wire$execution$mode, "batch_native")) {
+    return(read_pairwise_gemini_prepared_preview(data, wire, pair_uid, identity, fail))
+  }
   protocol <- switch(paste(wire$provider, wire$endpoint, sep = "/"),
     "openai/decisions" = "openai-decisions-production-v1",
     "typesafe/systemone" = "typesafe-systemone-production-v1",
@@ -192,6 +208,75 @@ read_pairwise_prepared_preview <- function(data, wire, pair_uid, fail) {
   entry$body <- body
   entry$choice_alias_map <- pairwise_prepared_choices(
     entry[["tasks"]], partition, body[["questions"]], wire$provider, pair_uid, fail)
+  data$requests[[1L]] <- entry
+  data
+}
+
+read_pairwise_gemini_prepared_preview <- function(data, wire, pair_uid, identity, fail) {
+  if (!identical(data$availability, "exact") || identical(wire$capture, "minimal") ||
+      !identical(wire$prompt$structured_output, "native") ||
+      !identical(wire$prompt$native_mechanism, "gemini.generate_content.response_json_schema") ||
+      !identical(data[identity], list(preparation_run_id = "preview", provider = "gemini",
+        endpoint = "models.generate_content", model = wire$model, mode = "batch_native",
+        task_kind = "pairwise", wire_format = "gemini-developer-batch-preparation-v1")) ||
+      length(data$requests) != 1L) fail()
+
+  entry <- data$requests[[1L]]
+  if (!backend_json_object(entry) || !identical(entry[["output_format"]], "native_json_schema") ||
+      !("decisions" %in% names(entry)) || !is.null(entry[["decisions"]]) ||
+      !pairwise_id(entry[["request_uid"]]) || !pairwise_id(entry[["attempt_id"]]) ||
+      !pairwise_sha256(entry[["dependency_sha256"]]) || !pairwise_sha256(entry[["membership_sha256"]]) ||
+      !pairwise_prepared_bytes_match(entry[["payload_text"]], entry[["payload"]]) ||
+      !pairwise_prepared_bytes_match(entry[["prompt_text"]], entry[["prompt"]])) fail()
+
+  tasks <- entry[["tasks"]]
+  if (!is.list(tasks) || !is.null(names(tasks)) || length(tasks) != 1L) fail()
+  task <- tasks[[1L]]
+  if (!backend_json_object(task) || !identical(task[["schema_version"]], 1L) ||
+      !identical(task[["pair_uid"]], pair_uid) || !pairwise_id(task[["task_id"]]) ||
+      !pairwise_id(task[["pair_id"]]) || !pairwise_id(task[["trait_id"]])) fail()
+
+  member <- entry[["batch_member"]]
+  if (!backend_json_object(member) || !pairwise_id(member[["shard_id"]]) ||
+      !pairwise_sha256(member[["member_key"]]) || !pairwise_sha256(member[["row_sha256"]]) ||
+      !is.integer(member[["position"]]) || !pairwise_batch_count(member[["position"]]) ||
+      !is.integer(member[["row_bytes"]]) || !pairwise_batch_count(member[["row_bytes"]]) ||
+      member$row_bytes < 1L) fail()
+
+  choice <- entry[["batch_choice"]]
+  if (!backend_json_object(choice)) fail()
+  original <- choice[["original_order"]]
+  presented <- choice[["presented_order"]]
+  aliases <- list("essay_01", "essay_02")
+  if (!is.list(original) || !is.null(names(original)) || length(original) != 2L ||
+      !all(vapply(original, pairwise_id, logical(1L))) || anyDuplicated(original) ||
+      !(identical(presented, original) || identical(presented, rev(original))) ||
+      !identical(choice[["choice_aliases"]], aliases)) fail()
+
+  body <- tryCatch(jsonlite::parse_json(entry$payload_text), error = function(e) NULL)
+  if (!backend_json_object(body)) fail()
+  contents <- body[["contents"]]
+  if (!is.list(contents) || !is.null(names(contents)) || length(contents) != 1L) fail()
+  message <- contents[[1L]]
+  if (!backend_json_object(message) || !setequal(names(message), c("role", "parts")) ||
+      !identical(message[["role"]], "user") ||
+      !identical(message[["parts"]], list(list(text = entry$prompt_text)))) fail()
+  generation <- body[["generationConfig"]]
+  if (!backend_json_object(generation) ||
+      !identical(generation[["responseMimeType"]], "application/json")) fail()
+  schema <- generation[["responseJsonSchema"]]
+  if (!backend_json_object(schema) || !identical(schema[["type"]], "object") ||
+      !identical(schema[["required"]], list("winner_id")) ||
+      !identical(schema[["propertyOrdering"]], list("winner_id")) ||
+      !identical(schema[["additionalProperties"]], FALSE)) fail()
+  properties <- schema[["properties"]]
+  if (!backend_json_object(properties) || !identical(names(properties), "winner_id")) fail()
+  winner <- properties[["winner_id"]]
+  if (!backend_json_object(winner) || !setequal(names(winner), c("type", "enum")) ||
+      !identical(winner[["type"]], "string") || !identical(winner[["enum"]], aliases)) fail()
+
+  entry$body <- body
+  entry$choice_alias_map <- list(winner_id = stats::setNames(unlist(presented), unlist(aliases)))
   data$requests[[1L]] <- entry
   data
 }
