@@ -204,6 +204,10 @@ occurrences, you can still check which essays appear. Report occurrence and
 reversal coverage as unknown unless you retained a verified mapping. Two rows
 with the same essay IDs can represent distinct presentations or attempts.
 
+For executable Gemini Developer Batch preparation with the study criteria and
+a separate offline export of saved synthetic results, see the
+[comparative study handoff](https://github.com/shmercer/pairwiseLLM/tree/master/inst/examples/study-handoff).
+
 ### Try the analysis with illustrative winners
 
 For the scoring demonstration, use all six invented winners. In a collected
