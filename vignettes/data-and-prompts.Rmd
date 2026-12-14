@@ -167,80 +167,40 @@ the preparation `reference` and the saved `result_cut`.
 
 ### Check coverage before fitting
 
-Start with the saved schedule as your denominator. Check one criterion and one
-model and settings combination at a time. For this Batch import, use the
-matching rows from `scientific` and `model`. The schedule gives each planned
-presentation a `pair_uid`. The model table carries that same ID for each
-admitted comparison. Count those IDs once, even if the audit shows multiple
-attempts for a presentation.
+After collection, publish a local result cut and save its reference. This also
+works for a partial collection. Then reopen that cut with the original
+schedule and summarize the planned presentations and comparisons admitted for
+analysis. Use a separate label and summary for each model and settings
+combination.
 
-```{r fixed-writing-coverage}
-check_coverage <- function(plan, scientific, model) {
-  stopifnot(!anyDuplicated(plan$pair_uid), !anyDuplicated(model$pair_uid),
-            all(model$pair_uid %in% plan$pair_uid))
-  admitted <- plan$pair_uid %in% model$pair_uid
-  order <- factor(ifelse(plan$is_reversal, "reversed", "original"),
-                  levels = c("original", "reversed"))
-  planned_ids <- unique(c(plan$left_item_id, plan$right_item_id))
-  status <- scientific$status[match(plan$pair_uid, scientific$pair_uid)]
-  status[is.na(status)] <- "no record"
-
-  list(
-    comparisons = data.frame(
-      presentation = levels(order),
-      planned = as.integer(table(order)),
-      admitted = as.integer(table(order[admitted]))
-    ),
-    missing_essays = setdiff(planned_ids, c(model$A_id, model$B_id)),
-    gaps = data.frame(pair_uid = plan$pair_uid[!admitted], status = status[!admitted])
-  )
-}
-```
-
-Here are two invented outcomes for the same six scheduled comparisons. The
-tables use the columns needed from the Batch import. In the model table, `A_id`
-and `B_id` are the first and second presented essay IDs, and `better_id` is the
-winning essay's ID.
-
-```{r fixed-writing-coverage-examples}
-illustrative <- data.frame(
-  pair_uid = schedule$pair_uid,
-  trait_id = schedule$trait_id,
-  A_id = vapply(schedule$presented_order, `[`, "", 1L),
-  B_id = vapply(schedule$presented_order, `[`, "", 2L),
-  better_id = c("001", "001", "003", "001", "001", "003")
+```{r fixed-writing-coverage, eval=FALSE}
+ref <- saved$reference
+published <- import_pairwise_batch_results(
+  saved$schedule, ref$run_id, ref$store, ref$source_manifest_sha256
 )
+result_cut <- verify_pairwise_batch_result_cut(ref, published$provenance$manifest$bundle_id)
+saveRDS(result_cut, file.path(study_dir, "result-cut.rds"))
 
-partial <- data.frame(
-  pair_uid = schedule$pair_uid,
-  status = c("accepted", "errored", "invalid", "accepted", "missing", "unresolved")
+imported <- import_pairwise_batch_results(
+  saved$schedule, reference = saved$reference, result_cut = readRDS(file.path(study_dir, "result-cut.rds"))
 )
-partial_model <- illustrative[partial$status == "accepted", ]
-check_coverage(schedule, partial, partial_model)
-
-one_missing <- partial
-one_missing$status <- ifelse(one_missing$pair_uid == "p2-reverse", "missing", "accepted")
-check_coverage(schedule, one_missing, illustrative[one_missing$status == "accepted", ])
+coverage <- pairwise_batch_coverage(saved$schedule, imported,
+                                    condition = "Haiku writing study")
+coverage$comparisons
+coverage$essays
+coverage$gaps
 ```
 
-In the first case, 2 of 6 comparisons connect essays `001` and `002`. A fit
-to those rows can return scores for both while omitting scheduled essay `003`.
-
-```{r fixed-writing-partial-fit, eval=requireNamespace("brglm2", quietly=TRUE)}
-partial_fit <- fit_bt_model(build_bt_data(partial_model), engine = "brglm2",
-                            verbose = FALSE)
-summarize_bt_fit(partial_fit)$ID
-```
-
-In the second case, all three essays appear in the 5 admitted comparisons.
-The gap table still shows that the reversal of `p2` is missing. Read the status
-alongside the counts. In the Batch import, `errored` records a verified error
-and `invalid` records a result that did not meet the checks for admission.
-`missing` and `unresolved` leave the outcome unknown. Coverage alone cannot
-tell you whether a comparison can be retried.
+The comparisons table counts original and reversed presentations separately,
+including intentional repeats. The essays table includes every scheduled essay,
+even one with no admitted comparisons. The gaps table shows the scientific
+status of each presentation not admitted to the model. An invalid result or an
+unresolved or missing outcome does not add coverage; records visible only in
+the audit do not add coverage either. These counts do not establish whether a
+comparison is eligible for retry. Review the gaps and audit before fitting.
 
 If you only have a legacy results table without a mapping to the scheduled
-occurrence IDs, you can still check which essays appear. Report occurrence and
+occurrences, you can still check which essays appear. Report occurrence and
 reversal coverage as unknown unless you retained a verified mapping. Two rows
 with the same essay IDs can represent distinct presentations or attempts.
 
@@ -250,6 +210,13 @@ For the scoring demonstration, use all six invented winners. In a collected
 study, pass the imported `model` rows to `build_bt_data()` after reviewing coverage.
 
 ```{r fixed-writing-analysis}
+illustrative <- data.frame(
+  pair_uid = schedule$pair_uid,
+  trait_id = schedule$trait_id,
+  A_id = vapply(schedule$presented_order, `[`, "", 1L),
+  B_id = vapply(schedule$presented_order, `[`, "", 2L),
+  better_id = c("001", "001", "003", "001", "001", "003")
+)
 illustrative_bt <- build_bt_data(illustrative)
 illustrative_bt
 ```
