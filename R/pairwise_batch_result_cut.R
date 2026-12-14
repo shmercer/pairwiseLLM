@@ -28,10 +28,12 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   if (!is.null(crosswalk_store)) crosswalk_store <- pairwise_base_dir(crosswalk_store)
 
   pin <- read_backend_pin()
+  reader <- "anthropic_comparative_haiku_reader"
   roles <- "comparative_batch_result_reader"
   if (pairwise_is_anthropic_batch(ref)) {
     legacy <- c("anthropic_comparative_ordinary", if (!pairwise_is_ordinary_anthropic_batch(ref, pin)) roles)
     roles <- pairwise_anthropic_batch_roles(pin, ref, legacy)
+    if (identical(ref$backend, pin$anthropic_comparative_lifecycle)) roles <- c(roles, reader)
   }
   checked <- pairwise_check_batch_backend_identity(executable, pin, roles, "comparative Batch result cuts")
   expected <- checked$pin
@@ -62,6 +64,15 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   schemas <- backend$schemas
   bundle <- pairwise_batch_checked_bundle(manifest, report$artifacts[["audit_manifest"]],
     report$artifacts[["store"]], ref$run_id, schemas, ref$store, ref$source_manifest_sha256)
+  if (identical(expected, pin[[reader]])) {
+    if (!identical(manifest$schema_version, 3L)) fail()
+    source <- pairwise_batch_source_manifest(bundle$run_directory, ref$run_id, ref$source_manifest_sha256)
+    pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
+    pairwise_verify_anthropic_batch_scope(source$manifest)
+    if (!identical(source$manifest$generation$model, "claude-haiku-5-5")) {
+      pairwise_config_error("reference", "use the original Haiku Messages comparative Batch reference")
+    }
+  }
   crosswalk[c("schema_version", "run_id", "artifacts")] <- NULL
   pairwise_check_batch_crosswalk_descriptor(crosswalk, ref$source_manifest_sha256, fail,
                                             schemas$batch_crosswalk_file, schemas$batch_crosswalk_row)

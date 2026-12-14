@@ -53,6 +53,20 @@
     "named_batch_audit_verification_version": 1,
     "result_cut_version": 1
   },
+  "anthropic_comparative_haiku_reader": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Pop!_OS x86_64 read-only named V3 audit verification and import for Haiku comparative Messages Batch prepared with the reviewed #219 wheel",
+    "commit": "f7dd46e9a9d65262f76261a226faffe5d98c1e49",
+    "tree": "93a3fb851208ec3e63064199afd290d5984370d3",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "b66b4a3a66b0c4733d8f527975bded0bec62ec751f30342bf49090c6bbb8e472",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "955eb048639649e97fe0cc1b47182bcc456a8642158cb12127989364a965537f",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "anthropic_comparative_create_proof_recovery": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
