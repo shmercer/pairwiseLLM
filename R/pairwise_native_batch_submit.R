@@ -3,7 +3,7 @@
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
 #' @param executable Installed console from the `openai_comparative_ordinary`,
-#'   `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
+#'   `openai_comparative_original_waves`, `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
 #'   or `gemini_comparative_batch_ordinary`
 #'   wheel in the package compatibility record. With `NULL`, use the discovery
 #'   order in [pairwisellm_backend()].
@@ -13,12 +13,13 @@
 #'   match the saved preparation.
 #' @return A list with the original `reference`, verified `submission_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`,
-#'   and public Batch status `data`. Success includes `data$create_receipt`
-#'   for the original accepted job. Anthropic also returns `data$create_proof`
+#'   and public Batch status `data`. For a single accepted job, read
+#'   `data$create_receipt`. For partitioned OpenAI runs, read each job's verified
+#'   `acceptance$create_receipt` in `data$original_jobs`, including on exit 3. Anthropic also returns `data$create_proof`
 #'   with the complete receipt and its commitment. Save it with the original
 #'   reference and schedule. Exit 3 preserves an unresolved outcome.
 #' @details This explicitly invokes the installed `batch submit` once on
-#'   Linux for an original single-shard OpenAI Responses preparation with
+#'   Linux for an original OpenAI Responses preparation with
 #'   `"gpt-6-luna"` or `"gpt-6.1-terra"`, or for a bounded Anthropic Messages
 #'   preparation with `"claude-haiku-5-5"` or `"claude-sonnet-5-5"`, or
 #'   a configured V16 Gemini Developer preparation with `"gemini-3.5-flash-lite"`
@@ -41,7 +42,11 @@
 #'   key only to the submitting CLI child. JudgmentLLM journals the create,
 #'   verifies the original receipt and controls whether a first send is allowed.
 #'
-#'   To recover after a partial or interrupted response, start with the
+#'   For partitioned OpenAI, use submit to start the first wave, local status
+#'   to inspect saved receipts, and [resume_pairwise_batch()] to advance
+#'   eligible original work. Use the original credential for remote controls.
+#'
+#'   For single-job OpenAI or Anthropic recovery, start with the
 #'   original reference in a fresh R session with the route's key unset.
 #'   Call this function to recover a retained original receipt, including one
 #'   written before local projection. JudgmentLLM recovers that receipt
@@ -65,6 +70,8 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   anthropic <- pairwise_is_anthropic_batch(ref)
   gemini <- identical(ref$backend, read_backend_pin()$gemini_comparative_batch_ordinary)
   pin <- read_backend_pin()
+  openai_role <- pairwise_openai_batch_role(ref, pin)
+  waves <- pairwise_openai_waves_reference(ref, pin)
   if (gemini) {
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
     checked <- pairwise_check_batch_backend_identity(executable, pin, "gemini_comparative_batch_ordinary", "Gemini comparative Batch")
@@ -77,8 +84,8 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
     backend <- checked$backend
   } else {
     pairwise_require_ordinary_batch(ref)
-    chosen <- pin$openai_comparative_ordinary
-    backend <- pairwise_check_ordinary_batch_backend(executable, pin)
+    chosen <- pin[[openai_role]]
+    backend <- pairwise_check_ordinary_batch_backend(executable, pin, openai_role)
   }
   target <- pairwise_native_batch_target(ref, backend)
   if (gemini) {
@@ -88,7 +95,8 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
     pairwise_verify_anthropic_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
     original <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target)
-  } else pairwise_verify_ordinary_batch_route(target$manifest)
+  } else pairwise_verify_ordinary_batch_route(target$manifest, waves = waves)
+  partitioned <- !is.null(target$manifest[["ordinary_partition"]])
   key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
   command <- "batch submit"
   lost <- function(e) {
@@ -97,6 +105,8 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
             if (gemini) "Use collect_pairwise_batch() with the original reference and credential; it recovers the retained receipt without resending."
             else if (anthropic && !is.null(pin$anthropic_comparative_create_proof_recovery))
               "For local recovery, use recover_pairwise_batch_receipt() with the original reference."
+            else if (partitioned)
+              "Use pairwise_batch_status() with the original reference before continuing the run."
             else sprintf("Use the original reference and unset %s for local receipt recovery.", key_name)),
       class = "pairwisellm_batch_submit_response_lost", reference = ref
     ))
@@ -124,11 +134,8 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   report <- tryCatch(pairwise_native_batch_control(process, command, ref, target),
                      pairwisellm_invalid_backend_control = lost)
   receipt <- report$data[["create_receipt"]]
-  if (!gemini && (identical(report$status, "ok") || !is.null(receipt))) {
-    if (!backend_json_object(receipt) ||
-        !pairwise_sha256(receipt[["instance_id"]]) || !pairwise_sha256(receipt[["intent_sha256"]]) ||
-        !identical(receipt[["outcome"]], "accepted") || !pairwise_id(receipt[["remote_id"]]) ||
-        !is.null(receipt[["fence"]]) || !identical(report$data$batch$accepted_jobs, 1L)) {
+  if (!gemini && !partitioned && (identical(report$status, "ok") || !is.null(receipt))) {
+    if (!pairwise_batch_accepted_receipt(receipt) || !identical(report$data$batch$accepted_jobs, 1L)) {
       pairwise_native_batch_error("the original accepted create receipt")
     }
     if (anthropic) {
@@ -143,8 +150,15 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
        status = report$status, run_status = report$run_status, data = report$data)
 }
 
-pairwise_check_ordinary_batch_backend <- function(executable, pin) {
-  pairwise_check_batch_backend_identity(executable, pin, "openai_comparative_ordinary",
+pairwise_batch_accepted_receipt <- function(receipt) {
+  backend_json_object(receipt) &&
+    pairwise_sha256(receipt[["instance_id"]]) && pairwise_sha256(receipt[["intent_sha256"]]) &&
+    identical(receipt[["outcome"]], "accepted") && pairwise_id(receipt[["remote_id"]]) &&
+    is.null(receipt[["fence"]])
+}
+
+pairwise_check_ordinary_batch_backend <- function(executable, pin, role = "openai_comparative_ordinary") {
+  pairwise_check_batch_backend_identity(executable, pin, role,
                                         "ordinary comparative Batch")$backend
 }
 
@@ -170,7 +184,12 @@ pairwise_require_ordinary_batch <- function(ref) {
 
 pairwise_ordinary_batch_models <- c("gpt-6-luna", "gpt-6.1-terra")
 
-pairwise_verify_ordinary_batch_route <- function(manifest) {
+pairwise_verify_ordinary_batch_route <- function(manifest, waves = FALSE) {
+  if (waves && identical(manifest$capture, "full") &&
+      (identical(manifest$batch_shard_count, 1L) || !is.null(manifest[["ordinary_partition"]]))) {
+    return(invisible(NULL))
+  }
+  if (waves) pairwise_native_batch_error("the sealed ordinary OpenAI job partition")
   if (!manifest$generation$model %in% pairwise_ordinary_batch_models ||
       !identical(manifest$batch_shard_count, 1L)) {
     pairwise_config_error("reference",

@@ -1,11 +1,12 @@
-#' Collect an original native comparative Batch job
+#' Collect original native comparative Batch jobs
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
 #' @param executable Path to the installed JudgmentLLM console from the
 #'   package compatibility record. Use `openai_comparative_ordinary` for
-#'   ordinary OpenAI collection, `anthropic_comparative_lifecycle` for Anthropic
-#'   collection (or the earlier ordinary or recovery console for compatible
+#'   single-job OpenAI collection on the earlier pin and
+#'   `openai_comparative_original_waves` for its saved references. Use
+#'   `anthropic_comparative_lifecycle` for Anthropic collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_ordinary` for configured
 #'   Gemini Developer collection, `openai_comparative_collection` for sealed collection
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
@@ -16,8 +17,9 @@
 #'   overall wait. JudgmentLLM uses a minimum interval of 30 seconds.
 #' @param deadline_seconds Positive time limit per pass in seconds, at most 30.
 #' @param max_result_rows Maximum result rows per pass, an integer from 1 to 128.
-#' @param credential Use `"keyring"` (the default) for historical sealed jobs
-#'   or `"ordinary"` for jobs from [submit_pairwise_batch()].
+#' @param credential Use `"ordinary"` for jobs from [submit_pairwise_batch()].
+#'   The original-waves reference selects `"ordinary"` by default.
+#'   Historical sealed jobs default to `"keyring"`.
 #' @param progress A logical scalar or `NULL` (default). `NULL` shows progress
 #'   in interactive POSIX R sessions with a capable console. Use `FALSE` for
 #'   quiet collection or `TRUE` to request progress in interactive R or in a
@@ -37,7 +39,7 @@
 #'   receipts and owns the wait and provider reads. Keep the original source
 #'   files in place. Historical jobs require the preparation seal and original
 #'   Linux Secret Service session. Ordinary collection uses the original
-#'   configured `OPENAI_API_KEY` and the single-shard Linux study route in
+#'   configured `OPENAI_API_KEY` on the Linux routes in
 #'   [submit_pairwise_batch()]. The key reaches only the collecting CLI child.
 #'   JudgmentLLM refuses a replacement credential before remote reads.
 #'   Verify the wheel digest when provisioning the executable. Ordinary
@@ -60,7 +62,9 @@
 #'   Explicit thinking, separate explanation orders, retry and remote
 #'   cancellation are outside this route. Progress covers collection only.
 #'
-#'   A bounded wait polls the original job. A one-pass call collects ready
+#'   For partitioned OpenAI, collection reads already accepted jobs. Use
+#'   [resume_pairwise_batch()] to authorize the next eligible original job.
+#'   A bounded wait polls accepted jobs. A one-pass call collects ready
 #'   sources. Progress appears as R messages with elapsed time and available
 #'   local counts. During a wait, JudgmentLLM can report at most once per
 #'   10 seconds between start and completion. Poll intervals and wait limits
@@ -78,6 +82,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
                                    poll_interval_seconds = 30, deadline_seconds = 30,
                                    max_result_rows = 128L, credential = c("keyring", "ordinary"),
                                    progress = NULL, pairs = NULL, create_proof = NULL) {
+  credential_supplied <- !missing(credential)
   credential <- match.arg(credential)
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   if (!is.null(wait_seconds) &&
@@ -96,7 +101,12 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
-  keyring <- identical(credential, "keyring")
+  waves <- pairwise_openai_waves_reference(ref, pin)
+  openai_role <- pairwise_openai_batch_role(ref, pin)
+  keyring <- identical(credential, "keyring") && !waves
+  if (waves && credential_supplied && identical(credential, "keyring")) {
+    pairwise_config_error("credential", "use ordinary for this OpenAI Batch reference")
+  }
   anthropic <- pairwise_is_anthropic_batch(ref)
   gemini <- identical(ref$backend, pin$gemini_comparative_batch_ordinary)
   if (gemini) {
@@ -124,10 +134,10 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     }
     if (!is.null(create_proof)) pairwise_config_error("create_proof", "use only with Anthropic Messages Batch")
     if (!keyring) pairwise_require_ordinary_batch(ref)
-    chosen <- if (keyring) pin$openai_comparative_collection else pin$openai_comparative_ordinary
+    chosen <- if (keyring) pin$openai_comparative_collection else pin[[openai_role]]
     pin$backend <- chosen
     backend <- if (keyring) check_installed_backend(executable, pin) else
-      pairwise_check_ordinary_batch_backend(executable, pin)
+      pairwise_check_ordinary_batch_backend(executable, pin, openai_role)
   }
   target <- pairwise_native_batch_target(ref, backend)
   expected <- NULL
@@ -141,7 +151,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     pairwise_batch_verify_schedule(target$manifest, schedule)
     proof <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target, create_proof)
     expected <- paste0("--expected-create-proof-sha256=", proof$create_proof_sha256)
-  } else if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest)
+  } else if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest, waves = waves)
   stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   seal <- if (keyring) paste0("--openai-keyring-seal=", ref$source_manifest_sha256)
   args <- c("batch", "collect", target$args, seal, expected,
@@ -221,5 +231,6 @@ pairwise_native_batch_control <- function(process, command, ref, target) {
     pairwise_native_batch_error(paste("the original run and seal in the", command, "response"))
   }
   pairwise_verify_native_batch_status(report, target$manifest)
+  pairwise_verify_openai_original_jobs(report, target$manifest, target$status$crosswalk)
   report
 }

@@ -32,7 +32,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
             is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0)
   if (!is.null(openai_key)) {
     operation <- paste(args[1:2], collapse = " ")
-    stopifnot(operation %in% c("runs start", "batch submit", "batch collect"),
+    stopifnot(operation %in% c("runs start", "batch submit", "batch collect", "batch resume"),
               !any(startsWith(args, "--openai-keyring-seal")),
               !any(startsWith(args, "--openai-study-seal")),
               pairwise_string(openai_key), nzchar(openai_key))

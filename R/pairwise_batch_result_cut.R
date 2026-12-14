@@ -37,6 +37,7 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
     roles <- pairwise_anthropic_batch_roles(pin, ref, legacy)
     if (identical(ref$backend, pin$anthropic_comparative_lifecycle)) roles <- c(roles, reader)
   }
+  if (pairwise_openai_waves_reference(ref, pin)) roles <- pairwise_openai_batch_role(ref, pin)
   checked <- pairwise_check_batch_backend_identity(executable, pin, roles, "comparative Batch result cuts")
   expected <- checked$pin
   backend <- checked$backend
