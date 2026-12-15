@@ -443,9 +443,12 @@ for live and batch failures, and
 [Guide: Adaptive Pairing](https://shmercer.github.io/pairwiseLLM/articles/adaptive-pairing.html)
 for adaptive state and logs.
 
-For an executable synthetic OpenAI Batch example with an original presentation,
-reversal, repeat, saved cuts and a verified retry, see the
+For a small OpenAI Batch study in R or RStudio, follow the
 [OpenAI Batch study walkthrough](https://github.com/shmercer/pairwiseLLM/tree/master/inst/examples/openai-wave-study).
+It uses an original presentation, its reversal, and an intentional repeat to
+show how to prepare one job, collect it, and reopen saved results for
+Bradley--Terry analysis. The optional sections cover partial results, later
+jobs, and retrying a verified expiration using saved occurrence IDs.
 
 ## Citation
 
