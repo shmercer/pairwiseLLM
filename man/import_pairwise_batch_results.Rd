@@ -15,7 +15,8 @@ import_pairwise_batch_results(
   research_dir = NULL,
   include_audit = TRUE,
   backend_pin = c("default", "openai_comparative_ordinary",
-    "anthropic_comparative_ordinary", "openai_comparative_original_waves"),
+    "anthropic_comparative_ordinary", "openai_comparative_original_waves",
+    "openai_comparative_wave_wait"),
   reference = NULL,
   result_cut = NULL
 )
@@ -52,8 +53,9 @@ committed companion byte.}
 \item{backend_pin}{Use \code{"openai_comparative_ordinary"} with the reviewed
 ordinary Batch wheel to import an earlier reference for the capped
 OpenAI Responses Luna or Terra study route.
-Use \code{"openai_comparative_original_waves"} with the original OpenAI
-preparation to publish a partial or final named audit and its crosswalk.
+Use the original preparation's \code{"openai_comparative_original_waves"} or
+\code{"openai_comparative_wave_wait"} pin to publish a partial or final named
+OpenAI audit and its crosswalk.
 Use \code{"anthropic_comparative_ordinary"} for the bounded Haiku and Sonnet
 route. Coordinate imports use the saved preparation to select the
 ordinary route by default and verify the installed console for that route.

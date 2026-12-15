@@ -1,8 +1,9 @@
 #' Resume an original OpenAI comparative Batch run
 #'
 #' @param reference The saved reference from [prepare_pairwise_batch()] using
-#'   the `openai_comparative_original_waves` pin and a sealed multi-job run.
-#' @param executable Installed JudgmentLLM console for that pin. With `NULL`,
+#'   a sealed wave run and its `openai_comparative_original_waves` or
+#'   `openai_comparative_wave_wait` pin.
+#' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
 #' @return A list with the original `reference`, the `resume_backend` pin,
 #'   integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
@@ -19,7 +20,9 @@
 #'   After an interrupted response, reopen the original reference with
 #'   [pairwise_batch_status()] for offline receipt inspection. Use
 #'   [collect_pairwise_batch()] to read jobs with verified acceptance or
-#'   resume again to authorize continued original work.
+#'   resume again to authorize continued original work. The
+#'   `openai_comparative_wave_wait` pin also supports advancing eligible
+#'   original jobs during [collection][collect_pairwise_batch()].
 #' @seealso [submit_pairwise_batch()], [pairwise_batch_status()], [collect_pairwise_batch()]
 #' @family native comparative Batch
 #' @export
@@ -59,14 +62,19 @@ resume_pairwise_batch <- function(reference, executable = NULL) {
        status = report$status, run_status = report$run_status, data = report$data)
 }
 
-pairwise_openai_waves_reference <- function(ref, pin) {
-  identical(ref$kind, pairwise_native_batch_routes$openai$kind) &&
-    identical(ref$backend, pin$openai_comparative_original_waves)
-}
+pairwise_openai_wave_roles <- c("openai_comparative_original_waves", "openai_comparative_wave_wait")
 
 pairwise_openai_batch_role <- function(ref, pin) {
-  if (pairwise_openai_waves_reference(ref, pin)) "openai_comparative_original_waves"
-  else "openai_comparative_ordinary"
+  if (identical(ref$kind, pairwise_native_batch_routes$openai$kind)) {
+    for (role in pairwise_openai_wave_roles) {
+      if (identical(ref$backend, pin[[role]])) return(role)
+    }
+  }
+  "openai_comparative_ordinary"
+}
+
+pairwise_openai_waves_reference <- function(ref, pin) {
+  pairwise_openai_batch_role(ref, pin) %in% pairwise_openai_wave_roles
 }
 
 pairwise_verify_openai_original_jobs <- function(report, manifest, links) {

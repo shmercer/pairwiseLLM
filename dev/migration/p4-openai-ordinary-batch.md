@@ -20,10 +20,13 @@ its console.
 
 ## Run a partitioned comparative Batch
 
-The `openai_comparative_original_waves` pin uses the wheel from
-[JudgmentLLM #247](https://github.com/shmercer/judgmentllm/pull/247). Verify
-the wheel digest in the compatibility record. The example uses one installed
-console throughout, discoverable on `PATH` or through `pairwisellm_backend()`.
+The `openai_comparative_wave_wait` pin uses the wheel from
+[JudgmentLLM #248](https://github.com/shmercer/judgmentllm/pull/248). Verify
+its wheel digest in the compatibility record. References prepared with the
+earlier `openai_comparative_original_waves` pin continue to use the
+[JudgmentLLM #247](https://github.com/shmercer/judgmentllm/pull/247) wheel.
+The example uses one installed console throughout, discoverable on `PATH`
+or through `pairwisellm_backend()`.
 Use V3 native `gpt-6-luna` or `gpt-6.1-terra` Responses, full capture, a
 2,048-token output cap, independent forced choices, cache off and omitted
 sampling. Criteria can be a data frame or a document. Use the
@@ -32,7 +35,7 @@ sampling. Criteria can be a data frame or a document. Use the
 ```r
 prepared <- prepare_pairwise_batch(
   spec, pairs, "study-001", "private-store",
-  backend_pin = "openai_comparative_original_waves"
+  backend_pin = "openai_comparative_wave_wait"
 )
 saveRDS(list(reference = prepared$reference, pairs = pairs), "study-001.rds")
 
@@ -47,17 +50,26 @@ For multiple jobs, the public status lists the original jobs in seal order and
 includes a create receipt for each verified acceptance. A receipt can appear
 before the local accepted-job count advances. Status is local and needs no key.
 
-With the original `OPENAI_API_KEY` configured in the R environment, start with
-`submit_pairwise_batch(ref)`. Call `collect_pairwise_batch(ref, wait_seconds = 60)`
-to read the accepted job. Exit 3 means some work is pending. Once the accepted
-job's result sources and member outcomes are verified, call
-`resume_pairwise_batch(ref)` to advance up to one eligible original job. Keep the
-store and sources in place. Collect and resume explicitly for subsequent
-waves. Collection, including a bounded wait, reads accepted jobs only.
-If a call is interrupted, inspect local status from the saved reference before
-continuing. An uncertain upload or create holds capacity. JudgmentLLM verifies
-the original credential and the journal before admitting a new operation.
-[Upstream original-job contract](https://github.com/shmercer/judgmentllm/blob/b3cbfeb1aa9d9833f7acfe7ccf79ed4872740619/docs/native-batch.md#ordinary-openai-responses-original-jobs)
+With the original `OPENAI_API_KEY` configured in R, first call
+`submit_pairwise_batch(ref)`. For a partitioned run with a verified first
+create receipt, `advance_waves = TRUE` authorizes billable starts of eligible
+original jobs during the wait.
+
+```r
+collected <- collect_pairwise_batch(ref, wait_seconds = 3600, advance_waves = TRUE)
+```
+
+Ordinary collection and bounded waits with the default `advance_waves = FALSE`
+read accepted jobs. Use that form for a preparation that used the single-job
+receipt shape. Call `resume_pairwise_batch(ref)` for a separate manual pass
+advancing at most one eligible original job. Exit 3
+means some work is pending. Keep the original store and sources in place.
+If a call is interrupted, inspect `pairwise_batch_status(ref)` before
+continuing with the same reference. JudgmentLLM verifies the original
+credential, receipts, and results before releasing capacity, and checks the
+remaining budget before dispatch. Missing evidence or an uncertain upload or
+create holds capacity across calls.
+[Upstream original-job contract](https://github.com/shmercer/judgmentllm/blob/d4384b488010295452b4d872d2d2c8d458d1d2c8/docs/native-batch.md#ordinary-openai-responses-original-jobs)
 
 To publish and retain a partial or final named audit, run the coordinate form
 of the importer once, then save the verified cut reference. Use it with the
@@ -83,10 +95,11 @@ cost value. Partial and final named audits both open offline.
 
 For the focused synthetic walkthrough, run
 `scripts/check-openai-original-waves.py` with the Python beside the installed
-#247 console, passing the exact backend's `scripts/openai_batch_fixture.py`,
-the shared R `batch-cases.R`, the installed pairwiseLLM library and a scratch
-directory. The walkthrough blocks IP sockets and uses a two-member fixture
-limit to exercise three comparisons across two jobs.
+#248 console, passing the exact backend's `scripts/openai_batch_fixture.py`,
+the shared R `batch-cases.R`, the installed pairwiseLLM library, an existing
+scratch directory and `--wave-wait`. For the #247 regression, use its console
+and fixture and omit the flag. The walkthrough blocks IP sockets and uses a
+two-member fixture limit to exercise three comparisons across two jobs.
 
 ## Reopen an already published cut for analysis
 

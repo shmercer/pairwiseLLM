@@ -13,7 +13,7 @@ prepare_pairwise_batch(
   executable = NULL,
   backend_pin = c("default", "openai_comparative_ordinary",
     "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
-    "openai_comparative_original_waves")
+    "openai_comparative_original_waves", "openai_comparative_wave_wait")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -63,7 +63,9 @@ explicitly for the earlier offline preparation path.
 Use \code{"openai_comparative_original_waves"} for ordinary OpenAI Responses
 with full capture, the same 2,048-token cap, a criteria data frame or
 document, and the \code{"pairwise_forced_choice"} preset or a template file.
-JudgmentLLM seals one or more original jobs from the scheduled requests.}
+JudgmentLLM seals one or more original jobs from the scheduled requests.
+Use \code{"openai_comparative_wave_wait"} for the same preparation with
+optional advancement during a bounded wait in \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}

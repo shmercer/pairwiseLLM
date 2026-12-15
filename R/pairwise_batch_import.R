@@ -17,8 +17,9 @@
 #' @param backend_pin Use `"openai_comparative_ordinary"` with the reviewed
 #'   ordinary Batch wheel to import an earlier reference for the capped
 #'   OpenAI Responses Luna or Terra study route.
-#'   Use `"openai_comparative_original_waves"` with the original OpenAI
-#'   preparation to publish a partial or final named audit and its crosswalk.
+#'   Use the original preparation's `"openai_comparative_original_waves"` or
+#'   `"openai_comparative_wave_wait"` pin to publish a partial or final named
+#'   OpenAI audit and its crosswalk.
 #'   Use `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
 #'   route. Coordinate imports use the saved preparation to select the
 #'   ordinary route by default and verify the installed console for that route.
@@ -83,7 +84,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                           executable = NULL, research_dir = NULL, include_audit = TRUE,
                                           backend_pin = c("default", "openai_comparative_ordinary",
                                                           "anthropic_comparative_ordinary",
-                                                          "openai_comparative_original_waves"),
+                                                          "openai_comparative_original_waves",
+                                                          "openai_comparative_wave_wait"),
                                           reference = NULL, result_cut = NULL) {
   saved <- !is.null(reference)
   if (saved) {
@@ -109,7 +111,6 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
   pin <- read_backend_pin()
-  waves_pin <- "openai_comparative_original_waves"
   if (saved) {
     commitment <- pairwise_batch_schedule_commitment(schedule)
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
@@ -130,7 +131,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the sealed preparation")
     }
     ref <- NULL
-    if (backend_pin %in% c("default", "anthropic_comparative_ordinary", waves_pin) &&
+    if (backend_pin %in% c("default", "anthropic_comparative_ordinary", pairwise_openai_wave_roles) &&
         file.exists(file.path(pairwise_os_path(store), "pairwise-batch.json"))) {
       ref <- tryCatch(pairwise_read_native_batch_ref(store),
                       pairwisellm_unverified_native_batch = function(e) NULL)
@@ -144,11 +145,12 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
         backend_pin <- "anthropic_comparative_ordinary"
       }
     }
-    if (identical(backend_pin, "default") && pairwise_openai_waves_reference(ref, pin)) {
-      backend_pin <- waves_pin
+    original_role <- pairwise_openai_batch_role(ref, pin)
+    if (identical(backend_pin, "default") && original_role %in% pairwise_openai_wave_roles) {
+      backend_pin <- original_role
     }
-    waves <- identical(backend_pin, waves_pin)
-    if (waves && (!pairwise_openai_waves_reference(ref, pin) ||
+    waves <- backend_pin %in% pairwise_openai_wave_roles
+    if (waves && (!identical(backend_pin, original_role) ||
         !identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256))) {
       pairwise_native_batch_error("the original OpenAI import reference")
     }
@@ -159,6 +161,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       pairwise_check_anthropic_batch_backend(executable, pin, ref)
     } else if (gemini) pairwise_check_gemini_batch_backend(executable, pin, ref)
     backend <- switch(backend_pin,
+      openai_comparative_wave_wait = ,
       openai_comparative_original_waves = ,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin, backend_pin),
       anthropic_comparative_ordinary = checked$backend,
