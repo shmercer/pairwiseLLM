@@ -475,3 +475,13 @@ substitutes the later cut and verifies digestless refusal. All permission
 changes affect the disposable fixture. When ancestor ownership is remapped,
 the independent check and the pinned backend refusal identify the affected
 ancestor and no positive witness is recorded.
+
+Issue #351 reserves 0081 for grouped Jev live and independent managed bulk-live
+through the exact #250 installed console. Set `PAIRWISELLM_TEST_JEV_BOUND` to the
+verified wheel's console and `PAIRWISELLM_TEST_JEV_BOUND_FIXTURE` to
+`tests/fixtures/typesafe_decisions` from that exact JudgmentLLM source. Run in an
+offline Linux lane with the optional R and Python dependencies installed.
+The case interrupts settlement after results commit, recovers in fresh R, and
+checks saved-cut integrity, presentation order, native Choice evidence and
+usage per physical request. The grouped bulk-live refusal also runs without a
+console.

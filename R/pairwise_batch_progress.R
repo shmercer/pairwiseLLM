@@ -1,25 +1,7 @@
 # POSIX progress frames are LF-terminated and at most 512 bytes including LF.
 # Once a line exceeds that bound, discard its bytes through the next LF.
 pairwise_batch_progress_reader <- function() {
-  pending <- raw()
-  discarding <- FALSE
-  function(bytes) {
-    start <- 1L
-    for (end in c(which(bytes == as.raw(10L)), length(bytes) + 1L)) {
-      size <- end - start
-      if (!discarding && size > 0L) {
-        discarding <<- length(pending) + size > 511L
-        pending <<- if (discarding) raw() else c(pending, bytes[seq.int(start, end - 1L)])
-      }
-      if (end <= length(bytes)) {
-        if (!discarding && length(pending)) pairwise_render_batch_progress(pending)
-        pending <<- raw()
-        discarding <<- FALSE
-      }
-      start <- end + 1L
-    }
-    invisible(NULL)
-  }
+  backend_stderr_line_reader(pairwise_render_batch_progress, max_bytes = 511L)
 }
 
 pairwise_render_batch_progress <- function(bytes) {

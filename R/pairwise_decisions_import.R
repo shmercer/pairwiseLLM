@@ -29,6 +29,8 @@
 #'   TypeSafe Jev System One import supports independent V4 live runs with
 #'   `pairs`, one Choice per request and model `jev-1.14.0`. It verifies the
 #'   Jev executable manifest version 10 and provenance bundle version 3.
+#'   For bound Jev using explicit presentations, publish and reopen with
+#'   [publish_pairwise_decisions_result_cut()] and [import_pairwise_decisions_result_cut()].
 #'   Gemini Developer `gemini-decision-1` import supports grouped V4 `live`
 #'   and `bulk_live` runs with sealed `pair_presentations` and an already
 #'   published comparative V2 cut. On a supported Linux filesystem with procfs,
@@ -287,7 +289,7 @@ pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provide
   endpoint <- if (identical(provider, "typesafe")) "systemone" else "decisions"
   service <- switch(provider, openai = "openai.decisions.v1", typesafe = "typesafe.systemone.v1",
                     gemini = "gemini.decisions.v1beta")
-  modes <- if (identical(provider, "gemini")) c("live", "bulk_live") else "live"
+  modes <- if (identical(provider, "gemini") || bound_jev) c("live", "bulk_live") else "live"
   if (!backend_json_object(m) || !identical(m[["kind"]], "executable_run_manifest") ||
       !identical(m[["schema_version"]], version) ||
       !identical(m[["run_spec_version"]], 4L) || !identical(m[["task_kind"]], "pairwise") ||
@@ -308,6 +310,12 @@ pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provide
   if (identical(provider, "typesafe")) {
     grouping <- m$execution[["request_grouping"]]
     roles <- pairwise_decisions_field(m$sources, function(x) x[["role"]])
+    single <- backend_json_object(grouping) && identical(grouping[["mode"]], "single") &&
+      identical(grouping[["max_questions_per_request"]], 1L)
+    grouped_live <- bound_jev && identical(m$execution$mode, "live") &&
+      backend_json_object(grouping) && identical(grouping[["mode"]], "auto") &&
+      pairwise_batch_count(grouping[["max_questions_per_request"]]) &&
+      grouping$max_questions_per_request > 0
     if (!identical(m$generation[["model"]], "jev-1.14.0") ||
         !identical(m[["transport_protocol"]], "typesafe-systemone-production-v1") ||
         !identical(!is.null(m[["pair_presentations"]]), bound_jev) ||
@@ -315,11 +323,9 @@ pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provide
         (bound_jev && (!pairwise_id(m[["preparation_identity"]]) ||
           !pairwise_sha256(m[["bound_start_identity_sha256"]]) ||
           !identical(m$execution[["explanations"]], FALSE) ||
-          !identical(m[["initial_transport_count"]], m[["logical_task_count"]]))) ||
-        !backend_json_object(grouping) || !identical(grouping[["grouping_version"]], 1L) ||
-        !identical(grouping[["mode"]], "single") ||
-        !identical(grouping[["max_questions_per_request"]], 1L)) {
-      pairwise_decisions_error("independent single-question TypeSafe Jev route")
+          (single && !identical(m[["initial_transport_count"]], m[["logical_task_count"]])))) ||
+        !(single || grouped_live) || !identical(grouping[["grouping_version"]], 1L)) {
+      pairwise_decisions_error("TypeSafe Jev execution route")
     }
   }
 }
@@ -535,7 +541,7 @@ pairwise_decisions_result <- function(row, hash, q, seal, schema, provider, mode
     pairwise_sha256(q[["normalized_result_sha256"]]) && identical(hash, q$normalized_result_sha256)
 }
 
-pairwise_decisions_answer <- function(answer, key, physical, failure, provider) {
+pairwise_decisions_answer <- function(answer, key, physical, failure, provider, question_count = 1L) {
   if (!backend_json_object(answer) || !identical(answer[["schema_version"]], 1L) ||
       !identical(answer[["key"]], key) || !identical(answer[["answer_type"]], "choice")) return(FALSE)
   ordinals <- answer[["answer_ordinals"]]
@@ -564,8 +570,10 @@ pairwise_decisions_answer <- function(answer, key, physical, failure, provider) 
       (!identical(response[["http_status"]], 200L) ||
        !pairwise_sha256(response[["response_sha256"]]))) return(FALSE)
   # Complete Jev responses can include unexpected keys before the committed answer.
-  if (identical(provider, "typesafe") && (length(validation$members) != 1L ||
-      (!is.null(answer[["choice_evidence"]]) && !identical(ordinals, list(0L))))) return(FALSE)
+  if (identical(provider, "typesafe") && (length(validation$members) != question_count ||
+      (!is.null(answer[["choice_evidence"]]) &&
+        (ordinals[[1L]] >= question_count ||
+          (question_count > 1L && !identical(validation[["unexpected_members"]], 0L)))))) return(FALSE)
   members <- Filter(function(x) backend_json_object(x) && identical(x[["key"]], key), validation$members)
   length(members) == 1L && identical(members[[1L]][["schema_version"]], 1L) &&
     pairwise_batch_same(members[[1L]], answer, c("answer_ordinals", "answer_type")) &&
@@ -587,7 +595,7 @@ pairwise_decisions_submission_failure <- function(row, physical) {
 }
 
 pairwise_decisions_outcome <- function(row, question, physical, schemas, provider,
-                                        bound_gemini = FALSE, bound_jev = FALSE) {
+                                        bound_gemini = FALSE, bound_jev = FALSE, question_count = 1L) {
   out <- list(disposition = row$status, winner_id = NA_character_, confidence = NA_real_,
               confidence_state = NA_character_, p_first = NA_real_, p_second = NA_real_,
               p_left = NA_real_, p_right = NA_real_)
@@ -606,7 +614,8 @@ pairwise_decisions_outcome <- function(row, question, physical, schemas, provide
   evidence <- if (backend_json_object(answer)) answer[["choice_evidence"]]
   complete <- identical(row$status, "complete")
   if (!complete && is.null(evidence)) return(out)
-  if (!pairwise_decisions_answer(answer, question$question$key, physical, row[["error_kind"]], provider)) {
+  if (!pairwise_decisions_answer(answer, question$question$key, physical, row[["error_kind"]],
+                                  provider, question_count)) {
     return(malformed)
   }
 
@@ -727,7 +736,10 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
   by_result <- split(seq_along(raw), result_key)
   by_physical <- split(seq_along(questions), physical_index)
   if (any(lengths(by_physical) != 1L)) {
-    if (identical(provider, "typesafe")) pairwise_decisions_error("single-question TypeSafe Jev attempts")
+    if (identical(provider, "typesafe") &&
+        !(isTRUE(source[["bound_jev"]]) && source$initial_transport_count < length(schedule$wires))) {
+      pairwise_decisions_error("single-question TypeSafe Jev attempts")
+    }
     if (identical(provider, "gemini") && isTRUE(source[["independent"]])) {
       pairwise_decisions_error("independent single-question Gemini attempts")
     }
@@ -780,7 +792,8 @@ pairwise_decisions_map <- function(pairs, schedule, source, questions, physical,
                                        schemas$normalized_result, provider, mode)) next
         outcome <- pairwise_decisions_outcome(raw[[hits]], q, p, schemas, provider,
                                                bound_gemini = isTRUE(source[["bound_gemini"]]),
-                                               bound_jev = isTRUE(source[["bound_jev"]]))
+                                               bound_jev = isTRUE(source[["bound_jev"]]),
+                                               question_count = length(group))
         outcomes[[i]] <- outcome
         disposition[i] <- outcome$disposition
       }

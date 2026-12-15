@@ -12,7 +12,8 @@
 #'   cut, `gemini_comparative_decisions_live` for an earlier bound Gemini external cut, the `comparative_decisions_external_cut` wheel for earlier
 #'   external cuts, or `comparative_decisions_result_reader` for an in-store
 #'   OpenAI cut. A bound Jev cut uses the exact
-#'   `jev_comparative_decisions_live` installation.
+#'   `jev_comparative_decisions_bound` or historical `jev_comparative_decisions_live`
+#'   installation recorded in the run reference.
 #'   With `NULL`, use the usual [pairwisellm_backend()] discovery options.
 #' @param reference_out Optional new file in an existing directory outside the
 #'   original execution store. Save the verified result reference there after
@@ -84,7 +85,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
   pairwise_batch_outside_store(pairwise_base_dir(tempdir()), ref$store, "tempdir")
   pin <- read_backend_pin()
   jev <- identical(provider, "typesafe")
-  role <- if (jev) "jev_comparative_decisions_live" else if (identical(provider, "gemini")) {
+  role <- if (jev) pairwise_decisions_jev_role(ref, pin) else if (identical(provider, "gemini")) {
     "gemini_comparative_decisions_independent"
   } else "comparative_decisions_result_reader"
   reader <- pairwise_check_backend_identity(executable, pin, role, "comparative Decisions result cuts",
@@ -110,6 +111,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
                                            schemas, run_id, seal, provider = provider,
                                            limit = 1024L * 1024L,
                                            read_bytes = pairwise_decisions_retained_bytes, bound_jev = jev)
+  if (jev) pairwise_decisions_jev_reference_scope(ref, m)
   if (!is.null(ref[["preparation_identity"]]) &&
       !identical(ref$preparation_identity, m[["preparation_identity"]])) {
     pairwise_decisions_run_error("the sealed preparation identity")
@@ -123,7 +125,10 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
   }
   source <- pairwise_decisions_cut_source(cut$manifest, m, schedule, ref$store, ref$schedule_file)
   pairwise_decisions_check_run_seals(ref, m, source)
-  if (jev) source$bound_jev <- TRUE
+  if (jev) {
+    source$bound_jev <- TRUE
+    if (identical(m$execution$mode, "bulk_live")) source$mode <- m$execution$mode
+  }
   if (identical(provider, "gemini")) {
     source$bound_gemini <- TRUE
     source$mode <- m$execution$mode

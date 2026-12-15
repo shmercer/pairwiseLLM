@@ -3,8 +3,8 @@
 #' @param reference For bound Jev or independent Gemini, the original run reference from
 #'   [prepare_pairwise_decisions_run()]. Omit the run coordinates, destination
 #'   and `source_quiescent` to publish a settled cut in the original store.
-#'   `reference_out` is optional in this form. Use the exact
-#'   `jev_comparative_decisions_live` installation for publication and reopen.
+#'   `reference_out` is optional in this form. For Jev, use the exact
+#'   installation recorded in the run reference for publication and reopen.
 #' @param run_id Exact JudgmentLLM run ID recorded at dispatch.
 #' @param store Original local JudgmentLLM execution store.
 #' @param source_manifest_sha256 SHA-256 of the original sealed executable manifest.

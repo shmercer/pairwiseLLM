@@ -11,7 +11,8 @@
 #' @param executable Installed console path for [pairwisellm_backend()].
 #'   Bound Gemini references require the exact `gemini_comparative_decisions_live`
 #'   build in the compatibility record. Bound Jev references require the
-#'   exact `jev_comparative_decisions_live` build.
+#'   exact build in their saved reference, either
+#'   `jev_comparative_decisions_bound` or historical `jev_comparative_decisions_live`.
 #' @return The writer invisibly returns the reference path. Status returns the
 #'   reference, durable run state, sealed settings and the CLI's local status
 #'   detail. Recovery returns that status, the original R `pairs`, the ordered
@@ -37,8 +38,8 @@
 #'   Recovery is limited to local inspection and export. It returns planned
 #'   identities and provenance, including for interrupted and partial runs.
 #'   Status and recovery also support bound, grouped RunSpec V4 Gemini
-#'   Developer Decisions and bound single-question Jev with execution mode
-#'   `live`. Use the explicit
+#'   Developer Decisions and bound Jev, including the supported independent
+#'   `bulk_live` mode. Use the explicit
 #'   [publish_pairwise_decisions_result_cut()] workflow for scientific import.
 #' @seealso [prepare_pairwise_decisions_run()], [write_pairwise_decisions_schedule()],
 #'   [import_pairwise_decisions_results()]
@@ -149,9 +150,15 @@ pairwise_decisions_validate_run_ref <- function(ref) {
 }
 
 pairwise_decisions_jev_pin_matches <- function(ref, pin) {
-  !is.null(pin[["jev_comparative_decisions_live"]]) &&
-    identical(ref[["provider"]], "typesafe") &&
-    identical(ref[["backend"]], pin$jev_comparative_decisions_live)
+  !is.null(pairwise_decisions_jev_role(ref, pin))
+}
+
+pairwise_decisions_jev_role <- function(ref, pin) {
+  if (!identical(ref[["provider"]], "typesafe") || is.null(ref[["backend"]])) return(NULL)
+  for (role in c("jev_comparative_decisions_bound", "jev_comparative_decisions_live")) {
+    if (identical(ref$backend, pin[[role]])) return(role)
+  }
+  NULL
 }
 
 pairwise_decisions_gemini_pin_matches <- function(ref, pin) {
@@ -170,8 +177,9 @@ pairwise_decisions_run_backend <- function(ref, executable) {
   if (identical(provider, "openai")) return(pairwisellm_backend(executable))
   pin <- read_backend_pin()
   if (identical(provider, "typesafe")) {
-    if (!pairwise_decisions_jev_pin_matches(ref, pin)) pairwise_decisions_run_error("the bound Jev pin")
-    return(pairwise_check_backend_identity(executable, pin, "jev_comparative_decisions_live",
+    role <- pairwise_decisions_jev_role(ref, pin)
+    if (is.null(role)) pairwise_decisions_run_error("the bound Jev pin")
+    return(pairwise_check_backend_identity(executable, pin, role,
       "bound Jev comparative Decisions", "pairwisellm_decisions_backend")$backend)
   }
   role <- if (identical(ref$backend, pin$gemini_comparative_decisions_independent)) {
@@ -204,6 +212,7 @@ pairwise_decisions_run_target <- function(ref, backend,
   provider <- pairwise_decisions_run_provider(ref)
   m <- pairwise_decisions_source_manifest(manifest, backend$schemas, ref$run_id, ref$source_manifest_sha256,
                                            provider = provider, bound_jev = identical(provider, "typesafe"))
+  if (identical(provider, "typesafe")) pairwise_decisions_jev_reference_scope(ref, m)
   if (identical(provider, "gemini") &&
       (!((identical(m$execution[["mode"]], "live") &&
           identical(m$execution$request_grouping[["mode"]], "auto")) ||
@@ -240,6 +249,13 @@ pairwise_decisions_run_target <- function(ref, backend,
   list(backend = backend, directory = directory, status = status,
        settings = m[c("configuration_sha256", "generation", "execution", "capture", "allow_ties")],
        pairs = pairs, schedule = schedule, source = source, sources = m$sources)
+}
+
+pairwise_decisions_jev_reference_scope <- function(ref, m) {
+  if (identical(pairwise_decisions_jev_role(ref, read_backend_pin()), "jev_comparative_decisions_live") &&
+      (!identical(m$execution$mode, "live") || !identical(m$execution$request_grouping$mode, "single"))) {
+    pairwise_decisions_run_error("the historical independent Jev live route")
+  }
 }
 
 pairwise_decisions_check_run_seals <- function(ref, m, source) {

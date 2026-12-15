@@ -26,7 +26,8 @@ Use \code{gemini_comparative_decisions_independent} for an independent Gemini
 cut, \code{gemini_comparative_decisions_live} for an earlier bound Gemini external cut, the \code{comparative_decisions_external_cut} wheel for earlier
 external cuts, or \code{comparative_decisions_result_reader} for an in-store
 OpenAI cut. A bound Jev cut uses the exact
-\code{jev_comparative_decisions_live} installation.
+\code{jev_comparative_decisions_bound} or historical \code{jev_comparative_decisions_live}
+installation recorded in the run reference.
 With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery options.}
 
 \item{reference_out}{Optional new file in an existing directory outside the
