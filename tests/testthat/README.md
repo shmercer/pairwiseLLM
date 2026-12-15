@@ -502,3 +502,10 @@ transport lowers only the fixture's per-job count for the two-wave cases
 and also checks an unmodified partition at 28 comparisons. Fresh R sessions
 verify original proofs, partial and named cuts, and scientific and usage
 attribution. Separate cases exercise wait advancement and uncertain creates.
+
+The expanded comparative case also takes `PAIRWISELLM_TEST_ANTHROPIC_EXPANDED`
+and `PAIRWISELLM_TEST_ANTHROPIC_EXPANDED_SOURCE` from the verified #259 build
+and matching source. The same 130 occurrences split under #258 and fit one
+expanded job under #259. The test checks omitted collection limits, the
+original create receipt, named reopen in fresh R without a key, and one
+usage record per physical request.

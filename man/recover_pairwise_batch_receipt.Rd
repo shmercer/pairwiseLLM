@@ -16,9 +16,10 @@ for compatible saved references. With \code{NULL}, use the discovery order in
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}. Verify the wheel digest at installation.}
 }
 \value{
-For a single job, the complete accepted create proof, including
+For an unpartitioned job, the complete accepted create proof, including
 \code{acceptance$create_receipt} and \code{create_proof_sha256}. For a partitioned
-run, a list with the original \code{reference} and \code{create_proofs} for accepted
+run, including an expanded partition with one job, a list with the
+original \code{reference} and \code{create_proofs} for accepted
 jobs in sealed order. Each proof names its original shard. Use
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for the state of each job.
 }

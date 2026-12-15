@@ -55,6 +55,12 @@ elif action == "console":
     remote = retry or command in (["batch", "submit"], ["batch", "resume"]) or (
         command == ["batch", "collect"] and "--help" not in arguments
     )
+    controls = Path("collect-controls.jsonl")
+    if command == ["batch", "collect"] and remote and controls.exists():
+        options = [arg.split("=", 1)[0] for arg in arguments]
+        limits = [arg for arg in options if arg in ("--max-result-rows", "--max-io-steps")]
+        with controls.open("a") as stream:
+            stream.write(json.dumps(limits) + "\n")
     key = os.environ.get("ANTHROPIC_API_KEY")
     assert key is None or remote
     assert "OPENAI_API_KEY" not in os.environ

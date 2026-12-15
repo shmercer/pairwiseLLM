@@ -52,14 +52,17 @@
 #'   wheel for the same workflow with [retry_pairwise_batch()]. Use
 #'   `"anthropic_comparative_expiration_retry"` with the pinned JudgmentLLM
 #'   #255 wheel to enable explicit expiration retry on the ordinary
-#'   single-job Anthropic Messages route. Use the shared #258 console for
-#'   `"anthropic_comparative_original_waves"` with full capture. With the pin
-#'   omitted, preparation recognizes that console by its installed identity.
-#'   JudgmentLLM partitions automatically at 27 comparisons or 100,000 bytes of
-#'   encoded input per job, with at most 32 original jobs per run and one
-#'   outstanding job per run. The byte limit can reduce capacity below 864
-#'   comparisons. Per-job collection currently verifies records up to 65,536
-#'   bytes and a result source up to 1,769,472 bytes.
+#'   single-job Anthropic Messages route. For full-capture original waves,
+#'   use `"anthropic_comparative_expanded_waves"` with JudgmentLLM #259 or
+#'   `"anthropic_comparative_original_waves"` with #258. When the pin is
+#'   omitted, preparation recognizes either console by its installed identity.
+#'   #259 partitions at 512 comparisons or 4 MiB of encoded input per job.
+#'   #258 partitions at 27 comparisons or 100,000 encoded bytes per job.
+#'   Both allow up to 32 original jobs and one outstanding job per run.
+#'   The byte limit can reduce the number of comparisons per job and per run.
+#'   Expanded #259 partitions use wave receipts even when there is only one job.
+#'   Per-job collection verifies records up to 64 KiB and a result source up
+#'   to 32 MiB for expanded seals or 1,769,472 bytes for pilot seals.
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -114,6 +117,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "openai_comparative_wave_retry",
                                                    "anthropic_comparative_expiration_retry",
                                                    "anthropic_comparative_original_waves",
+                                                   "anthropic_comparative_expanded_waves",
                                                    "gemini_comparative_batch_stream")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
@@ -127,8 +131,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_check_anthropic_batch_backend(executable, pin, allow_legacy_preparation = TRUE)
   }
   anthropic_retry <- identical(role, "anthropic_comparative_expiration_retry")
-  anthropic_waves <- identical(role, pairwise_anthropic_wave_role) ||
-    identical(checked$pin, pin[[pairwise_anthropic_wave_role]])
+  anthropic_wave_role <- if (role %in% names(pairwise_anthropic_wave_requests)) role else
+    pairwise_anthropic_wave_role(checked$pin, pin)
+  anthropic_waves <- !is.null(anthropic_wave_role)
   anthropic <- anthropic_waves || anthropic_retry ||
     identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   route <- pairwise_native_batch_check_spec(wire, anthropic, gemini)
@@ -166,11 +171,13 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     }
     pairwise_check_ordinary_batch_backend(executable, pin, role)
   } else if (anthropic) {
-    limit <- if (anthropic_waves) 864L else 27L
+    limit <- if (anthropic_waves) {
+      pairwise_anthropic_max_jobs * pairwise_anthropic_wave_requests[[anthropic_wave_role]]
+    } else 27L
     if (!identical(wire$provider, "anthropic") || !length(schedule) || length(schedule) > limit) {
       pairwise_config_error("spec", sprintf("use Anthropic Messages with 1 to %d scheduled comparisons", limit))
     }
-    selected <- if (anthropic_waves || anthropic_retry) role
+    selected <- anthropic_wave_role %||% if (anthropic_retry) role
     checked <- checked %||% pairwise_check_anthropic_batch_backend(executable, pin, role = selected)
     checked$backend
   } else if (!is.null(checked)) {
@@ -207,7 +214,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   pairwise_verify_native_batch_manifest(manifest, route$kind, materials, waves = waves,
     gemini_stream = gemini_stream)
   if (openai) pairwise_verify_ordinary_batch_route(manifest, waves = waves)
-  if (anthropic) pairwise_verify_anthropic_batch_scope(manifest, waves = anthropic_waves)
+  if (anthropic) pairwise_verify_anthropic_batch_scope(manifest, anthropic_wave_role)
   if (gemini) pairwise_verify_gemini_batch_scope(manifest)
   pairwise_verify_native_batch_status(prepared, manifest)
   if (!identical(prepared$data[["source_manifest_sha256"]], source$sha256) ||
@@ -289,8 +296,9 @@ pairwise_native_batch_target <- function(ref, backend) {
   pairwise_verify_native_batch_manifest(source$manifest, ref$kind, waves = waves,
     gemini_stream = pairwise_is_streamed_gemini_batch(ref, pin))
   if (waves) pairwise_verify_ordinary_batch_route(source$manifest, waves = TRUE)
-  if (pairwise_anthropic_waves_reference(ref, pin)) {
-    pairwise_verify_anthropic_batch_scope(source$manifest, waves = TRUE)
+  anthropic_wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
+  if (!is.null(anthropic_wave_role)) {
+    pairwise_verify_anthropic_batch_scope(source$manifest, anthropic_wave_role)
   }
   pairwise_verify_native_batch_status(status, source$manifest)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, ref$run_id, directory,
@@ -303,7 +311,7 @@ pairwise_native_batch_target <- function(ref, backend) {
   }
   pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
   pairwise_verify_original_jobs(status, source$manifest, links)
-  if (pairwise_anthropic_waves_reference(ref, pin)) {
+  if (!is.null(anthropic_wave_role)) {
     shards <- if (!is.null(source$manifest[["ordinary_partition"]])) {
       lapply(status$data$original_jobs, `[[`, "shard_id")
     }
@@ -430,12 +438,14 @@ pairwise_read_native_batch_ref <- function(store) {
   pin <- read_backend_pin()
   kinds <- vapply(pairwise_native_batch_routes, `[[`, "", "kind")
   shards <- if (is.list(ref)) ref[["original_shards"]]
+  wave_role <- if (backend_json_object(ref)) pairwise_anthropic_reference_wave_role(ref, pin)
+  min_wave_jobs <- if (identical(wave_role, pairwise_anthropic_expanded_role)) 1L else 2L
   fields <- c("kind", "schema_version", "backend", "run_id", "store", seals)
   if (!is.null(shards)) fields <- c(fields, "original_shards")
   if (!backend_json_object(ref) ||
       !setequal(names(ref), fields) ||
-      (!is.null(shards) && (!pairwise_anthropic_waves_reference(ref, pin) ||
-        !pairwise_batch_array(shards) || length(shards) < 2L || length(shards) > 32L ||
+      (!is.null(shards) && (is.null(wave_role) || !pairwise_batch_array(shards) ||
+        length(shards) < min_wave_jobs || length(shards) > pairwise_anthropic_max_jobs ||
         !all(vapply(shards, pairwise_id, logical(1L))) || anyDuplicated(shards))) ||
       !pairwise_string(ref$kind) || !ref$kind %in% kinds || !identical(ref$schema_version, 1L) ||
       !(identical(ref$backend, pin$backend) ||

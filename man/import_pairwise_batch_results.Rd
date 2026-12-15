@@ -16,8 +16,9 @@ import_pairwise_batch_results(
   include_audit = TRUE,
   backend_pin = c("default", "openai_comparative_ordinary",
     "anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry",
-    "anthropic_comparative_original_waves", "openai_comparative_original_waves",
-    "openai_comparative_wave_wait", "openai_comparative_wave_retry"),
+    "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
+    "openai_comparative_original_waves", "openai_comparative_wave_wait",
+    "openai_comparative_wave_retry"),
   reference = NULL,
   result_cut = NULL
 )
@@ -59,7 +60,8 @@ Use the original preparation's \code{"openai_comparative_original_waves"} or
 OpenAI audit and its crosswalk.
 Use \code{"anthropic_comparative_expiration_retry"} to publish named cuts
 for a saved Anthropic run on the retry pin and
-\code{"anthropic_comparative_original_waves"} for runs on the shared #258 pin. Use
+\code{"anthropic_comparative_original_waves"} for runs on #258 or
+\code{"anthropic_comparative_expanded_waves"} for runs on #259. Use
 \code{"anthropic_comparative_ordinary"} for the bounded Haiku and Sonnet
 route. Coordinate imports use the saved preparation to select the
 ordinary route by default, including the configured Gemini V16 and V19
@@ -72,7 +74,7 @@ Other coordinate imports use the main backend by default. Omit
 \item{result_cut}{The separate saved result-cut reference returned by
 \code{verify_pairwise_batch_result_cut()}. Supply both references by name with
 the original R schedule to reopen an exact cut. For an Anthropic run on
-the original-wave pin, omit \code{result_cut} to publish and import the current
+an original-wave pin, omit \code{result_cut} to publish and import the current
 partial or final audit with the original reference and schedule.}
 
 \item{bundle_id}{The ID from an already published native Batch audit

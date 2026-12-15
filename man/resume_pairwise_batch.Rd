@@ -10,7 +10,7 @@ resume_pairwise_batch(reference, executable = NULL, pairs = NULL)
 \item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} using
 a sealed wave run and its \code{openai_comparative_original_waves} or
 \code{openai_comparative_wave_wait}, \code{openai_comparative_wave_retry}, or
-\code{anthropic_comparative_original_waves} pin.}
+\code{anthropic_comparative_original_waves} or \code{anthropic_comparative_expanded_waves} pin.}
 
 \item{executable}{Installed JudgmentLLM console for the saved pin. With \code{NULL},
 use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
