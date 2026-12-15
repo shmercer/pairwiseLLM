@@ -142,3 +142,6 @@ the general coverage and analysis workflow and [#396][researcher] and
 [guide]: https://shmercer.github.io/pairwiseLLM/articles/data-and-prompts.html
 [researcher]: https://github.com/shmercer/pairwiseLLM/issues/396
 [handoff]: https://github.com/shmercer/judgmentllm/issues/222
+
+For a separate synthetic OpenAI example using the same saved reference across
+original waves and a verified retry, see the [OpenAI Batch walkthrough](../openai-wave-study/README.md).

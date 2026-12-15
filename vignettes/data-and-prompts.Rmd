@@ -443,6 +443,10 @@ for live and batch failures, and
 [Guide: Adaptive Pairing](https://shmercer.github.io/pairwiseLLM/articles/adaptive-pairing.html)
 for adaptive state and logs.
 
+For an executable synthetic OpenAI Batch example with an original presentation,
+reversal, repeat, saved cuts and a verified retry, see the
+[OpenAI Batch study walkthrough](https://github.com/shmercer/pairwiseLLM/tree/master/inst/examples/openai-wave-study).
+
 ## Citation
 
 > Mercer, S. H. (2026). *Data schemas and prompt management* [R package vignette]. Comprehensive R
