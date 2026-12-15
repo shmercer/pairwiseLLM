@@ -4,6 +4,9 @@ library(pairwiseLLM)
 s <- readRDS(file.path(root, 'saved.rds'))
 Sys.unsetenv(c('GOOGLE_API_KEY', 'GEMINI_API_KEY'))
 Sys.setenv(GEMINI_API_KEY = 'synthetic-gemini-developer-original')
+stream <- identical(args[9L], "stream")
+criterion_name <- if (stream) "Proposal Support" else "Introductory Sentence"
+changed_name <- tolower(criterion_name)
 claim <- file.path(s$ref$store, '.pairwise-gemini-submit-attempted')
 collect <- function(...) collect_pairwise_batch(s$ref, console, credential='ordinary', pairs=s$pairs, ...)
 criteria <- file.path(root, "criteria", "criteria.yaml")
@@ -32,7 +35,7 @@ if (phase == 'submit') {
   stopifnot(!file.exists(claim))
 } else if (phase == 'replaced-criteria') {
   original <- readBin(criteria, "raw", n = file.info(criteria)$size)
-  changed <- charToRaw(sub("Introductory Sentence", "Introductory SEntence",
+  changed <- charToRaw(sub(criterion_name, changed_name,
     rawToChar(original), fixed = TRUE))
   stopifnot(length(changed) == length(original), !identical(changed, original))
   directory <- dirname(criteria)
@@ -65,7 +68,7 @@ if (phase == 'submit') {
     changed <- if (phase == 'altered-configuration') {
       charToRaw(sub("2048", "2049", rawToChar(original), fixed = TRUE))
     } else {
-      charToRaw(sub("Introductory Sentence", "Introductory SEntence", rawToChar(original), fixed = TRUE))
+      charToRaw(sub(criterion_name, changed_name, rawToChar(original), fixed = TRUE))
     }
     stopifnot(length(changed) == length(original), !identical(changed, original))
     tryCatch({
@@ -90,10 +93,12 @@ if (phase == 'submit') {
   stopifnot(dir.exists(claim))
 } else if (phase == 'changed-key') {
   Sys.setenv(GEMINI_API_KEY='synthetic-gemini-developer-changed')
-  expect_failure(collect(progress=FALSE), 'pairwisellm_backend_command_error', category='validation')
+  expect_failure(collect(progress=FALSE, gemini_retry_download = stream),
+    'pairwisellm_backend_command_error', category='validation')
 } else if (phase == 'changed-source') {
   Sys.unsetenv('GEMINI_API_KEY'); Sys.setenv(GOOGLE_API_KEY='synthetic-gemini-developer-original')
-  expect_failure(collect(progress=FALSE), 'pairwisellm_backend_command_error', category='validation')
+  expect_failure(collect(progress=FALSE, gemini_retry_download = stream),
+    'pairwisellm_backend_command_error', category='validation')
 } else if (phase == 'both-keys') {
   Sys.setenv(GOOGLE_API_KEY='synthetic-gemini-developer-changed')
   expect_failure(collect(progress=FALSE), 'pairwisellm_backend_command_error', category='validation')
@@ -105,7 +110,8 @@ if (phase == 'submit') {
     expect_failure(collect(progress=FALSE), 'pairwisellm_backend_command_error', category='execution')
   })
 } else if (phase == 'receipt-mismatch') {
-  expect_failure(collect(progress=FALSE), 'pairwisellm_backend_command_error', category='execution')
+  expect_failure(collect(progress=FALSE, gemini_retry_download = stream),
+    'pairwisellm_backend_command_error', category='execution')
 } else if (phase == 'pending') {
   messages <- character()
   result <- withCallingHandlers(collect(wait_seconds = 3, poll_interval_seconds = 30, progress = TRUE),
@@ -117,4 +123,38 @@ if (phase == 'submit') {
   a <- import_pairwise_batch_results(s$pairs,s$ref$run_id,s$ref$store,s$ref$source_manifest_sha256,executable=console)
   stopifnot(nrow(a$model)==0L, all(a$scientific$status=='missing'))
   cat('PENDING_NO_JUDGMENTS\n')
+} else if (phase == "original-cut") {
+  a <- import_pairwise_batch_results(s$pairs, s$ref$run_id, s$ref$store,
+    s$ref$source_manifest_sha256, executable = console)
+  stopifnot(nrow(a$model) == 0L, all(a$scientific$status == "missing"))
+  cut <- verify_pairwise_batch_result_cut(s$ref, a$provenance$manifest$bundle_id, console)
+  saveRDS(cut, file.path(root, "original-cut.rds"))
+} else if (phase %in% c("initial", "automatic", "explicit")) {
+  result <- tryCatch(collect(progress = FALSE, wait_seconds = if (phase == "initial") 10,
+    gemini_retry_download = phase == "explicit"), error = identity)
+  status <- pairwise_batch_status(s$ref, console)
+  stopifnot(inherits(result, "pairwisellm_gemini_collection_response_lost"),
+    identical(result$reference, s$ref), status$data$batch$accepted_jobs == 1L,
+    status$data$batch$missing_members == 3L)
+} else if (phase == "paused") {
+  result <- collect(progress = FALSE)
+  stopifnot(result$exit_status == 3L, result$data$batch$accepted_jobs == 1L,
+    "collection_retry_download_required" %in% unlist(result$data$collection$codes))
+} else if (phase == "budget") {
+  result <- collect(progress = FALSE, gemini_retry_download = TRUE, deadline_seconds = 0.000001)
+  stopifnot(result$exit_status == 3L, result$data$batch$missing_members == 3L)
+} else if (phase == "local-stop") {
+  expect_failure(collect(progress = FALSE, gemini_retry_download = TRUE),
+    "pairwisellm_backend_command_error", category = "validation")
+} else if (phase == "guards") {
+  if (stream) {
+    expect_failure(collect(gemini_retry_download = TRUE, wait_seconds = 2), "pairwisellm_invalid_spec")
+    expect_failure(collect(gemini_retry_download = TRUE, advance_waves = TRUE), "pairwisellm_invalid_spec")
+  } else {
+    expect_failure(collect(gemini_retry_download = TRUE), "pairwisellm_invalid_spec")
+  }
+} else if (phase == "legacy-size") {
+  expect_failure(collect(progress = FALSE, wait_seconds = 10),
+    "pairwisellm_backend_command_error", category = "execution")
+  stopifnot(pairwise_batch_status(s$ref, console)$data$batch$missing_members == 3L)
 } else stop('Unknown phase')

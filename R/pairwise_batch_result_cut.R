@@ -38,7 +38,9 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
     if (identical(ref$backend, pin$anthropic_comparative_lifecycle)) roles <- c(roles, reader)
   }
   if (pairwise_openai_waves_reference(ref, pin)) roles <- pairwise_openai_batch_role(ref, pin)
-  checked <- pairwise_check_batch_backend_identity(executable, pin, roles, "comparative Batch result cuts")
+  checked <- if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
+    pairwise_check_gemini_batch_identity(executable, pin, roles)
+  } else pairwise_check_batch_backend_identity(executable, pin, roles, "comparative Batch result cuts")
   expected <- checked$pin
   backend <- checked$backend
   verification <- checked$identity[["named_batch_audit_verification"]]
@@ -60,6 +62,7 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
       !pairwise_batch_json_same(data[["reader"]], checked$identity) ||
       !is.list(manifest) || !identical(manifest[["bundle_id"]], bundle_id) ||
       !any(vapply(verification$audit_schema_versions, identical, logical(1L), manifest[["schema_version"]])) ||
+      (pairwise_is_streamed_gemini_batch(ref, pin) && !identical(manifest$schema_version, 4L)) ||
       !is.list(crosswalk) || !backend_json_object(crosswalk) ||
       !identical(crosswalk[["schema_version"]], 1L) || !identical(crosswalk[["run_id"]], ref$run_id) ||
       !pairwise_batch_json_same(crosswalk[["artifacts"]], list(crosswalk = report$artifacts[["crosswalk"]]))) fail()

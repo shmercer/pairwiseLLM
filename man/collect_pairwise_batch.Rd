@@ -15,7 +15,8 @@ collect_pairwise_batch(
   progress = NULL,
   pairs = NULL,
   create_proof = NULL,
-  advance_waves = FALSE
+  advance_waves = FALSE,
+  gemini_retry_download = FALSE
 )
 }
 \arguments{
@@ -32,7 +33,8 @@ collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pa
 \code{anthropic_comparative_expiration_retry} for an Anthropic run on the
 retry pin. Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
 collection (or the earlier ordinary or recovery console for compatible
-saved references), \code{gemini_comparative_batch_study_controls} for configured
+saved references), \code{gemini_comparative_batch_stream} for configured V19,
+\code{gemini_comparative_batch_study_controls} for configured V16
 Gemini Developer collection (or \code{gemini_comparative_batch_ordinary} for
 its earlier preparations), \code{openai_comparative_collection} for sealed collection
 or \code{openai_comparative_progress} for sealed POSIX collection with progress.
@@ -70,6 +72,11 @@ eligible original jobs during the wait. Requires a sealed OpenAI
 Responses wave run prepared with \code{openai_comparative_wave_wait} or
 \code{openai_comparative_wave_retry} and a
 verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
+
+\item{gemini_retry_download}{Logical. When a V19 pass reports
+\code{"collection_retry_download_required"} in \code{data$collection$codes}, set
+to \code{TRUE} to authorize one bounded download for the original accepted
+job. Use a single pass with \code{wait_seconds = NULL} and \code{advance_waves = FALSE}.}
 }
 \value{
 A list with the original \code{reference}, \code{collection_backend}
@@ -106,9 +113,15 @@ Configured Gemini collection uses \code{credential = "ordinary"} and the
 original Gemini credential. It recovers a retained create acknowledgment
 before reading the original job, without resubmitting. It supports one
 V16 job with at most 16 members and a 64 KiB aggregate result File.
-A V4 named audit can be reopened, but is not a registered settled cut.
-Explicit thinking, separate explanation orders, retry and remote
-cancellation are outside this route. Progress covers collection only.
+V19 streams an 8 MiB File in frames of at most 512 KiB. After the
+backend pauses automatic downloads, \code{gemini_retry_download = TRUE}
+authorizes one download using the saved job, receipt, account and File
+metadata. If interrupted again, repeat that one-pass call when the same
+code is returned. The backend honors the pass deadline and local stop.
+Download continuation is collection only. Use the bundle ID from each
+import to save and reopen a named V4 audit, including the settled cut.
+Remote cancellation and retry of individual comparisons are outside
+the configured Gemini workflow.
 
 By default, partitioned OpenAI collection and wait read accepted jobs.
 With \code{advance_waves = TRUE}, JudgmentLLM verifies and retains the

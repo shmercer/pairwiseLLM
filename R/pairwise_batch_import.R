@@ -24,7 +24,8 @@
 #'   for a saved Anthropic run on the retry pin. Use
 #'   `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
 #'   route. Coordinate imports use the saved preparation to select the
-#'   ordinary route by default and verify the installed console for that route.
+#'   ordinary route by default, including the configured Gemini V16 and V19
+#'   routes, and verify the installed console for that route.
 #'   Other coordinate imports use the main backend by default. Omit
 #'   `backend_pin` with `reference`. The reference form uses the reviewed result reader.
 #' @param reference The saved preparation reference from [prepare_pairwise_batch()].
@@ -209,7 +210,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if ((saved && !identical(ref, reference)) ||
         !identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256) ||
         !identical(ref$schedule_sha256, schedule_sha)) pairwise_native_batch_error("the import reference")
-    pairwise_verify_native_batch_manifest(source$manifest, ref$kind, waves = waves)
+    pairwise_verify_native_batch_manifest(source$manifest, ref$kind, waves = waves,
+      gemini_stream = pairwise_is_streamed_gemini_batch(ref, pin))
     pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
     if (ordinary) {
       pairwise_require_ordinary_batch(ref)
@@ -432,7 +434,7 @@ pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, m
       !identical(manifest[["run_id"]], run_id) ||
       !identical(manifest[["task_kind"]], "pairwise") ||
       !is.integer(manifest[["schema_version"]]) || length(manifest$schema_version) != 1L ||
-      !manifest$schema_version %in% (if (live) 3:7 else 12:16) ||
+      !manifest$schema_version %in% (if (live) 3:7 else c(12:16, 19L)) ||
       !pairwise_batch_array(manifest[["sources"]])) fail()
   if (live && (!identical(manifest[["run_spec_version"]], 3L) ||
       !backend_json_object(manifest[["execution"]]) ||

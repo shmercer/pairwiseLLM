@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import runpy
 import shlex
 import subprocess
 import sys
@@ -22,13 +23,19 @@ parser.add_argument("--other-console", type=lambda value: Path(value).resolve(),
 parser.add_argument("--historical-r-library", type=lambda value: Path(value).resolve(),
                     help="Use the protected R build with the #244 console for the interrupted first send.")
 parser.add_argument("--capture", default="full", choices=("full", "minimal"))
+parser.add_argument("--stream", action="store_true", help="Exercise the new configured V19 route.")
+parser.add_argument("--local-stop", action="store_true", help="Stop the paused V19 run locally.")
+parser.add_argument("--legacy-size", action="store_true", help="Probe the V16 File ceiling.")
 settings = parser.parse_args()
+if settings.local_stop and not settings.stream or settings.legacy_size and settings.stream:
+    parser.error("Use --local-stop with V19 and --legacy-size with V16.")
 backend, console, r_library, scratch = (settings.backend, settings.console, settings.r_library, settings.scratch)
 mode = settings.mode
 if settings.historical_r_library and (mode != "interrupted" or not settings.other_console):
     parser.error("Historical recovery requires interrupted mode and the newer --other-console.")
 base = Path(__file__).resolve().parent
 source = base.parent
+runpy.run_path(str(source / ".github/scripts/check-installed-backend.py"))["block_sockets"]()
 sys.path.insert(0, str(backend))
 from scripts.gemini_batch_fixture import Service
 
@@ -125,6 +132,7 @@ def run(script, phase='', selected=wrapper, case=root, library=r_library):
     p = subprocess.run([
         '/usr/bin/Rscript', '--vanilla', str(base / script), str(case), str(selected),
         str(source), mode, phase, settings.model, settings.effort, settings.capture,
+        "stream" if settings.stream else "ordinary",
     ], env={**env, "R_LIBS_USER": libraries}, text=True, capture_output=True, timeout=120)
     print(script, phase, p.returncode, p.stdout, p.stderr, flush=True)
     if p.returncode:
@@ -161,6 +169,9 @@ def check_upload():
     if settings.effort:
         generation["reasoning"] = {"effort": settings.effort}
     assert manifest["generation"]["settings"] == generation
+    assert manifest["schema_version"] == (19 if settings.stream else 16)
+    if settings.stream:
+        assert manifest["max_result_file_bytes"] == 8 * 1024**2
     records = {}
     for path in (run / "objects").glob("*/*"):
         raw = path.read_bytes()
@@ -180,6 +191,8 @@ def check_upload():
         (part,) = message["parts"]
         first, second = ("First", "Second") if index != 1 else ("Second", "First")
         assert part["text"].index(f"{first} invented essay.") < part["text"].index(f"{second} invented essay.")
+        if settings.stream:
+            assert "opening supports a proposal to reduce food waste" in part["text"]
         expected = {
             "candidateCount": 1,
             "maxOutputTokens": 2048,
@@ -203,8 +216,9 @@ run('check-gemini-comparative-start.R', library=origin_library)
 assert service.calls() == [] and service.get('configured_dispatches') is None
 store = root / "store"
 before = snapshot(store)
-if settings.effort and other and not settings.historical_r_library:
-    run('check-gemini-comparative-phase.R', 'incompatible-build', selected=other)
+if settings.stream or (settings.effort and other and not settings.historical_r_library):
+    if other:
+        run('check-gemini-comparative-phase.R', 'incompatible-build', selected=other)
     run('check-gemini-comparative-phase.R', 'replaced-criteria')
     if settings.capture == "full":
         run('check-gemini-comparative-phase.R', 'altered-sealed-criteria')
@@ -246,30 +260,80 @@ operations = list(store.glob('runs/*/batch/operations/*.json'))
 (receipt,) = (path for path in operations
               if json.loads(path.read_bytes()).get('remote_id') == 'batches/Synthetic_Job')
 original_receipt = receipt.read_bytes()
+guard_ledger = service.calls()
+run("check-gemini-comparative-phase.R", "guards", selected=collector)
+assert service.calls() == guard_ledger
 for phase in ('duplicate','changed-key','changed-source','both-keys'):
     unchanged(phase)
-service.set('force_pending', True)
-before = service.calls()
-dispatches = service.get('configured_dispatches')
-run('check-gemini-comparative-phase.R', 'pending', selected=collector)
-after = service.calls()
-assert after[:len(before)] == before and after[len(before):] and set(after[len(before):]) == {'job'}
-assert after.count('create') == 1
-assert service.get('configured_dispatches') == dispatches + len(after) - len(before)
-print('PENDING_ORIGINAL_JOB_POLLS', after[len(before):], flush=True)
-service.set('force_pending', False)
+if not settings.stream and not settings.legacy_size:
+    service.set('force_pending', True)
+    before = service.calls()
+    dispatches = service.get('configured_dispatches')
+    run('check-gemini-comparative-phase.R', 'pending', selected=collector)
+    after = service.calls()
+    assert after[:len(before)] == before and after[len(before):] and set(after[len(before):]) == {'job'}
+    assert after.count('create') == 1
+    assert service.get('configured_dispatches') == dispatches + len(after) - len(before)
+    print('PENDING_ORIGINAL_JOB_POLLS', after[len(before):], flush=True)
+    service.set('force_pending', False)
 keys = service.get('keys'); rows = []
 usage = {"promptTokenCount": 7, "candidatesTokenCount": 3, "totalTokenCount": 10}
 if settings.effort:
     usage.update(thoughtsTokenCount=2, totalTokenCount=12)
-for key in keys:
+for index, key in enumerate(keys):
+    row_usage = dict(usage)
+    if settings.stream and index != 1:
+        row_usage["cachedContentTokenCount"] = 0
     rows.append({"key": key, "response": {
         "candidates": [{"finishReason": "STOP", "content": {"role": "model",
                         "parts": [{"text": json.dumps({"winner_id": "essay_01"})}]}}],
-        "modelVersion": settings.model, "usageMetadata": usage,
+        "modelVersion": settings.model, "usageMetadata": row_usage,
     }})
-service.set('result',''.join(json.dumps(row)+'\n' for row in reversed(rows)))
+def result_file(frame_width):
+    return "".join(json.dumps(row).ljust(frame_width) + "\n" for row in reversed(rows))
+
+if settings.legacy_size:
+    service.set("result", result_file(26_000))
+    run("check-gemini-comparative-phase.R", "legacy-size", selected=collector)
+    assert "file" in service.calls() and "media" not in service.calls()
+    assert service.calls().count("create") == 1
+    print("V16_REFUSED_FILE_ABOVE_64_KIB_BEFORE_MEDIA", flush=True)
+    raise SystemExit(0)
+
+result = result_file(185_000 if settings.stream else 0)
+service.set("result", result)
+if settings.stream:
+    assert 128 * 1024 < len(result.encode()) < 8 * 1024**2
+    service.set("result_checksum", "body")
+    service.set("configured_media_chunks", True)
+    service.set("configured_media_cut_bytes", 196_608)
+    service.set("configured_cut", "media")
+    for phase in ("initial", "automatic", "automatic"):
+        run("check-gemini-comparative-phase.R", phase, selected=collector)
+    paused = service.calls()
+    assert paused.count("media") == 3, paused
+    run("check-gemini-comparative-phase.R", "original-cut", selected=collector)
+    run("check-gemini-comparative-phase.R", "paused", selected=collector)
+    assert service.calls() == paused
+    if settings.local_stop:
+        subprocess.run([console, "runs", "cancel", "--run", "001", "--store", store, "--json"],
+                       cwd=root, env=env, check=True, capture_output=True, timeout=30)
+        run("check-gemini-comparative-phase.R", "local-stop", selected=collector)
+        assert service.calls() == paused and receipt.read_bytes() == original_receipt
+        print("LOCAL_STOP_NO_PROVIDER_READS", flush=True)
+        raise SystemExit(0)
+    run("check-gemini-comparative-phase.R", "budget", selected=collector)
+    assert service.calls().count("media") == 3
+    run("check-gemini-comparative-phase.R", "explicit", selected=collector)
+    assert service.calls().count("media") == 4
+    paused_again = service.calls()
+    run("check-gemini-comparative-phase.R", "paused", selected=collector)
+    assert service.calls() == paused_again
+    service.set("configured_cut", None)
 run('check-gemini-comparative-finish.R', selected=collector)
+if settings.stream:
+    assert service.calls().count("media") == 5
+    print(f"V19 {settings.model}: {len(result.encode())} bytes, four interruptions, five downloads", flush=True)
 before = service.calls()
 cut_bytes = snapshot(store)
 run('check-gemini-comparative-reopen.R', selected=collector)

@@ -12,7 +12,8 @@
 #'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
 #'   retry pin. Use `anthropic_comparative_lifecycle` for earlier Anthropic
 #'   collection (or the earlier ordinary or recovery console for compatible
-#'   saved references), `gemini_comparative_batch_study_controls` for configured
+#'   saved references), `gemini_comparative_batch_stream` for configured V19,
+#'   `gemini_comparative_batch_study_controls` for configured V16
 #'   Gemini Developer collection (or `gemini_comparative_batch_ordinary` for
 #'   its earlier preparations), `openai_comparative_collection` for sealed collection
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
@@ -41,6 +42,10 @@
 #'   Responses wave run prepared with `openai_comparative_wave_wait` or
 #'   `openai_comparative_wave_retry` and a
 #'   verified first create receipt from [submit_pairwise_batch()].
+#' @param gemini_retry_download Logical. When a V19 pass reports
+#'   `"collection_retry_download_required"` in `data$collection$codes`, set
+#'   to `TRUE` to authorize one bounded download for the original accepted
+#'   job. Use a single pass with `wait_seconds = NULL` and `advance_waves = FALSE`.
 #' @return A list with the original `reference`, `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 means pending or incomplete work.
@@ -70,9 +75,15 @@
 #'   original Gemini credential. It recovers a retained create acknowledgment
 #'   before reading the original job, without resubmitting. It supports one
 #'   V16 job with at most 16 members and a 64 KiB aggregate result File.
-#'   A V4 named audit can be reopened, but is not a registered settled cut.
-#'   Explicit thinking, separate explanation orders, retry and remote
-#'   cancellation are outside this route. Progress covers collection only.
+#'   V19 streams an 8 MiB File in frames of at most 512 KiB. After the
+#'   backend pauses automatic downloads, `gemini_retry_download = TRUE`
+#'   authorizes one download using the saved job, receipt, account and File
+#'   metadata. If interrupted again, repeat that one-pass call when the same
+#'   code is returned. The backend honors the pass deadline and local stop.
+#'   Download continuation is collection only. Use the bundle ID from each
+#'   import to save and reopen a named V4 audit, including the settled cut.
+#'   Remote cancellation and retry of individual comparisons are outside
+#'   the configured Gemini workflow.
 #'
 #'   By default, partitioned OpenAI collection and wait read accepted jobs.
 #'   With `advance_waves = TRUE`, JudgmentLLM verifies and retains the
@@ -102,11 +113,15 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
                                    poll_interval_seconds = 30, deadline_seconds = 30,
                                    max_result_rows = 128L, credential = c("keyring", "ordinary"),
                                    progress = NULL, pairs = NULL, create_proof = NULL,
-                                   advance_waves = FALSE) {
+                                   advance_waves = FALSE, gemini_retry_download = FALSE) {
   credential_supplied <- !missing(credential)
   credential <- match.arg(credential)
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   advance_waves <- pairwise_value(advance_waves, "logical", "advance_waves")
+  gemini_retry_download <- pairwise_value(gemini_retry_download, "logical", "gemini_retry_download")
+  if (gemini_retry_download && (!is.null(wait_seconds) || advance_waves)) {
+    pairwise_config_error("gemini_retry_download", "use a single collection pass without wait or wave advancement")
+  }
   if (!is.null(wait_seconds) &&
       (!pairwise_number(wait_seconds) || wait_seconds <= 0 || wait_seconds > 86400)) {
     pairwise_config_error("wait_seconds", "supply NULL or a positive wait of at most 86,400 seconds")
@@ -123,6 +138,10 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
+  gemini_stream <- pairwise_is_streamed_gemini_batch(ref, pin)
+  if (gemini_retry_download && !gemini_stream) {
+    pairwise_config_error("gemini_retry_download", "use the original configured Gemini V19 Batch reference")
+  }
   openai_role <- pairwise_openai_batch_role(ref, pin)
   waves <- openai_role %in% pairwise_openai_wave_roles
   if (advance_waves && !openai_role %in% pairwise_openai_wait_roles) {
@@ -198,7 +217,8 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   if (stream) args <- c(args, "--progress-jsonl")
   if (gemini) args <- c(args, paste0("--config=", file.path(ref$store, "pairwise-batch-config.json")),
-                        paste0("--gemini-developer-seal=", ref$source_manifest_sha256))
+                        paste0("--gemini-developer-seal=", ref$source_manifest_sha256),
+                        if (gemini_retry_download) "--gemini-retry-download")
   key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
   key <- if (gemini) NULL else if (anthropic) pairwise_batch_key(key_name) else if (!keyring) pairwise_batch_openai_key()
   if (!keyring && !gemini && is.null(key)) {
@@ -209,6 +229,14 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   timeout <- (wait_seconds %||% deadline_seconds) + 30
   reader <- if (stream) pairwise_batch_progress_reader()
   lost <- function(e) {
+    if (gemini_stream) {
+      stop(errorCondition(
+        paste("The Gemini Batch collection response is unavailable.",
+              "Collect again with the original reference.",
+              "If collection reports collection_retry_download_required, set gemini_retry_download = TRUE."),
+        class = "pairwisellm_gemini_collection_response_lost", reference = ref
+      ))
+    }
     if (!advance_waves) stop(e)
     stop(errorCondition(
       paste("The Batch wave wait response is unavailable.",
@@ -217,8 +245,11 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     ))
   }
   process <- if (gemini) {
-    run_backend_process(backend$executable, args, timeout = timeout,
-                        gemini_env = pairwise_gemini_batch_env(), stderr_callback = reader)
+    tryCatch(
+      run_backend_process(backend$executable, args, timeout = timeout,
+                          gemini_env = pairwise_gemini_batch_env(), stderr_callback = reader),
+      pairwisellm_backend_process_error = lost
+    )
   } else if (anthropic) {
     run_backend_process(backend$executable, args, timeout = timeout,
                         anthropic_key = key, stderr_callback = reader)
