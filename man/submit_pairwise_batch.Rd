@@ -13,7 +13,7 @@ retained outside the store with the original R schedule.}
 \item{executable}{Installed console from the \code{openai_comparative_ordinary},
 \code{openai_comparative_original_waves}, \code{openai_comparative_wave_wait},
 \code{openai_comparative_wave_retry}, \code{anthropic_comparative_expiration_retry},
-\code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
+\code{anthropic_comparative_original_waves}, \code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
 \code{gemini_comparative_batch_stream} or \code{gemini_comparative_batch_study_controls}
 wheel in the package compatibility record. With \code{NULL}, use the discovery
 order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
@@ -27,9 +27,10 @@ match the saved preparation.}
 A list with the original \code{reference}, verified \code{submission_backend}
 pin, integer \code{exit_status}, \code{status} (\code{"ok"} or \code{"partial"}), \code{run_status},
 and public Batch status \code{data}. For a single accepted job, read
-\code{data$create_receipt}. For partitioned OpenAI runs, read each job's verified
-\code{acceptance$create_receipt} in \code{data$original_jobs}, including on exit 3. Anthropic also returns \code{data$create_proof}
-with the complete receipt and its commitment. Save it with the original
+\code{data$create_receipt}. For partitioned OpenAI or Anthropic runs, read each
+job's verified \code{acceptance$create_receipt} in \code{data$original_jobs}, including
+on exit 3. Single-job Anthropic returns \code{data$create_proof} with the
+complete receipt and its commitment. Save it with the original
 reference and schedule. Exit 3 preserves an unresolved outcome.
 }
 \description{
@@ -63,7 +64,7 @@ invoking environment for the first send. The launcher passes the selected
 key only to the submitting CLI child. JudgmentLLM journals the create,
 verifies the original receipt and controls whether a first send is allowed.
 
-For partitioned OpenAI, use submit to start the first wave, local status
+For partitioned OpenAI or Anthropic, use submit to start the first wave, local status
 to inspect saved receipts, and \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} to advance
 eligible original work. Use the original credential for remote controls.
 
@@ -80,8 +81,8 @@ read-only recovery entry point after a lost submit reply.
 
 Use \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for local status and
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} with \code{credential = "ordinary"} and the
-original credential to collect. For Anthropic, supply the same schedule
-and saved create proof to collection. Use \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
+original credential to collect. For Anthropic, supply the same schedule.
+Earlier Anthropic pins also require the saved create proof to collect. Use \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
 with the original schedule and selected result cut to admit scientific evidence.
 }
 \seealso{

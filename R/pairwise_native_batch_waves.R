@@ -1,16 +1,19 @@
-#' Resume an original OpenAI comparative Batch run
+#' Resume an original comparative Batch wave run
 #'
 #' @param reference The saved reference from [prepare_pairwise_batch()] using
 #'   a sealed wave run and its `openai_comparative_original_waves` or
-#'   `openai_comparative_wave_wait` or `openai_comparative_wave_retry` pin.
+#'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`, or
+#'   `anthropic_comparative_original_waves` pin.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
+#' @param pairs Original scientific schedule, required for Anthropic Messages.
 #' @return A list with the original `reference`, the `resume_backend` pin,
 #'   integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 leaves work pending. Read
 #'   `data$original_jobs` for each sealed job's state and any create receipt.
 #' @details Start the first wave with [submit_pairwise_batch()]. Set the
-#'   original `OPENAI_API_KEY` in the R environment before resuming. This
+#'   original `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in the R environment
+#'   before resuming. This
 #'   function explicitly invokes one installed `batch resume` command.
 #'   JudgmentLLM owns the journal, verifies the original credential, and may
 #'   start at most one eligible original job in seal order. It can also
@@ -21,31 +24,42 @@
 #'   [pairwise_batch_status()] for offline receipt inspection. Use
 #'   [collect_pairwise_batch()] to read jobs with verified acceptance or
 #'   resume again to authorize continued original work. The
-#'   Wave-wait and wave-retry pins also support advancing eligible original
-#'   jobs during [collection][collect_pairwise_batch()]. After an expiration,
+#'   Anthropic wave and OpenAI wave-wait and wave-retry pins also support
+#'   advancing eligible originals during [collection][collect_pairwise_batch()].
+#'   On OpenAI, after an expiration,
 #'   the backend wait can return before polling a later accepted original job.
 #'   Use a bounded resume pass and collect again to settle the originals.
 #' @seealso [submit_pairwise_batch()], [pairwise_batch_status()], [collect_pairwise_batch()]
 #' @family native comparative Batch
 #' @export
-resume_pairwise_batch <- function(reference, executable = NULL) {
+resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
-  if (!pairwise_openai_waves_reference(ref, pin)) {
-    pairwise_config_error("reference", "use a partitioned original OpenAI Responses Batch reference")
+  anthropic <- pairwise_anthropic_waves_reference(ref, pin)
+  if (anthropic) {
+    schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
+    role <- pairwise_anthropic_wave_role
+    backend <- pairwise_check_anthropic_batch_backend(executable, pin, ref)$backend
+  } else {
+    if (!pairwise_openai_waves_reference(ref, pin)) {
+      pairwise_config_error("reference", "use a partitioned original OpenAI Responses or Anthropic Messages Batch reference")
+    }
+    pairwise_require_ordinary_batch(ref)
+    role <- pairwise_openai_batch_role(ref, pin)
+    backend <- pairwise_check_ordinary_batch_backend(executable, pin, role)
   }
-  pairwise_require_ordinary_batch(ref)
-  role <- pairwise_openai_batch_role(ref, pin)
-  backend <- pairwise_check_ordinary_batch_backend(executable, pin, role)
   target <- pairwise_native_batch_target(ref, backend)
   if (is.null(target$manifest[["ordinary_partition"]])) {
-    pairwise_config_error("reference", "use a partitioned original OpenAI Responses Batch reference")
+    pairwise_config_error("reference", "use a partitioned original Batch reference")
   }
-  key <- pairwise_batch_openai_key()
+  if (anthropic) pairwise_batch_verify_schedule(target$manifest, schedule)
+  key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
+  key <- pairwise_batch_key(key_name)
   if (is.null(key)) {
-    stop(errorCondition("Configure the original OPENAI_API_KEY to resume this Batch run.",
+    stop(errorCondition(sprintf("Configure the original %s to resume this Batch run.", key_name),
                         class = "pairwisellm_batch_missing_key"))
   }
+  if (anthropic && interactive()) message("Anthropic Batch: checking eligibility to advance one original job.")
   lost <- function(e) {
     stop(errorCondition(
       paste("The Batch resume response is unavailable.",
@@ -55,11 +69,13 @@ resume_pairwise_batch <- function(reference, executable = NULL) {
   }
   process <- tryCatch(
     run_backend_process(backend$executable, c("batch", "resume", target$args),
-                        timeout = 60, openai_key = key),
+                        timeout = 60, openai_key = if (!anthropic) key,
+                        anthropic_key = if (anthropic) key, anthropic_wave = anthropic),
     pairwisellm_backend_process_error = lost
   )
   report <- tryCatch(pairwise_native_batch_control(process, "batch resume", ref, target),
                      pairwisellm_invalid_backend_control = lost)
+  if (anthropic && interactive()) pairwise_anthropic_wave_progress(report$data)
   list(reference = ref, resume_backend = pin[[role]], exit_status = process$status,
        status = report$status, run_status = report$run_status, data = report$data)
 }
@@ -80,25 +96,34 @@ pairwise_openai_waves_reference <- function(ref, pin) {
   pairwise_openai_batch_role(ref, pin) %in% pairwise_openai_wave_roles
 }
 
-pairwise_verify_openai_original_jobs <- function(report, manifest, links, retry = FALSE) {
+pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE) {
   if (is.null(manifest[["ordinary_partition"]])) return(invisible(NULL))
-  fail <- function() pairwise_native_batch_error("the original OpenAI jobs and create receipts")
+  anthropic <- identical(manifest$generation$provider, "anthropic")
+  fail <- function() pairwise_native_batch_error("the original Batch jobs and create receipts")
   data <- report$data
   jobs <- data[["original_jobs"]]
-  original <- Filter(function(link) identical(link$attempt_number, 1L), links)
-  shard_ids <- unique(vapply(original, `[[`, "", "shard_id"))
   n <- manifest$batch_shard_count
-  if (!pairwise_batch_array(jobs) || length(jobs) != n ||
-      length(shard_ids) != n || data$batch$jobs < n ||
+  if (!pairwise_batch_array(jobs) || length(jobs) != n || data$batch$jobs < n ||
       (!retry && !is.null(data[["create_receipt"]]))) fail()
+  shard_ids <- vapply(jobs, function(job) {
+    if (!is.list(job) || !backend_json_object(job) || !pairwise_id(job[["shard_id"]])) fail()
+    job$shard_id
+  }, "")
+  if (anyDuplicated(shard_ids)) fail()
+  original <- Filter(function(link) identical(link$attempt_number, 1L), links)
+  linked <- vapply(original, `[[`, "", "shard_id")
+  if (!identical(shard_ids, unique(linked)) ||
+      (anthropic && (length(original) != length(links) ||
+        any(table(linked) > manifest$ordinary_partition$max_requests)))) fail()
 
   states <- c("ready", "capacity_waiting", "upload_accepted", "acceptance_uncertain", "accepted")
-  receipts <- character()
+  if (anthropic && data$batch$jobs != n) fail()
+  if (anthropic) states <- setdiff(states, "upload_accepted")
+  receipts <- remote_ids <- character()
   for (i in seq_along(jobs)) {
     job <- jobs[[i]]
-    if (!backend_json_object(job) || !identical(job[["schema_version"]], 1L) ||
+    if (!identical(job[["schema_version"]], 1L) ||
         !identical(job[["ordinal"]], i - 1L) ||
-        !identical(job[["shard_id"]], shard_ids[[i]]) ||
         !pairwise_string(job[["state"]]) || !job$state %in% states) fail()
     acceptance <- job[["acceptance"]]
     if (job$state == "accepted") {
@@ -112,11 +137,14 @@ pairwise_verify_openai_original_jobs <- function(report, manifest, links, retry 
           !pairwise_batch_accepted_receipt(acceptance$create_receipt) ||
           !identical(acceptance$create_receipt[["schema_version"]], 1L) ||
           !identical(acceptance$submission_id, acceptance$create_receipt$instance_id)) fail()
+      if (anthropic && !pairwise_sha256(job[["create_proof_sha256"]])) fail()
       receipts <- c(receipts, acceptance$submission_id)
-    } else if (!is.null(acceptance)) fail()
+      remote_ids <- c(remote_ids, acceptance$create_receipt$remote_id)
+    } else if (!is.null(acceptance) || (anthropic && !is.null(job[["create_proof_sha256"]]))) fail()
   }
   # The receipt can be durable before the corresponding local job projection.
   extra_jobs <- data$batch$jobs - n
   if ((extra_jobs > 0L && length(receipts) != n) ||
-      data$batch$accepted_jobs > length(receipts) + extra_jobs || anyDuplicated(receipts)) fail()
+      data$batch$accepted_jobs > length(receipts) + extra_jobs || anyDuplicated(receipts) ||
+      (anthropic && anyDuplicated(remote_ids))) fail()
 }

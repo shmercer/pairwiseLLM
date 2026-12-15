@@ -1,6 +1,13 @@
+pairwise_anthropic_wave_role <- "anthropic_comparative_original_waves"
+
+pairwise_anthropic_waves_reference <- function(ref, pin) {
+  pairwise_is_anthropic_batch(ref) && identical(ref$backend, pin[[pairwise_anthropic_wave_role]])
+}
+
 pairwise_anthropic_batch_roles <- function(pin, ref = NULL, legacy) {
   retry <- "anthropic_comparative_expiration_retry"
   lifecycle <- "anthropic_comparative_lifecycle"
+  if (pairwise_anthropic_waves_reference(ref, pin)) return(pairwise_anthropic_wave_role)
   if (pairwise_is_anthropic_retry_batch(ref, pin)) return(retry)
   if (identical(ref$backend, pin[[lifecycle]])) return(lifecycle)
   c(legacy, lifecycle, if (is.null(ref)) retry)
@@ -10,7 +17,7 @@ pairwise_is_ordinary_anthropic_batch <- function(ref, pin) {
   pairwise_is_anthropic_batch(ref) &&
     (identical(ref$backend, pin$anthropic_comparative_ordinary) ||
      identical(ref$backend, pin$anthropic_comparative_lifecycle) ||
-     pairwise_is_anthropic_retry_batch(ref, pin))
+     pairwise_is_anthropic_retry_batch(ref, pin) || pairwise_anthropic_waves_reference(ref, pin))
 }
 
 pairwise_is_anthropic_retry_batch <- function(ref, pin) {
@@ -20,37 +27,43 @@ pairwise_is_anthropic_retry_batch <- function(ref, pin) {
 
 pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
                                                     allow_legacy_preparation = FALSE,
-                                                    retry = FALSE) {
-  roles <- if (retry) "anthropic_comparative_expiration_retry" else
+                                                    role = NULL) {
+  roles <- role %||%
     pairwise_anthropic_batch_roles(pin, ref, "anthropic_comparative_ordinary")
+  if (allow_legacy_preparation && is.null(ref)) roles <- c(roles, pairwise_anthropic_wave_role)
   pairwise_check_batch_backend_identity(executable, pin, roles, "ordinary Anthropic comparative Batch",
                                         allow_legacy_preparation = allow_legacy_preparation)
 }
 
-#' Recover the original Anthropic comparative Batch receipt locally
+#' Recover original Anthropic comparative Batch receipts locally
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   saved outside the execution store before submission.
-#' @param executable Installed console from the saved retry or lifecycle pin,
+#' @param executable Installed console from the saved wave, retry or lifecycle pin,
 #'   or the earlier `anthropic_comparative_create_proof_recovery` wheel
 #'   for compatible saved references. With `NULL`, use the discovery order in
 #'   [pairwisellm_backend()]. Verify the wheel digest at installation.
-#' @return The complete accepted create proof, including
-#'   `acceptance$create_receipt` and `create_proof_sha256`. Save the proof with
-#'   the original reference and schedule.
+#' @return For a single job, the complete accepted create proof, including
+#'   `acceptance$create_receipt` and `create_proof_sha256`. For a partitioned
+#'   run, a list with the original `reference` and `create_proofs` for accepted
+#'   jobs in sealed order. Each proof names its original shard. Use
+#'   [pairwise_batch_status()] for the state of each job.
 #' @details Use this after losing a submit reply for an original ordinary
 #'   Anthropic Messages comparative Batch. The verified installed console
 #'   reads the original run, preparation seal, shard and committed receipt
 #'   using `batch create-proof`. Recovery can succeed before local Batch
 #'   status shows an accepted job. The operation is read-only and runs
 #'   offline with credentials excluded from the child environment.
-#'   Unresolved, mismatched or missing evidence raises an error.
+#'   An unaccepted job has a state and no proof. Recovery requires at least one
+#'   verified accepted receipt, and mismatched evidence raises an error.
 #'
-#'   Supply the returned proof as `create_proof` to [collect_pairwise_batch()]
+#'   With an earlier Anthropic pin, supply the returned proof as `create_proof`
+#'   to [collect_pairwise_batch()]
 #'   with the same console, original reference and schedule, and
 #'   `credential = "ordinary"`. Collection is a separate operation that
 #'   needs the original credential. A collection response is attributable
-#'   to the recovered receipt when it echoes the verified proof digest.
+#'   to the recovered receipt when it echoes the verified proof digest. On a
+#'   partitioned run, collection verifies the original receipts internally.
 #' @seealso [prepare_pairwise_batch()], [pairwise_batch_status()]
 #' @family native comparative Batch
 #' @export
@@ -70,6 +83,16 @@ recover_pairwise_batch_receipt <- function(reference, executable = NULL) {
   }
   checked <- pairwise_check_batch_backend_identity(executable, pin, roles,
                                                      "local Anthropic Batch receipt recovery")
+  shards <- ref[["original_shards"]]
+  if (!is.null(shards)) {
+    proofs <- lapply(shards, function(shard_id) {
+      pairwise_anthropic_batch_proof(checked$backend, ref, checked$pin$create_proof_version,
+                                    shard_id = shard_id)
+    })
+    accepted <- Filter(Negate(is.null), proofs)
+    if (!length(accepted)) pairwise_native_batch_error("an accepted original Anthropic create proof")
+    return(list(reference = ref, create_proofs = accepted))
+  }
   proof <- pairwise_anthropic_batch_proof(checked$backend, ref, checked$pin$create_proof_version)
   if (is.null(proof)) pairwise_native_batch_error("an accepted original Anthropic create proof")
   proof
@@ -93,7 +116,24 @@ pairwise_anthropic_batch_settings <- function(settings) {
       (is.null(reasoning[["mode"]]) || identical(reasoning[["mode"]], "adaptive"))))
 }
 
-pairwise_verify_anthropic_batch_scope <- function(manifest) {
+pairwise_verify_anthropic_batch_scope <- function(manifest, waves = FALSE) {
+  if (waves && !identical(manifest$capture, "full")) {
+    pairwise_native_batch_error("the full-capture Anthropic preparation")
+  }
+  partition <- manifest[["ordinary_partition"]]
+  if (!is.null(partition)) {
+    if (!waves || !backend_json_object(partition) ||
+        !pairwise_batch_count(partition[["max_requests"]]) ||
+        !pairwise_batch_count(partition[["max_input_bytes"]]) ||
+        partition$max_requests < 1L || partition$max_requests > 27L ||
+        partition$max_input_bytes < 1L || partition$max_input_bytes > 100000L ||
+        manifest$batch_shard_count < 2L || manifest$batch_shard_count > 32L ||
+        manifest$batch_member_count < manifest$batch_shard_count ||
+        manifest$batch_member_count > manifest$batch_shard_count * partition$max_requests) {
+      pairwise_native_batch_error("the sealed ordinary Anthropic job partition")
+    }
+    return(invisible(NULL))
+  }
   if (!identical(manifest$batch_shard_count, 1L) ||
       manifest$batch_member_count < 1L || manifest$batch_member_count > 27L) {
     pairwise_config_error("reference", "use one original Anthropic Messages shard with 1 to 27 comparisons")
@@ -108,16 +148,19 @@ pairwise_anthropic_batch_schedule <- function(pairs, ref) {
   schedule
 }
 
-pairwise_anthropic_batch_proof <- function(backend, ref, version, target = NULL, saved = NULL) {
+pairwise_anthropic_batch_proof <- function(backend, ref, version, target = NULL, saved = NULL,
+                                          shard_id = NULL) {
   fail <- function() pairwise_native_batch_error("the original Anthropic create proof")
   expected <- NULL
   if (!is.null(saved)) {
     if (!is.list(saved) || !backend_json_object(saved) ||
         !pairwise_sha256(saved[["create_proof_sha256"]])) fail()
-    expected <- paste0("--expected-create-proof-sha256=", saved$create_proof_sha256)
+    expected <- saved$create_proof_sha256
   }
   report <- pairwise_batch_query(backend, c("batch", "create-proof"),
-    c(pairwise_native_batch_args(ref), paste0("--manifest-sha256=", ref$source_manifest_sha256), expected),
+    c(pairwise_native_batch_args(ref), paste0("--manifest-sha256=", ref$source_manifest_sha256),
+      if (!is.null(shard_id)) paste0("--shard-id=", shard_id),
+      if (!is.null(expected)) paste0("--expected-create-proof-sha256=", expected)),
     ref$run_id, pairwise_native_batch_error)
   proof <- report$data
   if (!is.null(report$run_status) || length(report$artifacts) ||
@@ -141,6 +184,8 @@ pairwise_anthropic_batch_proof <- function(backend, ref, version, target = NULL,
       !pairwise_batch_same(acceptance, ref, c("run_id", "source_manifest_sha256")) ||
       !pairwise_id(acceptance$shard_id) ||
       (!is.null(target) && !identical(acceptance$shard_id, original_shards)) ||
+      (!is.null(shard_id) && !identical(acceptance$shard_id, shard_id)) ||
+      (!is.null(expected) && !identical(proof$create_proof_sha256, expected)) ||
       !is.list(receipt) || !backend_json_object(receipt) ||
       !setequal(names(receipt), c("schema_version", "instance_id", "intent_sha256", "outcome",
                                 "remote_id", "fence", "created_at", "expires_at")) ||
@@ -151,4 +196,12 @@ pairwise_anthropic_batch_proof <- function(backend, ref, version, target = NULL,
       !pairwise_id(receipt$created_at) || !pairwise_id(receipt$expires_at) ||
       (!is.null(saved) && !pairwise_batch_json_same(proof, saved))) fail()
   proof
+}
+
+pairwise_anthropic_wave_progress <- function(data) {
+  states <- vapply(data[["original_jobs"]], `[[`, "", "state")
+  message(sprintf(paste("Anthropic Batch: %d prepared jobs, %d with verified create receipts,",
+                        "%d waiting for capacity, %d uncertain, %d members without a local result."),
+    data$batch$jobs, if (length(states)) sum(states == "accepted") else data$batch$accepted_jobs,
+    sum(states == "capacity_waiting"), sum(states == "acceptance_uncertain"), data$batch$missing_members))
 }

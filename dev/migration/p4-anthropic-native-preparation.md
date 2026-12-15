@@ -246,3 +246,49 @@ their recorded scopes. Carry forward the 86,400-second overall wait bound,
 scope from [JudgmentLLM #139](https://github.com/shmercer/judgmentLLM/issues/139)
 and rubricLLM [#62](https://github.com/shmercer/rubricLLM/issues/62) and
 [#64](https://github.com/shmercer/rubricLLM/issues/64).
+
+## Original Messages Batch waves
+
+Use the installed shared JudgmentLLM #258 wheel identified by
+`anthropic_comparative_original_waves` in the compatibility record. Use full
+capture on the same independent native forced-choice Haiku or Sonnet route.
+JudgmentLLM partitions the original schedule in order at 27 comparisons or
+100,000 encoded POST bytes per job. One run can contain up to 32 original
+jobs and has one outstanding job at a time regardless of account tier.
+The current reader verifies up to 65,536 bytes per result record and
+1,769,472 bytes per job's result source. Missing or inconsistent terminal
+evidence holds capacity, as does uncertain create acceptance. Multi-job
+expiration retry is outside this route.
+
+Save the original reference and schedule together before submitting. With
+the original configured Anthropic credential, use the same calls for every
+job in the run.
+
+```r
+prepared <- prepare_pairwise_batch(spec, pairs, run_id = "synthetic-01", store = store)
+ref <- prepared$reference
+saveRDS(list(ref = ref, pairs = pairs), "original.rds")
+submit_pairwise_batch(ref, pairs = pairs)
+collect_pairwise_batch(ref, pairs = pairs, wait_seconds = 30)
+partial <- import_pairwise_batch_results(pairs, reference = ref)
+```
+
+After an interruption in a fresh R session, read `original.rds`.
+`pairwise_batch_status(ref)` and `recover_pairwise_batch_receipt(ref)` use
+local evidence and need no API key. In status, inspect `data$original_jobs`
+in sealed order. An accepted receipt can be visible before the local
+accepted-job count advances. Recovery returns the verified proofs for
+accepted jobs, including a retained receipt from a lost submit response.
+
+Plain collection, including a bounded wait, reads accepted jobs. When you
+want to start further originals, use `resume_pairwise_batch(ref, pairs = pairs)`
+for one eligible start or `collect_pairwise_batch(ref, pairs = pairs,
+wait_seconds = 600, advance_waves = TRUE)` to advance within the wait.
+Both use the original credential and require verified release of the prior
+job before starting the next. An exit of 3 leaves available partial evidence
+and preserves the same reference for another pass. Inspect
+`scientific$status` for terminal failures and unresolved comparisons, and
+use `pairwise_request_usage()` for usage once per observed physical request.
+To reopen an exact earlier cut, save the result of
+`verify_pairwise_batch_result_cut(ref, partial$provenance$manifest$bundle_id)`
+and pass it as `result_cut` to import alongside `reference`.

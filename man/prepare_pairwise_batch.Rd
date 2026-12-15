@@ -15,7 +15,7 @@ prepare_pairwise_batch(
     "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
     "openai_comparative_original_waves", "openai_comparative_wave_wait",
     "openai_comparative_wave_retry", "anthropic_comparative_expiration_retry",
-    "gemini_comparative_batch_stream")
+    "anthropic_comparative_original_waves", "gemini_comparative_batch_stream")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -76,7 +76,14 @@ Use \code{"openai_comparative_wave_retry"} with the reviewed JudgmentLLM #251
 wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
 \code{"anthropic_comparative_expiration_retry"} with the pinned JudgmentLLM
 #255 wheel to enable explicit expiration retry on the ordinary
-single-job Anthropic Messages route.}
+single-job Anthropic Messages route. Use the shared #258 console for
+\code{"anthropic_comparative_original_waves"} with full capture. With the pin
+omitted, preparation recognizes that console by its installed identity.
+JudgmentLLM partitions automatically at 27 comparisons or 100,000 bytes of
+encoded input per job, with at most 32 original jobs per run and one
+outstanding job per run. The byte limit can reduce capacity below 864
+comparisons. Per-job collection currently verifies records up to 65,536
+bytes and a result source up to 1,769,472 bytes.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
@@ -108,8 +115,8 @@ saves the original config for later controls. The streamed role
 uses V19. Keep the source files in place. Other Gemini preparations retain the earlier offline path.
 See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
 ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
-For partitioned OpenAI Responses, \code{data$original_jobs} lists the sealed
-jobs in order. A durable create receipt can appear there before local
+For partitioned OpenAI Responses and Anthropic Messages,
+\code{data$original_jobs} lists the sealed jobs in order. A durable create receipt can appear there before local
 projection increments \code{data$batch$accepted_jobs}. Use
 \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} to advance the original work explicitly.
 Ordinary preparation and subsequent status on its saved reference

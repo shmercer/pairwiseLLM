@@ -31,7 +31,8 @@ single-job OpenAI collection on the earlier pin and
 to enable wave advancement, or \code{openai_comparative_wave_retry} to also
 collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
 \code{anthropic_comparative_expiration_retry} for an Anthropic run on the
-retry pin. Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
+retry pin, and \code{anthropic_comparative_original_waves} for runs prepared
+with the shared wave pin. Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
 collection (or the earlier ordinary or recovery console for compatible
 saved references), \code{gemini_comparative_batch_stream} for configured V19,
 \code{gemini_comparative_batch_study_controls} for configured V16
@@ -63,15 +64,17 @@ script. \code{TRUE} requires POSIX and a console advertising \code{--progress-js
 \item{pairs}{The original scientific schedule, required for Anthropic Messages
 and configured Gemini Developer.}
 
-\item{create_proof}{For Anthropic Messages, the complete \code{data$create_proof}
-saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or the complete proof returned by
-\code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}.}
+\item{create_proof}{For earlier single-job Anthropic references, supply the
+complete \code{data$create_proof} saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} or the
+proof from \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}. On the wave pin, single-job
+collection can recover it automatically. Omit for partitioned runs.}
 
 \item{advance_waves}{Logical. Set to \code{TRUE} to allow billable starts of
 eligible original jobs during the wait. Requires a sealed OpenAI
 Responses wave run prepared with \code{openai_comparative_wave_wait} or
 \code{openai_comparative_wave_retry} and a
-verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
+verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or a
+sealed Anthropic Messages run with multiple original jobs.}
 
 \item{gemini_retry_download}{Logical. When a V19 pass reports
 \code{"collection_retry_download_required"} in \code{data$collection$codes}, set
@@ -102,8 +105,9 @@ collection checks the selected console's installed build fingerprint
 in both quiet and progress modes.
 
 For Anthropic, use \code{credential = "ordinary"} and the original
-\code{ANTHROPIC_API_KEY}. R checks the original schedule and exact saved proof
-with an uncredentialed, read-only command before looking up the key.
+\code{ANTHROPIC_API_KEY}. R checks the original schedule. For single jobs R
+also checks the proof with an uncredentialed, read-only command before
+looking up the key.
 The collection child receives the expected proof commitment and verifies
 it against the job before provider reads. R checks the echoed commitment.
 A partial interruption before the job check can omit the echo. Attribute
@@ -123,7 +127,13 @@ import to save and reopen a named V4 audit, including the settled cut.
 Remote cancellation and retry of individual comparisons are outside
 the configured Gemini workflow.
 
-By default, partitioned OpenAI collection and wait read accepted jobs.
+By default, partitioned OpenAI and Anthropic collection and wait read
+accepted jobs. For partitioned Anthropic, JudgmentLLM verifies each
+job's acceptance and the original credential. Terminal results need
+verified end-of-stream evidence and complete attributable members before
+the next job can start. Progress includes local job and member counts,
+including jobs waiting for capacity and uncertain creates. Multi-job
+expiration retry is outside the wave pin.
 With \code{advance_waves = TRUE}, JudgmentLLM verifies and retains the
 original job's receipts and results before releasing capacity. It
 starts eligible original jobs only within the remaining wait budget.

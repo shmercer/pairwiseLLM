@@ -21,7 +21,8 @@
 #'   `"openai_comparative_wave_wait"` or `"openai_comparative_wave_retry"` pin to publish a partial or final named
 #'   OpenAI audit and its crosswalk.
 #'   Use `"anthropic_comparative_expiration_retry"` to publish named cuts
-#'   for a saved Anthropic run on the retry pin. Use
+#'   for a saved Anthropic run on the retry pin and
+#'   `"anthropic_comparative_original_waves"` for runs on the shared #258 pin. Use
 #'   `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
 #'   route. Coordinate imports use the saved preparation to select the
 #'   ordinary route by default, including the configured Gemini V16 and V19
@@ -31,7 +32,9 @@
 #' @param reference The saved preparation reference from [prepare_pairwise_batch()].
 #' @param result_cut The separate saved result-cut reference returned by
 #'   `verify_pairwise_batch_result_cut()`. Supply both references by name with
-#'   the original R schedule.
+#'   the original R schedule to reopen an exact cut. For an Anthropic run on
+#'   the original-wave pin, omit `result_cut` to publish and import the current
+#'   partial or final audit with the original reference and schedule.
 #' @param bundle_id The ID from an already published native Batch audit
 #'   manifest. An earlier and a later cut of the same run have separate IDs.
 #' @param crosswalk_store An optional, separate existing directory containing
@@ -88,17 +91,24 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                           backend_pin = c("default", "openai_comparative_ordinary",
                                                           "anthropic_comparative_ordinary",
                                                           "anthropic_comparative_expiration_retry",
+                                                          "anthropic_comparative_original_waves",
                                                           "openai_comparative_original_waves",
                                                           "openai_comparative_wave_wait",
                                                           "openai_comparative_wave_retry"),
                                           reference = NULL, result_cut = NULL) {
-  saved <- !is.null(reference)
-  if (saved) {
+  with_reference <- !is.null(reference)
+  saved <- with_reference && !is.null(result_cut)
+  pin <- read_backend_pin()
+  if (with_reference) {
     if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) || !missing(backend_pin)) {
       pairwise_config_error("reference", "omit run_id, store, source_manifest_sha256 and backend_pin")
     }
     ref <- pairwise_verify_native_batch_reference(reference)
-    pairwise_check_saved_batch_result_cut(result_cut, ref)
+    if (!saved && pairwise_anthropic_waves_reference(ref, pin)) {
+      backend_pin <- pairwise_anthropic_wave_role
+    } else {
+      pairwise_check_saved_batch_result_cut(result_cut, ref)
+    }
     run_id <- ref$run_id
     store <- ref$store
     source_manifest_sha256 <- ref$source_manifest_sha256
@@ -115,10 +125,11 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   }
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
-  pin <- read_backend_pin()
-  if (saved) {
+  if (with_reference) {
     commitment <- pairwise_batch_schedule_commitment(schedule)
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
+  }
+  if (saved) {
     opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
                                              result_cut$crosswalk_store, saved = result_cut)
     bundle <- opened$bundle
@@ -135,9 +146,10 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!pairwise_sha256(source_manifest_sha256)) {
       pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the sealed preparation")
     }
-    ref <- NULL
-    anthropic_roles <- c("anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry")
-    if (backend_pin %in% c("default", anthropic_roles, pairwise_openai_wave_roles) &&
+    if (!with_reference) ref <- NULL
+    anthropic_roles <- c("anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry",
+                         pairwise_anthropic_wave_role)
+    if (!with_reference && backend_pin %in% c("default", anthropic_roles, pairwise_openai_wave_roles) &&
         file.exists(file.path(pairwise_os_path(store), "pairwise-batch.json"))) {
       ref <- tryCatch(pairwise_read_native_batch_ref(store),
                       pairwisellm_unverified_native_batch = function(e) NULL)
@@ -147,6 +159,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
         backend_pin <- "openai_comparative_ordinary"
       } else if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
         backend_pin <- "gemini_comparative_batch_ordinary"
+      } else if (pairwise_anthropic_waves_reference(ref, pin)) {
+        backend_pin <- pairwise_anthropic_wave_role
       } else if (pairwise_is_anthropic_retry_batch(ref, pin)) {
         backend_pin <- "anthropic_comparative_expiration_retry"
       } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
@@ -165,19 +179,21 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     ordinary <- waves || identical(backend_pin, "openai_comparative_ordinary")
     anthropic <- backend_pin %in% anthropic_roles
     anthropic_retry <- identical(backend_pin, "anthropic_comparative_expiration_retry")
-    if (anthropic_retry && (!pairwise_is_anthropic_retry_batch(ref, pin) ||
+    anthropic_waves <- identical(backend_pin, pairwise_anthropic_wave_role)
+    if ((anthropic_retry || anthropic_waves) && (!identical(ref$backend, pin[[backend_pin]]) ||
         !identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256))) {
-      pairwise_native_batch_error("the original Anthropic Batch retry reference")
+      pairwise_native_batch_error("the original Anthropic Batch reference")
     }
     gemini <- identical(backend_pin, "gemini_comparative_batch_ordinary")
     checked <- if (anthropic) {
-      pairwise_check_anthropic_batch_backend(executable, pin, ref, retry = anthropic_retry)
+      pairwise_check_anthropic_batch_backend(executable, pin, ref)
     } else if (gemini) pairwise_check_gemini_batch_backend(executable, pin, ref)
     backend <- switch(backend_pin,
       openai_comparative_wave_retry = ,
       openai_comparative_wave_wait = ,
       openai_comparative_original_waves = ,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin, backend_pin),
+      anthropic_comparative_original_waves = ,
       anthropic_comparative_expiration_retry = ,
       anthropic_comparative_ordinary = checked$backend,
       gemini_comparative_batch_ordinary = checked$backend,
@@ -219,7 +235,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     }
     if (anthropic) {
       if (!pairwise_is_anthropic_batch(ref)) pairwise_native_batch_error("the Anthropic Batch import reference")
-      pairwise_verify_anthropic_batch_scope(source$manifest)
+      pairwise_verify_anthropic_batch_scope(source$manifest, pairwise_anthropic_waves_reference(ref, pin))
     }
   }
   research_path <- NULL

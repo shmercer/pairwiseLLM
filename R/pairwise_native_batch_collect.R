@@ -10,7 +10,8 @@
 #'   to enable wave advancement, or `openai_comparative_wave_retry` to also
 #'   collect linked retries authorized by [retry_pairwise_batch()]. Use
 #'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
-#'   retry pin. Use `anthropic_comparative_lifecycle` for earlier Anthropic
+#'   retry pin, and `anthropic_comparative_original_waves` for runs prepared
+#'   with the shared wave pin. Use `anthropic_comparative_lifecycle` for earlier Anthropic
 #'   collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_stream` for configured V19,
 #'   `gemini_comparative_batch_study_controls` for configured V16
@@ -34,14 +35,16 @@
 #'   script. `TRUE` requires POSIX and a console advertising `--progress-jsonl`.
 #' @param pairs The original scientific schedule, required for Anthropic Messages
 #'   and configured Gemini Developer.
-#' @param create_proof For Anthropic Messages, the complete `data$create_proof`
-#'   saved from [submit_pairwise_batch()], or the complete proof returned by
-#'   [recover_pairwise_batch_receipt()].
+#' @param create_proof For earlier single-job Anthropic references, supply the
+#'   complete `data$create_proof` saved from [submit_pairwise_batch()] or the
+#'   proof from [recover_pairwise_batch_receipt()]. On the wave pin, single-job
+#'   collection can recover it automatically. Omit for partitioned runs.
 #' @param advance_waves Logical. Set to `TRUE` to allow billable starts of
 #'   eligible original jobs during the wait. Requires a sealed OpenAI
 #'   Responses wave run prepared with `openai_comparative_wave_wait` or
 #'   `openai_comparative_wave_retry` and a
-#'   verified first create receipt from [submit_pairwise_batch()].
+#'   verified first create receipt from [submit_pairwise_batch()], or a
+#'   sealed Anthropic Messages run with multiple original jobs.
 #' @param gemini_retry_download Logical. When a V19 pass reports
 #'   `"collection_retry_download_required"` in `data$collection$codes`, set
 #'   to `TRUE` to authorize one bounded download for the original accepted
@@ -64,8 +67,9 @@
 #'   in both quiet and progress modes.
 #'
 #'   For Anthropic, use `credential = "ordinary"` and the original
-#'   `ANTHROPIC_API_KEY`. R checks the original schedule and exact saved proof
-#'   with an uncredentialed, read-only command before looking up the key.
+#'   `ANTHROPIC_API_KEY`. R checks the original schedule. For single jobs R
+#'   also checks the proof with an uncredentialed, read-only command before
+#'   looking up the key.
 #'   The collection child receives the expected proof commitment and verifies
 #'   it against the job before provider reads. R checks the echoed commitment.
 #'   A partial interruption before the job check can omit the echo. Attribute
@@ -85,7 +89,13 @@
 #'   Remote cancellation and retry of individual comparisons are outside
 #'   the configured Gemini workflow.
 #'
-#'   By default, partitioned OpenAI collection and wait read accepted jobs.
+#'   By default, partitioned OpenAI and Anthropic collection and wait read
+#'   accepted jobs. For partitioned Anthropic, JudgmentLLM verifies each
+#'   job's acceptance and the original credential. Terminal results need
+#'   verified end-of-stream evidence and complete attributable members before
+#'   the next job can start. Progress includes local job and member counts,
+#'   including jobs waiting for capacity and uncertain creates. Multi-job
+#'   expiration retry is outside the wave pin.
 #'   With `advance_waves = TRUE`, JudgmentLLM verifies and retains the
 #'   original job's receipts and results before releasing capacity. It
 #'   starts eligible original jobs only within the remaining wait budget.
@@ -144,12 +154,17 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   openai_role <- pairwise_openai_batch_role(ref, pin)
   waves <- openai_role %in% pairwise_openai_wave_roles
-  if (advance_waves && !openai_role %in% pairwise_openai_wait_roles) {
-    pairwise_config_error("advance_waves", "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait or openai_comparative_wave_retry")
+  anthropic_waves <- pairwise_anthropic_waves_reference(ref, pin)
+  if (advance_waves && !anthropic_waves && !openai_role %in% pairwise_openai_wait_roles) {
+    pairwise_config_error("advance_waves", paste(
+      "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait or",
+      "openai_comparative_wave_retry, or an Anthropic Messages run prepared with",
+      "anthropic_comparative_original_waves"))
   }
-  keyring <- identical(credential, "keyring") && !waves
-  if (waves && credential_supplied && identical(credential, "keyring")) {
-    pairwise_config_error("credential", "use ordinary for this OpenAI Batch reference")
+  keyring <- identical(credential, "keyring") && !(waves || anthropic_waves)
+  if ((waves || anthropic_waves) && credential_supplied && identical(credential, "keyring")) {
+    provider <- if (anthropic_waves) "Anthropic" else "OpenAI"
+    pairwise_config_error("credential", sprintf("use ordinary for this %s Batch reference", provider))
   }
   anthropic <- pairwise_is_anthropic_batch(ref)
   gemini <- pairwise_is_ordinary_gemini_batch(ref, pin)
@@ -162,7 +177,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   } else if (anthropic) {
     if (keyring) pairwise_config_error("credential", "use ordinary for Anthropic Messages Batch")
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
-    if (is.null(create_proof)) {
+    if (!anthropic_waves && is.null(create_proof)) {
       pairwise_config_error("create_proof", "supply the original Anthropic create proof from submission or local recovery")
     }
     recovery <- "anthropic_comparative_create_proof_recovery"
@@ -185,22 +200,29 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   target <- pairwise_native_batch_target(ref, backend)
   expected <- NULL
+  partitioned <- !is.null(target$manifest[["ordinary_partition"]])
   if (gemini) {
     pairwise_verify_gemini_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
     if (!dir.exists(file.path(ref$store, ".pairwise-gemini-submit-attempted")))
       pairwise_config_error("reference", "submit the original Gemini preparation first")
   } else if (anthropic) {
-    pairwise_verify_anthropic_batch_scope(target$manifest)
+    pairwise_verify_anthropic_batch_scope(target$manifest, anthropic_waves)
     pairwise_batch_verify_schedule(target$manifest, schedule)
-    proof <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target, create_proof)
-    expected <- paste0("--expected-create-proof-sha256=", proof$create_proof_sha256)
+    if (partitioned) {
+      if (!is.null(create_proof)) pairwise_config_error("create_proof", "omit for an Anthropic multi-job run")
+    } else {
+      proof <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target, create_proof)
+      if (is.null(proof)) pairwise_native_batch_error("an accepted original Anthropic create proof")
+      expected <- paste0("--expected-create-proof-sha256=", proof$create_proof_sha256)
+    }
   } else if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest, waves = waves)
   if (advance_waves) {
-    if (is.null(target$manifest[["ordinary_partition"]])) {
-      pairwise_config_error("advance_waves", "use a sealed OpenAI Responses wave run")
+    if (!partitioned) {
+      route <- if (anthropic_waves) "Anthropic Messages multi-job" else "OpenAI Responses"
+      pairwise_config_error("advance_waves", sprintf("use a sealed %s wave run", route))
     }
-    if (is.null(target$status$data$original_jobs[[1L]][["acceptance"]])) {
+    if (!anthropic_waves && is.null(target$status$data$original_jobs[[1L]][["acceptance"]])) {
       pairwise_config_error("advance_waves", "submit the original run first and verify its first create receipt with pairwise_batch_status()")
     }
     wait_seconds <- wait_seconds %||% 86400
@@ -237,11 +259,14 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
         class = "pairwisellm_gemini_collection_response_lost", reference = ref
       ))
     }
-    if (!advance_waves) stop(e)
+    if (!advance_waves && !(anthropic_waves && partitioned)) stop(e)
+    operation <- if (advance_waves) "wave wait" else "collection"
     stop(errorCondition(
-      paste("The Batch wave wait response is unavailable.",
+      paste(sprintf("The Batch %s response is unavailable.", operation),
             "Use pairwise_batch_status() with the original reference before continuing the run."),
-      class = "pairwisellm_batch_wave_wait_response_lost", reference = ref
+      class = if (advance_waves) "pairwisellm_batch_wave_wait_response_lost" else
+        "pairwisellm_batch_collection_response_lost",
+      reference = ref
     ))
   }
   process <- if (gemini) {
@@ -251,8 +276,12 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
       pairwisellm_backend_process_error = lost
     )
   } else if (anthropic) {
-    run_backend_process(backend$executable, args, timeout = timeout,
-                        anthropic_key = key, stderr_callback = reader)
+    tryCatch(
+      run_backend_process(backend$executable, args, timeout = timeout,
+                          anthropic_key = key, anthropic_wave = anthropic_waves && partitioned,
+                          stderr_callback = reader),
+      pairwisellm_backend_process_error = lost
+    )
   } else {
     tryCatch(
       run_backend_process(backend$executable, args, timeout = timeout, openai_key = key,
@@ -262,13 +291,14 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   report <- tryCatch(pairwise_native_batch_control(process, "batch collect", ref, target),
                      pairwisellm_invalid_backend_control = lost)
-  if (anthropic) {
+  if (anthropic && !partitioned) {
     echo <- report$data[["create_proof_sha256"]]
     if (!(is.null(echo) && identical(report$status, "partial")) &&
         !identical(echo, proof$create_proof_sha256)) {
       pairwise_native_batch_error("the original Anthropic create proof in the collection response")
     }
   }
+  if (anthropic_waves && partitioned && stream) pairwise_anthropic_wave_progress(report$data)
   list(reference = ref,
        collection_backend = if (keyring && stream) pin$openai_comparative_progress else chosen,
        exit_status = process$status,
@@ -301,6 +331,14 @@ pairwise_native_batch_control <- function(process, command, ref, target, retry =
   partial <- identical(process$status, 3L) && identical(report$status, "partial") &&
     identical(report$error$category, "partial_completion") && identical(report$error$retryable, FALSE)
   if (!(ok || partial)) {
+    if (pairwise_is_anthropic_batch(ref) && !is.null(target$manifest[["ordinary_partition"]]) &&
+        identical(process$status, 2L) && identical(report$error$category, "validation") &&
+        report$error$message %in% c("Haiku Batch requires its original ANTHROPIC_API_KEY",
+                                   "Sonnet Batch requires its original ANTHROPIC_API_KEY")) {
+      stop(errorCondition("Use the original ANTHROPIC_API_KEY for this Batch run.",
+        class = "pairwisellm_backend_command_error", command = command, exit_status = process$status,
+        category = report$error$category, reference = ref))
+    }
     pairwise_backend_command_error(command, process$status, report$error$category)
   }
   if (!identical(report$run_id, ref$run_id) ||
@@ -309,6 +347,6 @@ pairwise_native_batch_control <- function(process, command, ref, target, retry =
     pairwise_native_batch_error(paste("the original run and seal in the", command, "response"))
   }
   pairwise_verify_native_batch_status(report, target$manifest)
-  pairwise_verify_openai_original_jobs(report, target$manifest, target$status$crosswalk, retry = retry)
+  pairwise_verify_original_jobs(report, target$manifest, target$status$crosswalk, retry = retry)
   report
 }

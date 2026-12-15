@@ -5,7 +5,7 @@
 #' @param executable Installed console from the `openai_comparative_ordinary`,
 #'   `openai_comparative_original_waves`, `openai_comparative_wave_wait`,
 #'   `openai_comparative_wave_retry`, `anthropic_comparative_expiration_retry`,
-#'   `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
+#'   `anthropic_comparative_original_waves`, `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
 #'   `gemini_comparative_batch_stream` or `gemini_comparative_batch_study_controls`
 #'   wheel in the package compatibility record. With `NULL`, use the discovery
 #'   order in [pairwisellm_backend()].
@@ -16,9 +16,10 @@
 #' @return A list with the original `reference`, verified `submission_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`,
 #'   and public Batch status `data`. For a single accepted job, read
-#'   `data$create_receipt`. For partitioned OpenAI runs, read each job's verified
-#'   `acceptance$create_receipt` in `data$original_jobs`, including on exit 3. Anthropic also returns `data$create_proof`
-#'   with the complete receipt and its commitment. Save it with the original
+#'   `data$create_receipt`. For partitioned OpenAI or Anthropic runs, read each
+#'   job's verified `acceptance$create_receipt` in `data$original_jobs`, including
+#'   on exit 3. Single-job Anthropic returns `data$create_proof` with the
+#'   complete receipt and its commitment. Save it with the original
 #'   reference and schedule. Exit 3 preserves an unresolved outcome.
 #' @details This explicitly invokes the installed `batch submit` once on
 #'   Linux for an original OpenAI Responses preparation with
@@ -47,7 +48,7 @@
 #'   key only to the submitting CLI child. JudgmentLLM journals the create,
 #'   verifies the original receipt and controls whether a first send is allowed.
 #'
-#'   For partitioned OpenAI, use submit to start the first wave, local status
+#'   For partitioned OpenAI or Anthropic, use submit to start the first wave, local status
 #'   to inspect saved receipts, and [resume_pairwise_batch()] to advance
 #'   eligible original work. Use the original credential for remote controls.
 #'
@@ -64,8 +65,8 @@
 #'
 #'   Use [pairwise_batch_status()] for local status and
 #'   [collect_pairwise_batch()] with `credential = "ordinary"` and the
-#'   original credential to collect. For Anthropic, supply the same schedule
-#'   and saved create proof to collection. Use [import_pairwise_batch_results()]
+#'   original credential to collect. For Anthropic, supply the same schedule.
+#'   Earlier Anthropic pins also require the saved create proof to collect. Use [import_pairwise_batch_results()]
 #'   with the original schedule and selected result cut to admit scientific evidence.
 #' @seealso [prepare_pairwise_batch()], [pairwise_batch_status()]
 #' @family native comparative Batch
@@ -100,15 +101,18 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
     backend <- pairwise_check_ordinary_batch_backend(executable, pin, openai_role)
   }
   target <- pairwise_native_batch_target(ref, backend)
+  partitioned <- !is.null(target$manifest[["ordinary_partition"]])
   if (gemini) {
     pairwise_verify_gemini_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
   } else if (anthropic) {
-    pairwise_verify_anthropic_batch_scope(target$manifest)
+    pairwise_verify_anthropic_batch_scope(target$manifest, pairwise_anthropic_waves_reference(ref, pin))
     pairwise_batch_verify_schedule(target$manifest, schedule)
-    original <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target)
+    original <- if (!partitioned) {
+      pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target)
+    }
+    if (partitioned && interactive()) message("Anthropic Batch: submitting the first original job.")
   } else pairwise_verify_ordinary_batch_route(target$manifest, waves = waves)
-  partitioned <- !is.null(target$manifest[["ordinary_partition"]])
   key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
   command <- "batch submit"
   lost <- function(e) {
@@ -155,6 +159,7 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
       report$data$create_proof <- proof
     }
   }
+  if (anthropic && partitioned && interactive()) pairwise_anthropic_wave_progress(report$data)
   list(reference = ref, submission_backend = chosen, exit_status = process$status,
        status = report$status, run_status = report$run_status, data = report$data)
 }
