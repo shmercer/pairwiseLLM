@@ -64,7 +64,11 @@
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
 #'   the SHA-256 commitments for the original schedule and crosswalk.
-#' @details Preparation invokes the installed CLI's offline Batch prepare
+#' @details For an editable Anthropic comparative example, open
+#'   `system.file("examples", "anthropic-comparative", "README.md", package = "pairwiseLLM")`.
+#'   Its R script covers preparation, collection, recovery and reporting.
+#'
+#'   Preparation invokes the installed CLI's offline Batch prepare
 #'   once and publishes `pairwise-batch.json` in the new store after verifying
 #'   its seal and all scheduled members through the public file-backed crosswalk.
 #'   The preparation binds the exact criteria and template files supplied in

@@ -98,6 +98,10 @@ the SHA-256 commitments for the original schedule and crosswalk.
 Prepare and inspect a native comparative Batch locally
 }
 \details{
+For an editable Anthropic comparative example, open
+\code{system.file("examples", "anthropic-comparative", "README.md", package = "pairwiseLLM")}.
+Its R script covers preparation, collection, recovery and reporting.
+
 Preparation invokes the installed CLI's offline Batch prepare
 once and publishes \code{pairwise-batch.json} in the new store after verifying
 its seal and all scheduled members through the public file-backed crosswalk.
