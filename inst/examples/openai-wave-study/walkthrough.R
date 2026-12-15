@@ -15,6 +15,7 @@ if (FALSE) {
 # 2. Collect and analyze the original results ----------------
 if (FALSE) {
   collected <- collect_study()  # Reads accepted jobs, even in a new R session.
+  collected$exit_status  # 3 means pending. With 0, check settlement below.
   collected$data$batch
   save_original_cut(collected)  # Requires settled original jobs.
   original <- analyze_cut("original")
@@ -35,7 +36,8 @@ if (FALSE) {
   if (!file.exists(study_file("retry-selection.rds"))) {
     inspection <- inspect_retries()
     ready <- inspection$pair_uid[inspection$eligible & inspection$dispatch_ready]
-    if (length(ready)) save_retry_selection(ready)  # Select fewer if needed.
+    chosen <- head(ready, 1L)  # This example retries one ready comparison.
+    if (length(chosen)) save_retry_selection(chosen)
   }
 
   retry <- retry_study()  # Can start billable work. Reads the saved cut and IDs.
@@ -164,15 +166,26 @@ save_original_cut <- function(collected) save_study_cut("original", collected)
 
 save_final_cut <- function(collected) save_study_cut("final", collected)
 
-inspect_retries <- function() {
+inspect_retries <- function(cut = readRDS(study_file("original-cut.rds"))) {
   ref <- open_study()$reference
   if (is.null(pairwise_batch_status(ref)$data$original_jobs)) {
     message("The single-job receipt does not support linked retries on this backend.")
-    return(data.frame(pair_uid = character(), eligible = logical(),
+    return(data.frame(pair_uid = character(), request_uid = character(), eligible = logical(),
                       dispatch_ready = logical(), reason = character()))
   }
-  rows <- retry_pairwise_batch(ref, readRDS(study_file("original-cut.rds")), inspect = TRUE)
-  rows[, c("pair_uid", "eligible", "dispatch_ready", "reason")]
+  rows <- retry_pairwise_batch(ref, cut, inspect = TRUE)
+  rows[, c("pair_uid", "request_uid", "eligible", "dispatch_ready", "reason")]
+}
+
+retry_selection_row <- function(pair_uids, inspection) {
+  if (!is.character(pair_uids) || length(pair_uids) != 1L || anyNA(pair_uids)) {
+    stop("This walkthrough retries one comparison. Choose exactly one pair_uid.")
+  }
+  row <- inspection[inspection$pair_uid %in% pair_uids, , drop = FALSE]
+  if (nrow(row) != 1L || !isTRUE(nzchar(row$request_uid, keepNA = TRUE))) {
+    stop("The chosen comparison must represent exactly one physical request.")
+  }
+  row
 }
 
 save_retry_selection <- function(pair_uids) {
@@ -180,25 +193,37 @@ save_retry_selection <- function(pair_uids) {
     message("No comparisons selected. Continue with the settled original cut.")
     return(invisible(NULL))
   }
-  if (file.exists(study_file("retry-selection.rds"))) {
-    stop("A retry selection is already saved. Use retry_study() to reopen it.")
+  active <- study_file("retry-selection.rds")
+  already_saved <- "A retry selection is already saved. Use retry_study() to reopen it."
+  if (file.exists(active)) stop(already_saved)
+
+  cut <- readRDS(study_file("original-cut.rds"))
+  row <- retry_selection_row(pair_uids, inspect_retries(cut))
+  if (!isTRUE(row$eligible & row$dispatch_ready)) {
+    stop("Choose a pair_uid that is eligible and dispatch_ready.")
   }
-  rows <- inspect_retries()
-  ready <- rows$pair_uid[rows$eligible & rows$dispatch_ready]
-  if (anyDuplicated(pair_uids) || !all(pair_uids %in% ready)) {
-    stop("Select distinct pair_uid values that are eligible and dispatch_ready.")
+  selection <- list(original_cut = cut, pair_uids = pair_uids)
+  staged <- tempfile(tmpdir = dirname(active))
+  on.exit(unlink(staged))
+  saveRDS(selection, staged)
+  # Publish the complete file only if the destination is still free.
+  if (!isTRUE(suppressWarnings(file.link(staged, active)))) {
+    if (file.exists(active)) stop(already_saved)
+    stop("Could not save the retry selection. Use a writable local study directory that supports hard links.")
   }
-  selection <- list(original_cut = readRDS(study_file("original-cut.rds")), pair_uids = pair_uids)
-  save_study_file(selection, "retry-selection.rds")
   invisible(selection)
 }
 
 retry_study <- function() {
-  if (!file.exists(study_file("retry-selection.rds"))) {
+  active <- study_file("retry-selection.rds")
+  if (!file.exists(active)) {
     message("No saved retry selection. No retry was submitted.")
     return(invisible(NULL))
   }
-  selection <- readRDS(study_file("retry-selection.rds"))
+  selection <- readRDS(active)
+  # Check the request identity on the saved original cut. Current eligibility
+  # can change after an earlier call registered or accepted this same retry.
+  retry_selection_row(selection$pair_uids, inspect_retries(selection$original_cut))
   retry_pairwise_batch(open_study()$reference, selection$original_cut,
                        pair_uids = selection$pair_uids)
 }
@@ -249,7 +274,8 @@ if (sys.nframe() == 0L && !interactive()) {
       rows <- inspect_retries()
       print(rows)
       if (!file.exists(study_file("retry-selection.rds"))) {
-        save_retry_selection(rows$pair_uid[rows$eligible & rows$dispatch_ready])
+        ready <- rows$pair_uid[rows$eligible & rows$dispatch_ready]
+        save_retry_selection(head(ready, 1L))
       }
     },
     retry = print(retry_study()),

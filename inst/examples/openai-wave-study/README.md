@@ -9,12 +9,12 @@ model and settings condition.
 ## Prepare, submit, and collect one job
 
 Use the development version of pairwiseLLM and its compatible JudgmentLLM
-installation on Linux. See the [OpenAI Batch setup and scope](../../../dev/migration/p4-openai-ordinary-batch.md).
+installation on Linux. See the [OpenAI Batch setup and scope][openai-setup].
 Preparation and analysis are local. For an authorized provider run, configure
 your original `OPENAI_API_KEY` in the R environment. Keep credentials outside
 the script and study directory.
 
-Open the installed [walkthrough.R](walkthrough.R) in R or RStudio. You can find
+Open the installed `walkthrough.R` in R or RStudio. You can find
 it with `system.file("examples", "openai-wave-study", "walkthrough.R",
 package = "pairwiseLLM")`. Source the script to load its functions, then set
 `study_dir` to the absolute path of a new, private directory you will keep between sessions. Run the
@@ -27,8 +27,10 @@ the whole file makes no provider requests.
 2. Run `submit_study()` when you are ready to start the billable Batch job.
 3. Run `collected <- collect_study()` to read the accepted job. The default wait
    is two minutes, with polling at the backend's 30-second minimum interval.
-   If collection is pending, check `study_status()` and collect again later.
-   When collection settles, run `save_original_cut(collected)` and
+   Check `collected$exit_status`. Exit `3` means collection is pending or
+   incomplete. Check `study_status()` and collect again later. With exit
+   `0`, run `save_original_cut(collected)` to check that all expected jobs
+   and result sources have settled, then run
    `original <- analyze_cut("original")`.
 
 After closing R, source the script, set the same `study_dir`, and pick up from
@@ -67,25 +69,29 @@ the existing store and reference while acceptance remains unresolved.
 The backend supports linked retries for the partitioned workflow. A study
 with the ordinary single-job receipt has no linked retry control. For a
 partitioned run, save the settled original cut and run `inspect_retries()`.
-It uses local evidence. If you decide to retry, choose occurrence IDs from rows with both
-`eligible` and `dispatch_ready` set to `TRUE`. If there are none, continue
-with the original analysis. The example shows how to select all ready rows
-in this small schedule. A retry selection must fit in one sealed job. Select
-fewer rows if needed **before** saving the selection.
+It uses local evidence. For this walkthrough, choose one `pair_uid` whose
+row has `eligible` and `dispatch_ready` both set to `TRUE` and represents
+one physical request. The script shows how to select the first ready ID.
+If there are none, continue with the original analysis. The one-comparison
+rule applies to this example. The backend applies its own limits to other
+retry workflows.
 
-Run `save_retry_selection(ready)` with the chosen IDs, then `retry_study()`
-to authorize billable work. The saved selection includes the exact original
-cut and occurrence IDs. After interruption, source the script, set the same
-`study_dir`, and call `retry_study()` again. It reopens the same selection,
-even if a new inspection would report different eligibility. If acceptance
-cannot be verified, the backend retains that unresolved state.
+Run `save_retry_selection(chosen)` with the selected ID, then `retry_study()`
+to authorize billable work. The saved file holds the original cut and
+occurrence ID and can be created once in the study directory. Keep it after
+an interruption, an error, or uncertain acceptance. In a fresh R session,
+source the script, set the same `study_dir`, and call `retry_study()` with
+your original credential. It reopens the same selection even if a new
+inspection would show different eligibility. If an older saved selection
+lists several IDs, this walkthrough stops before dispatch and preserves
+that file.
 
 Run `collected <- collect_study()` to collect the accepted retry. If the wait
 returns early at an original expiration, use `resume_study()` for a bounded
 pass and collect again. The original jobs have already settled at this point.
 Once both the original jobs and the retry have settled, run
-`save_final_cut(collected)` and `final <- analyze_cut("final")`. This example
-saves one retry selection for the run.
+`save_final_cut(collected)` and `final <- analyze_cut("final")`. The example
+keeps one active retry selection in the study directory.
 
 ## Read the analysis and usage
 
@@ -104,9 +110,9 @@ attempts supplied each counter.
 
 You can also use Rscript for individual steps, for example
 `Rscript --vanilla walkthrough.R /path/to/private-study status`. See the
-[data and prompts guide](../../../vignettes/data-and-prompts.Rmd) for the
-scientific schedule and the [comparative study handoff](../study-handoff/README.md)
-for related preparation and export examples.
+[data and prompts guide][data-guide] for the scientific schedule and the
+[comparative study handoff][study-handoff] for related preparation and export
+examples.
 
 ## Offline verification
 
@@ -128,10 +134,14 @@ R process for each step. Its test fixture reduces the partition limit to two
 members to create two original jobs. It interrupts collection after the
 synthetic wrapper starts and before the transport is reached, then reopens
 the partial cut. For the fixture, the command-line `inspect` step also saves
-the dispatch-ready IDs for the subsequent retry step. Its `final` step
+the first dispatch-ready ID for the subsequent retry step. Its `final` step
 checks that all originals have been accepted before the bounded resume and
 collection pass. The one-job fixture
 requires one upload and create and has no retry cut. The interruption check
 covers the pre-transport collection boundary. See the
-[separate retry and recovery evidence](../../../dev/migration/p4-openai-ordinary-batch.md)
-for acceptance and retry boundaries.
+[separate retry and recovery evidence][openai-setup] for acceptance and retry
+boundaries.
+
+[openai-setup]: https://github.com/shmercer/pairwiseLLM/blob/master/dev/migration/p4-openai-ordinary-batch.md
+[data-guide]: https://github.com/shmercer/pairwiseLLM/blob/master/vignettes/data-and-prompts.Rmd
+[study-handoff]: https://github.com/shmercer/pairwiseLLM/tree/master/inst/examples/study-handoff
