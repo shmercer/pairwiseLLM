@@ -1,0 +1,5 @@
+schema_version: 1
+criteria:
+- trait_id: support_for_claim
+  name: Support for the Claim
+  description: Prefer the essay that supports its position with specific examples and explains how those examples support the position.
