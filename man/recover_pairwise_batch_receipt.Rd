@@ -43,6 +43,8 @@ to the recovered receipt when it echoes the verified proof digest.
 
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
+\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}},
+\code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}},
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}
 }
 \concept{native comparative Batch}

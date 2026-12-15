@@ -11,7 +11,8 @@ submit_pairwise_batch(reference, executable = NULL, pairs = NULL)
 retained outside the store with the original R schedule.}
 
 \item{executable}{Installed console from the \code{openai_comparative_ordinary},
-\code{openai_comparative_original_waves}, \code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
+\code{openai_comparative_original_waves}, \code{openai_comparative_wave_wait},
+\code{openai_comparative_wave_retry}, \code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
 or \code{gemini_comparative_batch_study_controls}
 wheel in the package compatibility record. With \code{NULL}, use the discovery
 order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
@@ -88,6 +89,7 @@ with the original schedule and selected result cut to admit scientific evidence.
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
 \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
-\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}}
+\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}},
+\code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}
 }
 \concept{native comparative Batch}

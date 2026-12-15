@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_native_batch_collect.R
 \name{collect_pairwise_batch}
 \alias{collect_pairwise_batch}
-\title{Collect original native comparative Batch jobs}
+\title{Collect native comparative Batch jobs}
 \usage{
 collect_pairwise_batch(
   reference,
@@ -27,7 +27,8 @@ package compatibility record. Use \code{openai_comparative_ordinary} for
 single-job OpenAI collection on the earlier pin and
 \code{openai_comparative_original_waves} for its saved references. Use
 \code{openai_comparative_wave_wait} for preparations made with that pin and
-to enable wave advancement. Use
+to enable wave advancement, or \code{openai_comparative_wave_retry} to also
+collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
 \code{anthropic_comparative_lifecycle} for Anthropic collection (or the earlier ordinary or recovery console for compatible
 saved references), \code{gemini_comparative_batch_study_controls} for configured
 Gemini Developer collection (or \code{gemini_comparative_batch_ordinary} for
@@ -64,7 +65,8 @@ saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or the
 
 \item{advance_waves}{Logical. Set to \code{TRUE} to allow billable starts of
 eligible original jobs during the wait. Requires a sealed OpenAI
-Responses wave run prepared with \code{openai_comparative_wave_wait} and a
+Responses wave run prepared with \code{openai_comparative_wave_wait} or
+\code{openai_comparative_wave_retry} and a
 verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
 }
 \value{
@@ -75,7 +77,7 @@ Exit 0 means the collection pass settled, including any terminal failures.
 Refusals and processing errors raise a backend command error.
 }
 \description{
-Collect original native comparative Batch jobs
+Collect native comparative Batch jobs
 }
 \details{
 This invokes one installed \verb{batch collect} command with the original
@@ -123,6 +125,8 @@ terminal failures. Keep the original reference after pending work or interruptio
 and call again using that reference. Use \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for
 local inspection and \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}} with the original
 schedule to read a verified cut, including after a partial exit.
+Collection can recover verified retry acceptance and read retry outputs.
+Only \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} authorizes retry dispatch.
 }
 \seealso{
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
@@ -130,6 +134,7 @@ schedule to read a verified cut, including after a partial exit.
 Other native comparative Batch:
 \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
 \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}},
+\code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}},
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}
 }
 \concept{native comparative Batch}

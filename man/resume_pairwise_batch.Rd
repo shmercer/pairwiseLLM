@@ -9,7 +9,7 @@ resume_pairwise_batch(reference, executable = NULL)
 \arguments{
 \item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} using
 a sealed wave run and its \code{openai_comparative_original_waves} or
-\code{openai_comparative_wave_wait} pin.}
+\code{openai_comparative_wave_wait} or \code{openai_comparative_wave_retry} pin.}
 
 \item{executable}{Installed JudgmentLLM console for the saved pin. With \code{NULL},
 use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
@@ -36,8 +36,10 @@ After an interrupted response, reopen the original reference with
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for offline receipt inspection. Use
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} to read jobs with verified acceptance or
 resume again to authorize continued original work. The
-\code{openai_comparative_wave_wait} pin also supports advancing eligible
-original jobs during \link[=collect_pairwise_batch]{collection}.
+Wave-wait and wave-retry pins also support advancing eligible original
+jobs during \link[=collect_pairwise_batch]{collection}. After an expiration,
+the backend wait can return before polling a later accepted original job.
+Use a bounded resume pass and collect again to settle the originals.
 }
 \seealso{
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}, \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}
@@ -45,6 +47,7 @@ original jobs during \link[=collect_pairwise_batch]{collection}.
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
 \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
+\code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}},
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}
 }
 \concept{native comparative Batch}

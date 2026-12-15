@@ -145,6 +145,7 @@ reference:
       - recover_pairwise_batch_receipt
       - collect_pairwise_batch
       - resume_pairwise_batch
+      - retry_pairwise_batch
       - import_pairwise_live_results
       - import_pairwise_batch_results
       - pairwise_batch_coverage
