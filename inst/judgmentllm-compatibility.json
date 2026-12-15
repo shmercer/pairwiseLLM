@@ -55,6 +55,20 @@
     "named_batch_audit_verification_version": 1,
     "result_cut_version": 1
   },
+  "openai_comparative_wave_retry": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "afeb32294dba384ea947e18c8937e8ab6c09a478",
+    "tree": "7d8b0546c8d7f47a0a6d32d7fb6bd716ada3e8ad",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "d9aec65f7d3e94e5549fb7de2709fc3ba4481c16ccd032823748e0f805a62454",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "b329f7278d9eca34957d0b2bde39d94ac3fa55d3eab650db1ad976f134fa557a",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1,
+    "retry_capability": "openai-responses-wave-retry-v1"
+  },
   "openai_comparative_ordinary_previous": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

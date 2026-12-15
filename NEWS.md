@@ -1,5 +1,9 @@
 # pairwiseLLM (development version)
 
+* Use `retry_pairwise_batch()` with the reviewed JudgmentLLM #251 wheel to
+  inspect verified expirations in named OpenAI Responses wave cuts offline
+  and explicitly retry eligible occurrences after the original waves settle
+  (#352, JudgmentLLM #134 and #221).
 * Configured Gemini Developer comparative Batch supports optional thinking
   on Flash-Lite and Flash. The reviewed shared JudgmentLLM build verifies
   the original sealed preparation offline before R claims submission

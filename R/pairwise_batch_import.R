@@ -18,7 +18,7 @@
 #'   ordinary Batch wheel to import an earlier reference for the capped
 #'   OpenAI Responses Luna or Terra study route.
 #'   Use the original preparation's `"openai_comparative_original_waves"` or
-#'   `"openai_comparative_wave_wait"` pin to publish a partial or final named
+#'   `"openai_comparative_wave_wait"` or `"openai_comparative_wave_retry"` pin to publish a partial or final named
 #'   OpenAI audit and its crosswalk.
 #'   Use `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
 #'   route. Coordinate imports use the saved preparation to select the
@@ -85,7 +85,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                           backend_pin = c("default", "openai_comparative_ordinary",
                                                           "anthropic_comparative_ordinary",
                                                           "openai_comparative_original_waves",
-                                                          "openai_comparative_wave_wait"),
+                                                          "openai_comparative_wave_wait",
+                                                          "openai_comparative_wave_retry"),
                                           reference = NULL, result_cut = NULL) {
   saved <- !is.null(reference)
   if (saved) {
@@ -161,6 +162,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       pairwise_check_anthropic_batch_backend(executable, pin, ref)
     } else if (gemini) pairwise_check_gemini_batch_backend(executable, pin, ref)
     backend <- switch(backend_pin,
+      openai_comparative_wave_retry = ,
       openai_comparative_wave_wait = ,
       openai_comparative_original_waves = ,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin, backend_pin),

@@ -20,7 +20,9 @@ its console.
 
 ## Run a partitioned comparative Batch
 
-The `openai_comparative_wave_wait` pin uses the wheel from
+The `openai_comparative_wave_retry` pin uses the reviewed wheel from
+[JudgmentLLM #251](https://github.com/shmercer/judgmentllm/pull/251).
+Earlier wave-wait references use `openai_comparative_wave_wait` and the wheel from
 [JudgmentLLM #248](https://github.com/shmercer/judgmentllm/pull/248). Verify
 its wheel digest in the compatibility record. References prepared with the
 earlier `openai_comparative_original_waves` pin continue to use the
@@ -35,7 +37,7 @@ sampling. Criteria can be a data frame or a document. Use the
 ```r
 prepared <- prepare_pairwise_batch(
   spec, pairs, "study-001", "private-store",
-  backend_pin = "openai_comparative_wave_wait"
+  backend_pin = "openai_comparative_wave_retry"
 )
 saveRDS(list(reference = prepared$reference, pairs = pairs), "study-001.rds")
 
@@ -100,6 +102,50 @@ the shared R `batch-cases.R`, the installed pairwiseLLM library, an existing
 scratch directory and `--wave-wait`. For the #247 regression, use its console
 and fixture and omit the flag. The walkthrough blocks IP sockets and uses a
 two-member fixture limit to exercise three comparisons across two jobs.
+
+## Retry verified expirations in a saved wave run
+
+Use `retry_pairwise_batch(ref, cut_ref, inspect = TRUE)` to inspect a named
+original cut offline. A verified expiration can appear before later original
+jobs have settled. `eligible` reports JudgmentLLM's evidence for the request.
+`dispatch_ready` also requires complete original job, source and member evidence in
+the named cut. JudgmentLLM checks current settlement, capacity and the original
+account when you authorize a send.
+
+An expiration can end a bounded wait before it polls a later accepted original
+job. Use `resume_pairwise_batch(ref)` for a bounded pass and collect again.
+After all original jobs settle, publish the original cut as above and save its
+result-cut reference separately. With the original `OPENAI_API_KEY` configured,
+select occurrences using `pair_uid` from the original schedule or omit
+`pair_uids` to retry all eligible requests.
+
+```r
+original_cut <- readRDS("study-original-cut.rds")
+inspection <- retry_pairwise_batch(ref, original_cut, inspect = TRUE)
+retry <- retry_pairwise_batch(ref, original_cut, pair_uids = "trial-002")
+```
+
+The selection must fit one job within its sealed request, input-byte and
+queue limits. The #251 ordinary envelope allows up to 32 original jobs, with
+at most 48 requests and 2 MiB of encoded input per job. Each output or error
+file has a separate sealed ceiling of up to 12 MiB, and each result row is
+capped at 256 KiB. The queue estimate or a smaller seal can reduce these bounds.
+Each original request
+can receive one linked retry. A different selection waits until the existing
+retry reconciles and settles. After interruption or uncertain acceptance,
+repeat the same call with the same cut and selection. JudgmentLLM uses the
+original operation journal to recover acceptance and forward only proven
+unsent work. Plain collection reads accepted jobs and can recover durable
+receipts. Publish a separate combined cut after collection, and keep the
+original named cuts for their original evidence. Use the combined cut with
+`pairwise_batch_coverage()` and `pairwise_request_usage()` for reconciled
+occurrence coverage and physical attempt usage.
+[Upstream retry and wave limits](https://github.com/shmercer/judgmentllm/blob/afeb32294dba384ea947e18c8937e8ab6c09a478/docs/native-batch.md#ordinary-openai-responses-original-waves)
+
+Run `scripts/check-openai-wave-retry.py` with the Python beside the installed
+#251 console. Pass the exact #251 `scripts/openai_batch_fixture.py`, the
+installed pairwiseLLM library and an existing temporary directory. The
+synthetic fixture uses a three-member limit and blocks network sockets.
 
 ## Reopen an already published cut for analysis
 

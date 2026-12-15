@@ -2,7 +2,7 @@
 #'
 #' @param reference The saved reference from [prepare_pairwise_batch()] using
 #'   a sealed wave run and its `openai_comparative_original_waves` or
-#'   `openai_comparative_wave_wait` pin.
+#'   `openai_comparative_wave_wait` or `openai_comparative_wave_retry` pin.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
 #' @return A list with the original `reference`, the `resume_backend` pin,
@@ -21,8 +21,10 @@
 #'   [pairwise_batch_status()] for offline receipt inspection. Use
 #'   [collect_pairwise_batch()] to read jobs with verified acceptance or
 #'   resume again to authorize continued original work. The
-#'   `openai_comparative_wave_wait` pin also supports advancing eligible
-#'   original jobs during [collection][collect_pairwise_batch()].
+#'   Wave-wait and wave-retry pins also support advancing eligible original
+#'   jobs during [collection][collect_pairwise_batch()]. After an expiration,
+#'   the backend wait can return before polling a later accepted original job.
+#'   Use a bounded resume pass and collect again to settle the originals.
 #' @seealso [submit_pairwise_batch()], [pairwise_batch_status()], [collect_pairwise_batch()]
 #' @family native comparative Batch
 #' @export
@@ -62,7 +64,8 @@ resume_pairwise_batch <- function(reference, executable = NULL) {
        status = report$status, run_status = report$run_status, data = report$data)
 }
 
-pairwise_openai_wave_roles <- c("openai_comparative_original_waves", "openai_comparative_wave_wait")
+pairwise_openai_wait_roles <- c("openai_comparative_wave_wait", "openai_comparative_wave_retry")
+pairwise_openai_wave_roles <- c("openai_comparative_original_waves", pairwise_openai_wait_roles)
 
 pairwise_openai_batch_role <- function(ref, pin) {
   if (identical(ref$kind, pairwise_native_batch_routes$openai$kind)) {
@@ -77,16 +80,17 @@ pairwise_openai_waves_reference <- function(ref, pin) {
   pairwise_openai_batch_role(ref, pin) %in% pairwise_openai_wave_roles
 }
 
-pairwise_verify_openai_original_jobs <- function(report, manifest, links) {
+pairwise_verify_openai_original_jobs <- function(report, manifest, links, retry = FALSE) {
   if (is.null(manifest[["ordinary_partition"]])) return(invisible(NULL))
   fail <- function() pairwise_native_batch_error("the original OpenAI jobs and create receipts")
   data <- report$data
   jobs <- data[["original_jobs"]]
-  shard_ids <- unique(vapply(links, `[[`, "", "shard_id"))
+  original <- Filter(function(link) identical(link$attempt_number, 1L), links)
+  shard_ids <- unique(vapply(original, `[[`, "", "shard_id"))
   n <- manifest$batch_shard_count
   if (!pairwise_batch_array(jobs) || length(jobs) != n ||
-      length(shard_ids) != n || !identical(data$batch$jobs, n) ||
-      !is.null(data[["create_receipt"]])) fail()
+      length(shard_ids) != n || data$batch$jobs < n ||
+      (!retry && !is.null(data[["create_receipt"]]))) fail()
 
   states <- c("ready", "capacity_waiting", "upload_accepted", "acceptance_uncertain", "accepted")
   receipts <- character()
@@ -112,5 +116,7 @@ pairwise_verify_openai_original_jobs <- function(report, manifest, links) {
     } else if (!is.null(acceptance)) fail()
   }
   # The receipt can be durable before the corresponding local job projection.
-  if (length(receipts) < data$batch$accepted_jobs || anyDuplicated(receipts)) fail()
+  extra_jobs <- data$batch$jobs - n
+  if ((extra_jobs > 0L && length(receipts) != n) ||
+      data$batch$accepted_jobs > length(receipts) + extra_jobs || anyDuplicated(receipts)) fail()
 }

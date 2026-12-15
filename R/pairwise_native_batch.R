@@ -44,6 +44,8 @@
 #'   JudgmentLLM seals one or more original jobs from the scheduled requests.
 #'   Use `"openai_comparative_wave_wait"` for the same preparation with
 #'   optional advancement during a bounded wait in [collect_pairwise_batch()].
+#'   Use `"openai_comparative_wave_retry"` with the reviewed JudgmentLLM #251
+#'   wheel for the same workflow with [retry_pairwise_batch()].
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -90,7 +92,8 @@
 prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL,
                                    backend_pin = c("default", "openai_comparative_ordinary",
                                                    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
-                                                   "openai_comparative_original_waves", "openai_comparative_wave_wait")) {
+                                                   "openai_comparative_original_waves", "openai_comparative_wave_wait",
+                                                   "openai_comparative_wave_retry")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
   waves <- role %in% pairwise_openai_wave_roles
@@ -483,6 +486,7 @@ pairwise_verify_native_batch_status <- function(report, manifest) {
   counts <- c("jobs", "accepted_jobs", "missing_members", "unresolved_operations", "conflicts")
   if (is.null(report$run_status) || !backend_json_object(status) ||
       !identical(status[["schema_version"]], 1L) ||
+      !all(counts %in% names(status)) ||
       !all(vapply(status[counts], pairwise_batch_count, logical(1L))) ||
       status$jobs < manifest[["batch_shard_count"]] ||
       status$accepted_jobs > status$jobs || status$missing_members > manifest[["batch_member_count"]]) {

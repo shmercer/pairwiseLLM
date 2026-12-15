@@ -1,4 +1,4 @@
-#' Collect original native comparative Batch jobs
+#' Collect native comparative Batch jobs
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
@@ -7,7 +7,8 @@
 #'   single-job OpenAI collection on the earlier pin and
 #'   `openai_comparative_original_waves` for its saved references. Use
 #'   `openai_comparative_wave_wait` for preparations made with that pin and
-#'   to enable wave advancement. Use
+#'   to enable wave advancement, or `openai_comparative_wave_retry` to also
+#'   collect linked retries authorized by [retry_pairwise_batch()]. Use
 #'   `anthropic_comparative_lifecycle` for Anthropic collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_study_controls` for configured
 #'   Gemini Developer collection (or `gemini_comparative_batch_ordinary` for
@@ -35,7 +36,8 @@
 #'   [recover_pairwise_batch_receipt()].
 #' @param advance_waves Logical. Set to `TRUE` to allow billable starts of
 #'   eligible original jobs during the wait. Requires a sealed OpenAI
-#'   Responses wave run prepared with `openai_comparative_wave_wait` and a
+#'   Responses wave run prepared with `openai_comparative_wave_wait` or
+#'   `openai_comparative_wave_retry` and a
 #'   verified first create receipt from [submit_pairwise_batch()].
 #' @return A list with the original `reference`, `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
@@ -87,6 +89,8 @@
 #'   and call again using that reference. Use [pairwise_batch_status()] for
 #'   local inspection and [import_pairwise_batch_results()] with the original
 #'   schedule to read a verified cut, including after a partial exit.
+#'   Collection can recover verified retry acceptance and read retry outputs.
+#'   Only [retry_pairwise_batch()] authorizes retry dispatch.
 #' @seealso [pairwise_batch_status()], [import_pairwise_batch_results()]
 #' @family native comparative Batch
 #' @export
@@ -117,8 +121,8 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   pin <- read_backend_pin()
   openai_role <- pairwise_openai_batch_role(ref, pin)
   waves <- openai_role %in% pairwise_openai_wave_roles
-  if (advance_waves && !identical(openai_role, "openai_comparative_wave_wait")) {
-    pairwise_config_error("advance_waves", "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait")
+  if (advance_waves && !openai_role %in% pairwise_openai_wait_roles) {
+    pairwise_config_error("advance_waves", "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait or openai_comparative_wave_retry")
   }
   keyring <- identical(credential, "keyring") && !waves
   if (waves && credential_supplied && identical(credential, "keyring")) {
@@ -256,7 +260,7 @@ pairwise_batch_progress_enabled <- function(progress, executable) {
   FALSE
 }
 
-pairwise_native_batch_control <- function(process, command, ref, target) {
+pairwise_native_batch_control <- function(process, command, ref, target, retry = FALSE) {
   report <- parse_backend_control(process$stdout, command)
   ok <- identical(process$status, 0L) && identical(report$status, "ok") && is.null(report$error)
   partial <- identical(process$status, 3L) && identical(report$status, "partial") &&
@@ -270,6 +274,6 @@ pairwise_native_batch_control <- function(process, command, ref, target) {
     pairwise_native_batch_error(paste("the original run and seal in the", command, "response"))
   }
   pairwise_verify_native_batch_status(report, target$manifest)
-  pairwise_verify_openai_original_jobs(report, target$manifest, target$status$crosswalk)
+  pairwise_verify_openai_original_jobs(report, target$manifest, target$status$crosswalk, retry = retry)
   report
 }
