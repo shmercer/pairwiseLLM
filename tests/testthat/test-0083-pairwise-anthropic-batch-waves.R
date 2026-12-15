@@ -211,3 +211,127 @@ test_that("the shared Anthropic build keeps the single-job contract and partitio
   expect_identical(recover_pairwise_batch_receipt(ref, console), submitted$data$create_proof)
   expect_identical(collect_pairwise_batch(ref, console, pairs = pairs, wait_seconds = 5)$exit_status, 0L)
 })
+
+test_that("expanded Anthropic seals enforce the original job and result-source bounds", {
+  verify <- pairwiseLLM:::pairwise_verify_anthropic_batch_scope
+  role <- "anthropic_comparative_expanded_waves"
+  seal <- list(capture = "full", batch_shard_count = 1L, batch_member_count = 130L,
+    ordinary_partition = list(schema_version = 1L, max_requests = 512L, max_input_bytes = 4194304L,
+                              max_result_source_bytes = 33554432L))
+  expect_invisible(verify(seal, role))
+  expect_error(verify(seal, "anthropic_comparative_original_waves"), "sealed ordinary Anthropic")
+  for (bad in list(
+    utils::modifyList(seal, list(batch_shard_count = 33L, batch_member_count = 130L)),
+    utils::modifyList(seal, list(batch_member_count = 513L)),
+    utils::modifyList(seal, list(ordinary_partition = list(max_requests = 513L))),
+    utils::modifyList(seal, list(ordinary_partition = list(max_input_bytes = 4194305L))),
+    utils::modifyList(seal, list(ordinary_partition = list(max_result_source_bytes = 33554433L))),
+    utils::modifyList(seal, list(ordinary_partition = list(max_result_source_bytes = 33554431L))),
+    utils::modifyList(seal, list(ordinary_partition = list(max_result_source_bytes = NULL)))
+  )) {
+    expect_error(verify(bad, role), "sealed ordinary Anthropic")
+  }
+})
+
+test_that("expanded Anthropic one-job cuts reopen with original occurrences and physical usage", {
+  folder <- withr::local_tempdir(pattern = "Anthropic expanded originals ")
+  study <- p4_study_spec(folder, "claude-haiku-5-5")
+  groups <- split(study$pairs, study$pairs$trait_id)
+  study$pairs <- do.call(rbind, lapply(groups, function(group) {
+    repeats <- group[rep(3L, 7L), ]
+    repeats$pair_uid <- paste0(group$pair_uid[1L], "-repeat-", seq_len(nrow(repeats)))
+    repeats$repetition_index <- seq_len(nrow(repeats)) + 1L
+    rbind(group, repeats)
+  }))
+  n <- nrow(study$pairs)
+  fixture <- p4_anthropic_fixture(folder, "claude-haiku-5-5", study = study,
+    occurrences = n, console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_EXPANDED"),
+    source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_EXPANDED_SOURCE"))
+  pairs <- fixture$pairs
+  console <- fixture$console
+  role <- "anthropic_comparative_expanded_waves"
+  old_console <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_WAVES")
+  old_source <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_WAVES_SOURCE")
+  skip_if(!all(nzchar(c(old_console, old_source))), "Supply the historical #258 differential control.")
+  old <- fixture$wrap(old_console, old_source, "synthetic historical Anthropic console")
+  withr::local_envvar(c(ANTHROPIC_API_KEY = NA_character_, PAIRWISELLM_BACKEND = console))
+  # Select the fixture's wave path without overriding the installed limits.
+  writeLines("{}", file.path(folder, "wave-settings.json"))
+  historical <- prepare_pairwise_batch(fixture$spec, pairs, "001", file.path(folder, "old"), old)
+  expect_gt(historical$data$batch$jobs, 1L)
+
+  store <- file.path(folder, "expanded")
+  prepared <- prepare_pairwise_batch(fixture$spec, pairs, "001", store)
+  ref <- prepared$reference
+  expect_identical(ref$backend, pairwiseLLM:::read_backend_pin()[[role]])
+  expect_identical(prepared$data$batch$jobs, 1L)
+  expect_identical(prepared$data$batch$missing_members, n)
+  expect_length(ref$original_shards, 1L)
+  expect_identical(vapply(prepared$crosswalk, `[[`, "", "pair_uid"), pairs$pair_uid)
+  expect_error(recover_pairwise_batch_receipt(ref), "accepted original Anthropic create proof")
+  expect_length(fixture$events(), 0L)
+
+  key <- "synthetic-anthropic-carrier-alpha-key"
+  submitted <- withr::with_envvar(c(ANTHROPIC_API_KEY = key),
+    submit_pairwise_batch(ref, pairs = pairs))
+  proof <- recover_pairwise_batch_receipt(ref)
+  expect_identical(proof$reference, ref)
+  expect_identical(proof$create_proofs[[1L]]$acceptance, submitted$data$original_jobs[[1L]]$acceptance)
+  expect_identical(proof$create_proofs[[1L]]$acceptance$create_receipt$remote_id, "msgbatch_1")
+
+  receipt <- file.path(ref$store, "pairwise-batch.json")
+  original <- readLines(receipt)
+  wrong <- ref
+  wrong$original_shards <- list("unsealed-shard")
+  jsonlite::write_json(wrong, receipt, auto_unbox = TRUE)
+  expect_error(recover_pairwise_batch_receipt(wrong), "original Anthropic create proof")
+  writeLines(original, receipt)
+  changed <- pairs
+  changed$pair_uid[n] <- "other-occurrence"
+  before <- fixture$events()
+  controls <- file.path(folder, "collect-controls.jsonl")
+  expect_true(file.create(controls))
+  expect_error(collect_pairwise_batch(ref, pairs = changed), class = "pairwisellm_unverified_batch_import")
+  expect_error(collect_pairwise_batch(ref, pairs = pairs, max_result_rows = 514L), "at most 513")
+  expect_identical(fixture$events(), before)
+
+  collected <- withr::with_envvar(c(ANTHROPIC_API_KEY = key),
+    collect_pairwise_batch(ref, pairs = pairs, wait_seconds = 20))
+  expect_identical(collected$exit_status, 0L)
+  expect_identical(collected$data$batch$missing_members, 0L)
+  expect_identical(collected$data$original_jobs[[1L]]$acceptance, proof$create_proofs[[1L]]$acceptance)
+  withr::with_envvar(c(ANTHROPIC_API_KEY = key), {
+    expect_identical(collect_pairwise_batch(ref, pairs = pairs, max_result_rows = 513L)$exit_status, 0L)
+    expect_identical(submit_pairwise_batch(ref, pairs = pairs)$exit_status, 0L)
+  })
+  expect_identical(lapply(readLines(controls), jsonlite::parse_json),
+                   list(list(), list("--max-result-rows")))
+  before <- fixture$events()
+  expect_equal(sum(vapply(before, function(row) row[1L] == "POST", FALSE)), 1L)
+  result <- import_pairwise_batch_results(pairs, reference = ref)
+  cut <- verify_pairwise_batch_result_cut(ref, result$provenance$manifest$bundle_id)
+  saved <- file.path(folder, "saved.rds")
+  answer <- file.path(folder, "reopened.rds")
+  saveRDS(list(pairs = pairs, ref = ref, cut = cut), saved)
+  process <- processx::run(file.path(R.home("bin"), "Rscript"),
+    c("--vanilla", "-e", paste("library(pairwiseLLM); a <- commandArgs(TRUE);",
+      "stopifnot(!nzchar(Sys.getenv('ANTHROPIC_API_KEY')));",
+      "s <- readRDS(a[1L]); options(pairwisellm.backend = a[2L]);",
+      "opened <- import_pairwise_batch_results(s$pairs, reference = s$ref, result_cut = s$cut);",
+      "saveRDS(list(scientific = opened$scientific, usage = pairwise_request_usage(opened)), a[3L])"),
+      saved, console, answer), env = fixture$env, timeout = 90000L)
+  expect_identical(process$status, 0L)
+  reopened <- readRDS(answer)
+  expect_identical(reopened$scientific, result$scientific)
+  expect_identical(reopened$scientific[names(pairs)], tibble::as_tibble(pairs))
+  expect_identical(reopened$scientific$status, rep("accepted", n))
+  expect_identical(reopened$scientific$winner_id, vapply(pairs$presented_order, `[[`, "", 1L))
+  expect_identical(reopened$scientific$winner_pos, rep(1L, n))
+  expect_identical(reopened$usage, pairwise_request_usage(result))
+  expect_equal(nrow(reopened$usage), n)
+  expect_identical(anyDuplicated(reopened$usage$observation_id), 0L)
+  expect_equal(sum(reopened$usage$input_tokens), n * 7)
+  expect_equal(sum(reopened$usage$output_tokens), n * 3)
+  expect_identical(fixture$events(), before)
+  expect_false(file.exists(file.path(folder, "forbidden-io")))
+})

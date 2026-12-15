@@ -76,12 +76,13 @@ study_status()$original_jobs
 
 ## Optional: multiple original jobs
 
-A larger schedule can be partitioned into original jobs. The current supported
-bounds are up to 27 comparisons or 100,000 encoded bytes per job, up to 32
-jobs and 864 comparisons per run; the byte limit can reduce capacity. Only one
-job may be outstanding for the run. Inspect `study_status()$original_jobs` and
-`study_status()$batch`: a queued job is not an accepted job. Collect-only
-will not start it. When you explicitly approve additional billable starts,
+JudgmentLLM #259 partitions larger schedules at 512 comparisons or 4 MiB
+of encoded input per job, with up to 32 original jobs per run. The encoded
+byte limit can reduce the number of comparisons that fit. Saved runs prepared
+with #258 use that build and its limits of 27 comparisons or 100,000 encoded
+bytes per job. Only one job may be outstanding for the run. Inspect
+`study_status()$original_jobs` and `study_status()$batch` for prepared and
+accepted jobs. Collect-only reads accepted jobs. When you explicitly approve additional billable starts,
 run the following and repeat as needed, checking status between passes:
 
 ```r
@@ -124,6 +125,6 @@ snapshot per run to avoid counting the same attempts twice. The saved
 `study.R` and call `report_study()` with the original store and selected cut
 in place.
 
-This route has been exercised offline on Pop!_OS with a small synthetic case,
-including two original jobs and interrupted acceptance recovery. That evidence
-is not live-service, other-platform, capacity or multi-job retry qualification.
+The Pop!_OS offline checks cover two original jobs and interrupted acceptance
+recovery with #258, and an expanded single job with #259. Both checks use
+synthetic comparisons.

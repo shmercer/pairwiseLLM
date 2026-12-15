@@ -10,8 +10,9 @@
 #'   to enable wave advancement, or `openai_comparative_wave_retry` to also
 #'   collect linked retries authorized by [retry_pairwise_batch()]. Use
 #'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
-#'   retry pin, and `anthropic_comparative_original_waves` for runs prepared
-#'   with the shared wave pin. Use `anthropic_comparative_lifecycle` for earlier Anthropic
+#'   retry pin. Use `anthropic_comparative_original_waves` or
+#'   `anthropic_comparative_expanded_waves` for the corresponding wave runs.
+#'   Use `anthropic_comparative_lifecycle` for earlier Anthropic
 #'   collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_stream` for configured V19,
 #'   `gemini_comparative_batch_study_controls` for configured V16
@@ -25,7 +26,11 @@
 #' @param poll_interval_seconds Positive polling interval in seconds for an
 #'   overall wait. JudgmentLLM uses a minimum interval of 30 seconds.
 #' @param deadline_seconds Positive time limit per pass in seconds, at most 30.
-#' @param max_result_rows Maximum result rows per pass, an integer from 1 to 128.
+#' @param max_result_rows Positive integer row limit per pass. The default and
+#'   maximum are 128 for earlier routes and unpartitioned Anthropic runs.
+#'   For an expanded Anthropic partition, omission uses JudgmentLLM's sealed
+#'   default. The maximum is 128 or the sealed requests per job plus one,
+#'   whichever is larger.
 #' @param credential Use `"ordinary"` for jobs from [submit_pairwise_batch()].
 #'   The original-waves reference selects `"ordinary"` by default.
 #'   Historical sealed jobs default to `"keyring"`.
@@ -44,7 +49,7 @@
 #'   Responses wave run prepared with `openai_comparative_wave_wait` or
 #'   `openai_comparative_wave_retry` and a
 #'   verified first create receipt from [submit_pairwise_batch()], or a
-#'   sealed Anthropic Messages run with multiple original jobs.
+#'   sealed Anthropic Messages partition.
 #' @param gemini_retry_download Logical. When a V19 pass reports
 #'   `"collection_retry_download_required"` in `data$collection$codes`, set
 #'   to `TRUE` to authorize one bounded download for the original accepted
@@ -67,7 +72,7 @@
 #'   in both quiet and progress modes.
 #'
 #'   For Anthropic, use `credential = "ordinary"` and the original
-#'   `ANTHROPIC_API_KEY`. R checks the original schedule. For single jobs R
+#'   `ANTHROPIC_API_KEY`. R checks the original schedule. For unpartitioned jobs R
 #'   also checks the proof with an uncredentialed, read-only command before
 #'   looking up the key.
 #'   The collection child receives the expected proof commitment and verifies
@@ -142,24 +147,27 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   if (!pairwise_number(deadline_seconds) || deadline_seconds <= 0 || deadline_seconds > 30) {
     pairwise_config_error("deadline_seconds", "supply a positive pass deadline of at most 30 seconds")
   }
+  rows_supplied <- !missing(max_result_rows)
   max_result_rows <- pairwise_value(max_result_rows, "integer", "max_result_rows")
-  if (max_result_rows > 128L) {
+  pin <- read_backend_pin()
+  anthropic_wave_role <- if (is.list(reference)) pairwise_anthropic_reference_wave_role(reference, pin)
+  expanded_pin <- identical(anthropic_wave_role, pairwise_anthropic_expanded_role)
+  if (!expanded_pin && max_result_rows > 128L) {
     pairwise_config_error("max_result_rows", "supply at most 128 result rows per pass")
   }
   ref <- pairwise_verify_native_batch_reference(reference)
-  pin <- read_backend_pin()
   gemini_stream <- pairwise_is_streamed_gemini_batch(ref, pin)
   if (gemini_retry_download && !gemini_stream) {
     pairwise_config_error("gemini_retry_download", "use the original configured Gemini V19 Batch reference")
   }
   openai_role <- pairwise_openai_batch_role(ref, pin)
   waves <- openai_role %in% pairwise_openai_wave_roles
-  anthropic_waves <- pairwise_anthropic_waves_reference(ref, pin)
+  anthropic_waves <- !is.null(anthropic_wave_role)
   if (advance_waves && !anthropic_waves && !openai_role %in% pairwise_openai_wait_roles) {
     pairwise_config_error("advance_waves", paste(
       "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait or",
       "openai_comparative_wave_retry, or an Anthropic Messages run prepared with",
-      "anthropic_comparative_original_waves"))
+      "anthropic_comparative_original_waves or anthropic_comparative_expanded_waves"))
   }
   keyring <- identical(credential, "keyring") && !(waves || anthropic_waves)
   if ((waves || anthropic_waves) && credential_supplied && identical(credential, "keyring")) {
@@ -200,17 +208,25 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   target <- pairwise_native_batch_target(ref, backend)
   expected <- NULL
-  partitioned <- !is.null(target$manifest[["ordinary_partition"]])
+  partition <- target$manifest[["ordinary_partition"]]
+  partitioned <- !is.null(partition)
+  expanded <- expanded_pin && partitioned
+  if (expanded_pin) {
+    max_rows <- if (expanded) max(128L, partition$max_requests + 1L) else 128L
+    if (max_result_rows > max_rows) {
+      pairwise_config_error("max_result_rows", sprintf("supply at most %d result rows per pass", max_rows))
+    }
+  }
   if (gemini) {
     pairwise_verify_gemini_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
     if (!dir.exists(file.path(ref$store, ".pairwise-gemini-submit-attempted")))
       pairwise_config_error("reference", "submit the original Gemini preparation first")
   } else if (anthropic) {
-    pairwise_verify_anthropic_batch_scope(target$manifest, anthropic_waves)
+    pairwise_verify_anthropic_batch_scope(target$manifest, anthropic_wave_role)
     pairwise_batch_verify_schedule(target$manifest, schedule)
     if (partitioned) {
-      if (!is.null(create_proof)) pairwise_config_error("create_proof", "omit for an Anthropic multi-job run")
+      if (!is.null(create_proof)) pairwise_config_error("create_proof", "omit for a partitioned Anthropic run")
     } else {
       proof <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target, create_proof)
       if (is.null(proof)) pairwise_native_batch_error("an accepted original Anthropic create proof")
@@ -219,7 +235,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   } else if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest, waves = waves)
   if (advance_waves) {
     if (!partitioned) {
-      route <- if (anthropic_waves) "Anthropic Messages multi-job" else "OpenAI Responses"
+      route <- if (anthropic_waves) "Anthropic Messages" else "OpenAI Responses"
       pairwise_config_error("advance_waves", sprintf("use a sealed %s wave run", route))
     }
     if (!anthropic_waves && is.null(target$status$data$original_jobs[[1L]][["acceptance"]])) {
@@ -231,7 +247,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   seal <- if (keyring) paste0("--openai-keyring-seal=", ref$source_manifest_sha256)
   args <- c("batch", "collect", target$args, seal, expected,
             "--deadline-seconds", pairwise_encode_json(deadline_seconds),
-            "--max-result-rows", as.character(max_result_rows))
+            if (!expanded || rows_supplied) c("--max-result-rows", as.character(max_result_rows)))
   if (!is.null(wait_seconds)) {
     args <- c(args, "--wait", if (advance_waves) "--advance-waves",
               "--wait-seconds", pairwise_encode_json(wait_seconds),

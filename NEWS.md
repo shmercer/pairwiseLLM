@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* Use the reviewed JudgmentLLM #259 build for expanded Anthropic Messages
+  comparative Batch, with up to 512 comparisons or 4 MiB of encoded input
+  per original job and collection defaults from the seal. Saved #258 runs
+  use their original build and limits (#352, JudgmentLLM #222).
+
 * Use `retry_pairwise_batch()` with the reviewed JudgmentLLM #251 wheel to
   inspect verified expirations in named OpenAI Responses wave cuts offline
   and explicitly retry eligible occurrences after the original waves settle

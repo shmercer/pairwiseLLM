@@ -15,7 +15,8 @@ prepare_pairwise_batch(
     "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
     "openai_comparative_original_waves", "openai_comparative_wave_wait",
     "openai_comparative_wave_retry", "anthropic_comparative_expiration_retry",
-    "anthropic_comparative_original_waves", "gemini_comparative_batch_stream")
+    "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
+    "gemini_comparative_batch_stream")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -76,14 +77,17 @@ Use \code{"openai_comparative_wave_retry"} with the reviewed JudgmentLLM #251
 wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
 \code{"anthropic_comparative_expiration_retry"} with the pinned JudgmentLLM
 #255 wheel to enable explicit expiration retry on the ordinary
-single-job Anthropic Messages route. Use the shared #258 console for
-\code{"anthropic_comparative_original_waves"} with full capture. With the pin
-omitted, preparation recognizes that console by its installed identity.
-JudgmentLLM partitions automatically at 27 comparisons or 100,000 bytes of
-encoded input per job, with at most 32 original jobs per run and one
-outstanding job per run. The byte limit can reduce capacity below 864
-comparisons. Per-job collection currently verifies records up to 65,536
-bytes and a result source up to 1,769,472 bytes.}
+single-job Anthropic Messages route. For full-capture original waves,
+use \code{"anthropic_comparative_expanded_waves"} with JudgmentLLM #259 or
+\code{"anthropic_comparative_original_waves"} with #258. When the pin is
+omitted, preparation recognizes either console by its installed identity.
+#259 partitions at 512 comparisons or 4 MiB of encoded input per job.
+#258 partitions at 27 comparisons or 100,000 encoded bytes per job.
+Both allow up to 32 original jobs and one outstanding job per run.
+The byte limit can reduce the number of comparisons per job and per run.
+Expanded #259 partitions use wave receipts even when there is only one job.
+Per-job collection verifies records up to 64 KiB and a result source up
+to 32 MiB for expanded seals or 1,769,472 bytes for pilot seals.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}

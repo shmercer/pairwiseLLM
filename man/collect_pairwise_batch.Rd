@@ -31,8 +31,9 @@ single-job OpenAI collection on the earlier pin and
 to enable wave advancement, or \code{openai_comparative_wave_retry} to also
 collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
 \code{anthropic_comparative_expiration_retry} for an Anthropic run on the
-retry pin, and \code{anthropic_comparative_original_waves} for runs prepared
-with the shared wave pin. Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
+retry pin. Use \code{anthropic_comparative_original_waves} or
+\code{anthropic_comparative_expanded_waves} for the corresponding wave runs.
+Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
 collection (or the earlier ordinary or recovery console for compatible
 saved references), \code{gemini_comparative_batch_stream} for configured V19,
 \code{gemini_comparative_batch_study_controls} for configured V16
@@ -50,7 +51,11 @@ overall wait. JudgmentLLM uses a minimum interval of 30 seconds.}
 
 \item{deadline_seconds}{Positive time limit per pass in seconds, at most 30.}
 
-\item{max_result_rows}{Maximum result rows per pass, an integer from 1 to 128.}
+\item{max_result_rows}{Positive integer row limit per pass. The default and
+maximum are 128 for earlier routes and unpartitioned Anthropic runs.
+For an expanded Anthropic partition, omission uses JudgmentLLM's sealed
+default. The maximum is 128 or the sealed requests per job plus one,
+whichever is larger.}
 
 \item{credential}{Use \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.
 The original-waves reference selects \code{"ordinary"} by default.
@@ -74,7 +79,7 @@ eligible original jobs during the wait. Requires a sealed OpenAI
 Responses wave run prepared with \code{openai_comparative_wave_wait} or
 \code{openai_comparative_wave_retry} and a
 verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or a
-sealed Anthropic Messages run with multiple original jobs.}
+sealed Anthropic Messages partition.}
 
 \item{gemini_retry_download}{Logical. When a V19 pass reports
 \code{"collection_retry_download_required"} in \code{data$collection$codes}, set
@@ -105,7 +110,7 @@ collection checks the selected console's installed build fingerprint
 in both quiet and progress modes.
 
 For Anthropic, use \code{credential = "ordinary"} and the original
-\code{ANTHROPIC_API_KEY}. R checks the original schedule. For single jobs R
+\code{ANTHROPIC_API_KEY}. R checks the original schedule. For unpartitioned jobs R
 also checks the proof with an uncredentialed, read-only command before
 looking up the key.
 The collection child receives the expected proof commitment and verifies

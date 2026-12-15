@@ -5,7 +5,8 @@
 #' @param executable Installed console from the `openai_comparative_ordinary`,
 #'   `openai_comparative_original_waves`, `openai_comparative_wave_wait`,
 #'   `openai_comparative_wave_retry`, `anthropic_comparative_expiration_retry`,
-#'   `anthropic_comparative_original_waves`, `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
+#'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
+#'   `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
 #'   `gemini_comparative_batch_stream` or `gemini_comparative_batch_study_controls`
 #'   wheel in the package compatibility record. With `NULL`, use the discovery
 #'   order in [pairwisellm_backend()].
@@ -106,7 +107,7 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
     pairwise_verify_gemini_batch_scope(target$manifest)
     pairwise_batch_verify_schedule(target$manifest, schedule)
   } else if (anthropic) {
-    pairwise_verify_anthropic_batch_scope(target$manifest, pairwise_anthropic_waves_reference(ref, pin))
+    pairwise_verify_anthropic_batch_scope(target$manifest, pairwise_anthropic_reference_wave_role(ref, pin))
     pairwise_batch_verify_schedule(target$manifest, schedule)
     original <- if (!partitioned) {
       pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target)

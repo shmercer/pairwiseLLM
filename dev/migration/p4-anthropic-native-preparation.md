@@ -249,16 +249,22 @@ and rubricLLM [#62](https://github.com/shmercer/rubricLLM/issues/62) and
 
 ## Original Messages Batch waves
 
-Use the installed shared JudgmentLLM #258 wheel identified by
-`anthropic_comparative_original_waves` in the compatibility record. Use full
-capture on the same independent native forced-choice Haiku or Sonnet route.
-JudgmentLLM partitions the original schedule in order at 27 comparisons or
-100,000 encoded POST bytes per job. One run can contain up to 32 original
-jobs and has one outstanding job at a time regardless of account tier.
-The current reader verifies up to 65,536 bytes per result record and
-1,769,472 bytes per job's result source. Missing or inconsistent terminal
-evidence holds capacity, as does uncertain create acceptance. Multi-job
-expiration retry is outside this route.
+Use the installed shared JudgmentLLM [#259](https://github.com/shmercer/judgmentLLM/pull/259)
+wheel identified by `anthropic_comparative_expanded_waves` in the compatibility
+record. Use full capture on the same independent native forced-choice Haiku
+or Sonnet route. JudgmentLLM partitions the original schedule in order at
+512 comparisons or 4 MiB of encoded POST bytes per job. A run can contain up
+to 32 original jobs, with one outstanding job at a time regardless of account
+tier. Expanded partitions use wave receipts even when the run fits in one job.
+They accept 64 KiB per result record and up to 32 MiB per job's result source.
+Omitting the collection row limit lets JudgmentLLM select the limits for
+the expanded seal.
+
+Saved #258 references keep the `anthropic_comparative_original_waves` pin,
+the 27-comparison and 100,000-byte per-job bounds, and the 1,769,472-byte
+result-source limit. On either build, a run within the pilot envelope can keep
+its single-job proof. Missing or inconsistent terminal evidence and uncertain
+create acceptance hold capacity.
 
 Save the original reference and schedule together before submitting. With
 the original configured Anthropic credential, use the same calls for every

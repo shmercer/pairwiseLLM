@@ -3,7 +3,7 @@
 #' @param reference The saved reference from [prepare_pairwise_batch()] using
 #'   a sealed wave run and its `openai_comparative_original_waves` or
 #'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`, or
-#'   `anthropic_comparative_original_waves` pin.
+#'   `anthropic_comparative_original_waves` or `anthropic_comparative_expanded_waves` pin.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
 #' @param pairs Original scientific schedule, required for Anthropic Messages.
@@ -35,10 +35,10 @@
 resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
-  anthropic <- pairwise_anthropic_waves_reference(ref, pin)
+  role <- pairwise_anthropic_reference_wave_role(ref, pin)
+  anthropic <- !is.null(role)
   if (anthropic) {
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
-    role <- pairwise_anthropic_wave_role
     backend <- pairwise_check_anthropic_batch_backend(executable, pin, ref)$backend
   } else {
     if (!pairwise_openai_waves_reference(ref, pin)) {

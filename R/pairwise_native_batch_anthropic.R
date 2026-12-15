@@ -1,13 +1,25 @@
-pairwise_anthropic_wave_role <- "anthropic_comparative_original_waves"
+pairwise_anthropic_expanded_role <- "anthropic_comparative_expanded_waves"
+pairwise_anthropic_wave_requests <- c(anthropic_comparative_original_waves = 27L,
+                                      anthropic_comparative_expanded_waves = 512L)
+pairwise_anthropic_max_jobs <- 32L
 
-pairwise_anthropic_waves_reference <- function(ref, pin) {
-  pairwise_is_anthropic_batch(ref) && identical(ref$backend, pin[[pairwise_anthropic_wave_role]])
+pairwise_anthropic_wave_role <- function(backend, pin) {
+  if (is.null(backend)) return(NULL)
+  for (role in names(pairwise_anthropic_wave_requests)) {
+    if (identical(backend, pin[[role]])) return(role)
+  }
+  NULL
+}
+
+pairwise_anthropic_reference_wave_role <- function(ref, pin) {
+  if (pairwise_is_anthropic_batch(ref)) pairwise_anthropic_wave_role(ref$backend, pin)
 }
 
 pairwise_anthropic_batch_roles <- function(pin, ref = NULL, legacy) {
   retry <- "anthropic_comparative_expiration_retry"
   lifecycle <- "anthropic_comparative_lifecycle"
-  if (pairwise_anthropic_waves_reference(ref, pin)) return(pairwise_anthropic_wave_role)
+  wave <- pairwise_anthropic_reference_wave_role(ref, pin)
+  if (!is.null(wave)) return(wave)
   if (pairwise_is_anthropic_retry_batch(ref, pin)) return(retry)
   if (identical(ref$backend, pin[[lifecycle]])) return(lifecycle)
   c(legacy, lifecycle, if (is.null(ref)) retry)
@@ -17,7 +29,8 @@ pairwise_is_ordinary_anthropic_batch <- function(ref, pin) {
   pairwise_is_anthropic_batch(ref) &&
     (identical(ref$backend, pin$anthropic_comparative_ordinary) ||
      identical(ref$backend, pin$anthropic_comparative_lifecycle) ||
-     pairwise_is_anthropic_retry_batch(ref, pin) || pairwise_anthropic_waves_reference(ref, pin))
+     pairwise_is_anthropic_retry_batch(ref, pin) ||
+     !is.null(pairwise_anthropic_reference_wave_role(ref, pin)))
 }
 
 pairwise_is_anthropic_retry_batch <- function(ref, pin) {
@@ -30,7 +43,9 @@ pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
                                                     role = NULL) {
   roles <- role %||%
     pairwise_anthropic_batch_roles(pin, ref, "anthropic_comparative_ordinary")
-  if (allow_legacy_preparation && is.null(ref)) roles <- c(roles, pairwise_anthropic_wave_role)
+  if (allow_legacy_preparation && is.null(ref)) {
+    roles <- c(roles, names(pairwise_anthropic_wave_requests))
+  }
   pairwise_check_batch_backend_identity(executable, pin, roles, "ordinary Anthropic comparative Batch",
                                         allow_legacy_preparation = allow_legacy_preparation)
 }
@@ -43,9 +58,10 @@ pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
 #'   or the earlier `anthropic_comparative_create_proof_recovery` wheel
 #'   for compatible saved references. With `NULL`, use the discovery order in
 #'   [pairwisellm_backend()]. Verify the wheel digest at installation.
-#' @return For a single job, the complete accepted create proof, including
+#' @return For an unpartitioned job, the complete accepted create proof, including
 #'   `acceptance$create_receipt` and `create_proof_sha256`. For a partitioned
-#'   run, a list with the original `reference` and `create_proofs` for accepted
+#'   run, including an expanded partition with one job, a list with the
+#'   original `reference` and `create_proofs` for accepted
 #'   jobs in sealed order. Each proof names its original shard. Use
 #'   [pairwise_batch_status()] for the state of each job.
 #' @details Use this after losing a submit reply for an original ordinary
@@ -116,22 +132,30 @@ pairwise_anthropic_batch_settings <- function(settings) {
       (is.null(reasoning[["mode"]]) || identical(reasoning[["mode"]], "adaptive"))))
 }
 
-pairwise_verify_anthropic_batch_scope <- function(manifest, waves = FALSE) {
-  if (waves && !identical(manifest$capture, "full")) {
+pairwise_verify_anthropic_batch_scope <- function(manifest, wave_role = NULL) {
+  if (!is.null(wave_role) && !identical(manifest$capture, "full")) {
     pairwise_native_batch_error("the full-capture Anthropic preparation")
   }
   partition <- manifest[["ordinary_partition"]]
   if (!is.null(partition)) {
-    if (!waves || !backend_json_object(partition) ||
-        !pairwise_batch_count(partition[["max_requests"]]) ||
-        !pairwise_batch_count(partition[["max_input_bytes"]]) ||
-        partition$max_requests < 1L || partition$max_requests > 27L ||
-        partition$max_input_bytes < 1L || partition$max_input_bytes > 100000L ||
-        manifest$batch_shard_count < 2L || manifest$batch_shard_count > 32L ||
+    expanded <- identical(wave_role, pairwise_anthropic_expanded_role)
+    fields <- c("schema_version", "max_requests", "max_input_bytes",
+                if (expanded) "max_result_source_bytes")
+    min_jobs <- if (expanded) 1L else 2L
+    max_input <- if (expanded) 4194304L else 100000L
+    fail <- function() pairwise_native_batch_error("the sealed ordinary Anthropic job partition")
+    if (is.null(wave_role) || !backend_json_object(partition) ||
+        !setequal(names(partition), fields) || !identical(partition$schema_version, 1L) ||
+        !all(vapply(partition, pairwise_batch_count, logical(1L))) ||
+        partition$max_requests < 1L ||
+        partition$max_requests > pairwise_anthropic_wave_requests[[wave_role]] ||
+        partition$max_input_bytes < 1L || partition$max_input_bytes > max_input ||
+        manifest$batch_shard_count < min_jobs ||
+        manifest$batch_shard_count > pairwise_anthropic_max_jobs ||
         manifest$batch_member_count < manifest$batch_shard_count ||
-        manifest$batch_member_count > manifest$batch_shard_count * partition$max_requests) {
-      pairwise_native_batch_error("the sealed ordinary Anthropic job partition")
-    }
+        manifest$batch_member_count > manifest$batch_shard_count * partition$max_requests) fail()
+    if (expanded && (partition$max_result_source_bytes < partition$max_requests * 65536L ||
+                     partition$max_result_source_bytes > 33554432L)) fail()
     return(invisible(NULL))
   }
   if (!identical(manifest$batch_shard_count, 1L) ||
