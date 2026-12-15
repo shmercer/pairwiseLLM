@@ -6,7 +6,7 @@
 #'   `openai_comparative_original_waves`, `openai_comparative_wave_wait`,
 #'   `openai_comparative_wave_retry`, `anthropic_comparative_expiration_retry`,
 #'   `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
-#'   or `gemini_comparative_batch_study_controls`
+#'   `gemini_comparative_batch_stream` or `gemini_comparative_batch_study_controls`
 #'   wheel in the package compatibility record. With `NULL`, use the discovery
 #'   order in [pairwisellm_backend()].
 #'   Verify the wheel digest at installation.
@@ -24,7 +24,7 @@
 #'   Linux for an original OpenAI Responses preparation with
 #'   `"gpt-6-luna"` or `"gpt-6.1-terra"`, or for a bounded Anthropic Messages
 #'   preparation with `"claude-haiku-5-5"` or `"claude-sonnet-5-5"`, or
-#'   a configured V16 Gemini Developer preparation with `"gemini-3.5-flash-lite"`
+#'   a configured V16 or V19 Gemini Developer preparation with `"gemini-3.5-flash-lite"`
 #'   or `"gemini-3.8-flash"`.
 #'   See [prepare_pairwise_batch()] for the admitted study settings. Keep
 #'   the original store, RunSpec and source files in place for the first send.
@@ -79,8 +79,7 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   waves <- pairwise_openai_waves_reference(ref, pin)
   if (gemini) {
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
-    checked <- pairwise_check_batch_backend_identity(executable, pin,
-      pairwise_gemini_batch_roles(), "Gemini comparative Batch submission")
+    checked <- pairwise_check_gemini_batch_backend(executable, pin, ref, submitting = TRUE)
     chosen <- checked$pin
     backend <- checked$backend
     config <- file.path(ref$store, "pairwise-batch-config.json")

@@ -30,6 +30,96 @@ acceptance stays locked. Earlier #244 preparations keep their original reference
 and their named V4 cuts can be verified with the reviewed study console.
 [JudgmentLLM configured Batch and pre-claim proof](https://github.com/shmercer/judgmentllm/blob/d4384b488010295452b4d872d2d2c8d458d1d2c8/docs/cli-spec.md#verify-the-original-gemini-preparation-before-a-submit-claim)
 
+## Configured streamed result Files
+
+Install the shared JudgmentLLM [#256 build](https://github.com/shmercer/judgmentLLM/pull/256)
+with google-genai 3.5.0 and HTTPX2 2.16.0. Verify the wheel SHA-256 against
+`gemini_comparative_batch_stream` in the
+[compatibility record](../../inst/judgmentllm-compatibility.json).
+`check_setup(provider = "gemini", details = TRUE)` shows the installed build
+and role via the usual console discovery. The installed route verifies the
+payload fingerprint and named V4 audit capability.
+
+Use the same researcher-authored criteria and template, independent
+winner-only native JSON Schema, 2,048-token cap and original schedule as
+for the configured V16 route. For a new V19 run, explicitly select
+`backend_pin = "gemini_comparative_batch_stream"`. The sealed result
+File can be up to 8 MiB with 512 KiB per JSONL frame. The original limits
+of one job, 16 members and 16 MiB of input still apply. Earlier V16
+references retain their 64 KiB aggregate result File limit.
+
+```r
+prepared <- prepare_pairwise_batch(
+  spec, pairs, "study-001", "private-store",
+  backend_pin = "gemini_comparative_batch_stream"
+)
+ref <- prepared$reference
+saveRDS(list(pairs = pairs, reference = ref), "study-001.rds")
+submitted <- submit_pairwise_batch(ref, pairs = pairs)
+collected <- collect_pairwise_batch(
+  ref, credential = "ordinary", pairs = pairs, wait_seconds = 30
+)
+```
+
+Submission requires the offline proof of the original preparation before
+R creates the permanent local claim. Keep the original store, staged
+configuration and source files in place. Use the same Gemini credential
+source and value for collection. An accepted upload and create belong to
+the original run, including when a submit response is interrupted. Use a
+bounded wait to poll accepted jobs and collect ready results. A single
+pass with the default wait setting reads ready sources.
+
+If `collected$data$collection$codes` includes
+`"collection_retry_download_required"`, authorize one bounded download
+in a new collection invocation. This works in a fresh R session with the
+saved reference and pairs.
+
+```r
+original <- readRDS("study-001.rds")
+ref <- original$reference
+collected <- collect_pairwise_batch(
+  ref, credential = "ordinary", pairs = original$pairs,
+  gemini_retry_download = TRUE
+)
+```
+
+The CLI uses the original accepted receipt, account and output File
+metadata, with the same per-pass deadline and local stop. The command
+performs collection only and takes no provider IDs. If interrupted again,
+use another explicit invocation when the backend reports the same code.
+Ordinary collection resumes its automatic allowance once the backend
+verifies EOF or another member checkpoint. Give a pass enough time for
+the download, confirmation and result import.
+
+Publish a named audit at any point, including after complete collection.
+Keep both the early and settled references if you need to revisit them.
+The early cut continues to show the original pending members after the run
+advances.
+
+```r
+current <- import_pairwise_batch_results(
+  original$pairs, ref$run_id, ref$store, ref$source_manifest_sha256
+)
+cut <- verify_pairwise_batch_result_cut(ref, current$provenance$manifest$bundle_id)
+# Save cut alongside the original reference and schedule for exact reopening.
+reopened <- import_pairwise_batch_results(original$pairs, reference = ref, result_cut = cut)
+usage <- pairwise_request_usage_summary(pairwise_request_usage(reopened))
+```
+
+For the settled cut, check zero pending sources in the collection reply
+and use `scientific$status` or `provenance$scientific_complete` on
+reopen to check admitted judgments. Named V4 audits preserve the admitted
+winner, presentation order, original occurrence and physical usage. A
+reported zero and a missing token count have separate coverage in the
+usage summary.
+
+The installed Linux witness uses full capture and synthetic transport for
+both study models. It exercises alternate authored criteria, interrupted
+downloads across R sessions, one original create, and exact named-cut
+reopening. Live Gemini service behavior, minimal capture and other
+platforms are outside the verification scope. See
+`scripts/check-gemini-comparative-batch.py --help` for the offline driver.
+
 ## Earlier offline preparation
 
 The earlier offline route used JudgmentLLM commit

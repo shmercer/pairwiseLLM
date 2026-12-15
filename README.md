@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: 3f7a2170f0d59c92dfc427f917b5423a -->
+<!-- README-source-md5: fef1ecaa73610579b65902d6b819a87f -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -48,6 +48,12 @@ JudgmentLLM console. Use `progress = TRUE` in scripts or
 For ordinary Haiku and Sonnet native comparative Batch, see the
 development [Anthropic submission, recovery and collection
 workflow](dev/migration/p4-anthropic-native-preparation.md#ordinary-submit-recover-and-collect).
+
+For ordinary Gemini Developer native comparative Batch, the reviewed
+JudgmentLLM \#256 wheel supports opt-in streamed File collection. Follow
+the [configured Gemini Batch
+workflow](dev/migration/p4-gemini-native-preparation.md#configured-streamed-result-files)
+to collect and reopen a saved run.
 
 For development comparisons with Gemini Developer Decisions,
 `prepare_pairwise_decisions_run()` accepts an explicit grouped schedule

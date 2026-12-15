@@ -14,7 +14,7 @@ retained outside the store with the original R schedule.}
 \code{openai_comparative_original_waves}, \code{openai_comparative_wave_wait},
 \code{openai_comparative_wave_retry}, \code{anthropic_comparative_expiration_retry},
 \code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
-or \code{gemini_comparative_batch_study_controls}
+\code{gemini_comparative_batch_stream} or \code{gemini_comparative_batch_study_controls}
 wheel in the package compatibility record. With \code{NULL}, use the discovery
 order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
 Verify the wheel digest at installation.}
@@ -40,7 +40,7 @@ This explicitly invokes the installed \verb{batch submit} once on
 Linux for an original OpenAI Responses preparation with
 \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"}, or for a bounded Anthropic Messages
 preparation with \code{"claude-haiku-5-5"} or \code{"claude-sonnet-5-5"}, or
-a configured V16 Gemini Developer preparation with \code{"gemini-3.5-flash-lite"}
+a configured V16 or V19 Gemini Developer preparation with \code{"gemini-3.5-flash-lite"}
 or \code{"gemini-3.8-flash"}.
 See \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} for the admitted study settings. Keep
 the original store, RunSpec and source files in place for the first send.

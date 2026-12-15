@@ -290,6 +290,21 @@
     "named_batch_audit_verification_version": 1,
     "result_cut_version": 1
   },
+  "gemini_comparative_batch_stream": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Configured Gemini Developer comparative V19 Batch with bounded streamed result File and collection-only recovery; compatible with saved configured V16 preparations",
+    "commit": "e628ca279eff69a99ec1e6107bfb108884ba16ba",
+    "tree": "acb64854c2cbdf4faab6f8391845263426225d4e",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "939babb211fde4c1c60911335d68df55ea7545d0e6f03b664b97d2ee5fc45d30",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "d33f7d97612ab814451a828bb596fc46b6cb4a113e4ff309df2d39ffb6b3b860",
+    "gemini_preparation_manifest_version": 19,
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "previous_backends": {
     "grouped_decisions_preparation": {
       "name": "judgmentllm",

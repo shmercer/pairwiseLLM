@@ -14,7 +14,8 @@ prepare_pairwise_batch(
   backend_pin = c("default", "openai_comparative_ordinary",
     "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
     "openai_comparative_original_waves", "openai_comparative_wave_wait",
-    "openai_comparative_wave_retry", "anthropic_comparative_expiration_retry")
+    "openai_comparative_wave_retry", "anthropic_comparative_expiration_retry",
+    "gemini_comparative_batch_stream")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -60,7 +61,11 @@ Use \code{"gemini_comparative_batch_ordinary"} for a configured Gemini
 Developer job of 1 to 16 comparisons on Linux. The earlier #244 build
 can still prepare with thinking omitted. Submission requires the
 reviewed study build with the preparation proof. Use \code{"default"}
-explicitly for the earlier offline preparation path.
+explicitly for the earlier offline preparation path. Use
+\code{"gemini_comparative_batch_stream"} to opt in to the configured V19 File
+workflow on the reviewed JudgmentLLM #256 wheel. It admits an 8 MiB
+result File with 512 KiB per JSONL frame. The limits remain 16 members
+and 16 MiB of input for one job.
 Use \code{"openai_comparative_original_waves"} for ordinary OpenAI Responses
 with full capture, the same 2,048-token cap, a criteria data frame or
 document, and the \code{"pairwise_forced_choice"} preset or a template file.
@@ -99,8 +104,8 @@ If interrupted, retain the store and inspect the supplied run ID with the
 installed CLI's plain local Batch status.
 
 The configured Gemini role prepares a V16 execution intent offline and
-saves the original config for later controls. Keep the source files in
-place. Other Gemini preparations retain the earlier offline path.
+saves the original config for later controls. The streamed role
+uses V19. Keep the source files in place. Other Gemini preparations retain the earlier offline path.
 See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
 ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
 For partitioned OpenAI Responses, \code{data$original_jobs} lists the sealed

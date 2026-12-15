@@ -61,7 +61,8 @@ Use \code{"anthropic_comparative_expiration_retry"} to publish named cuts
 for a saved Anthropic run on the retry pin. Use
 \code{"anthropic_comparative_ordinary"} for the bounded Haiku and Sonnet
 route. Coordinate imports use the saved preparation to select the
-ordinary route by default and verify the installed console for that route.
+ordinary route by default, including the configured Gemini V16 and V19
+routes, and verify the installed console for that route.
 Other coordinate imports use the main backend by default. Omit
 \code{backend_pin} with \code{reference}. The reference form uses the reviewed result reader.}
 
