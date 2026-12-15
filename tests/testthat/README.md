@@ -493,3 +493,12 @@ The case interrupts settlement after results commit, recovers in fresh R, and
 checks saved-cut integrity, presentation order, native Choice evidence and
 usage per physical request. The grouped bulk-live refusal also runs without a
 console.
+
+Issue #352 reserves 0083 for ordinary Anthropic original waves. Set
+`PAIRWISELLM_TEST_ANTHROPIC_WAVES` to the verified shared #258 console and
+`PAIRWISELLM_TEST_ANTHROPIC_WAVES_SOURCE` to its matching fixture source.
+Run with the 0075 socket filter and installed pairwiseLLM. The synthetic
+transport lowers only the fixture's per-job count for the two-wave cases
+and also checks an unmodified partition at 28 comparisons. Fresh R sessions
+verify original proofs, partial and named cuts, and scientific and usage
+attribution. Separate cases exercise wait advancement and uncertain creates.

@@ -2,17 +2,20 @@
 % Please edit documentation in R/pairwise_native_batch_waves.R
 \name{resume_pairwise_batch}
 \alias{resume_pairwise_batch}
-\title{Resume an original OpenAI comparative Batch run}
+\title{Resume an original comparative Batch wave run}
 \usage{
-resume_pairwise_batch(reference, executable = NULL)
+resume_pairwise_batch(reference, executable = NULL, pairs = NULL)
 }
 \arguments{
 \item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} using
 a sealed wave run and its \code{openai_comparative_original_waves} or
-\code{openai_comparative_wave_wait} or \code{openai_comparative_wave_retry} pin.}
+\code{openai_comparative_wave_wait}, \code{openai_comparative_wave_retry}, or
+\code{anthropic_comparative_original_waves} pin.}
 
 \item{executable}{Installed JudgmentLLM console for the saved pin. With \code{NULL},
 use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+
+\item{pairs}{Original scientific schedule, required for Anthropic Messages.}
 }
 \value{
 A list with the original \code{reference}, the \code{resume_backend} pin,
@@ -21,11 +24,12 @@ and public Batch status \code{data}. Exit 3 leaves work pending. Read
 \code{data$original_jobs} for each sealed job's state and any create receipt.
 }
 \description{
-Resume an original OpenAI comparative Batch run
+Resume an original comparative Batch wave run
 }
 \details{
 Start the first wave with \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}. Set the
-original \code{OPENAI_API_KEY} in the R environment before resuming. This
+original \code{OPENAI_API_KEY} or \code{ANTHROPIC_API_KEY} in the R environment
+before resuming. This
 function explicitly invokes one installed \verb{batch resume} command.
 JudgmentLLM owns the journal, verifies the original credential, and may
 start at most one eligible original job in seal order. It can also
@@ -36,8 +40,9 @@ After an interrupted response, reopen the original reference with
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for offline receipt inspection. Use
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} to read jobs with verified acceptance or
 resume again to authorize continued original work. The
-Wave-wait and wave-retry pins also support advancing eligible original
-jobs during \link[=collect_pairwise_batch]{collection}. After an expiration,
+Anthropic wave and OpenAI wave-wait and wave-retry pins also support
+advancing eligible originals during \link[=collect_pairwise_batch]{collection}.
+On OpenAI, after an expiration,
 the backend wait can return before polling a later accepted original job.
 Use a bounded resume pass and collect again to settle the originals.
 }

@@ -19,12 +19,12 @@ if action == "events":
     print(json.dumps(service.events()))
 elif action == "body":
     print(service.body().decode())
-elif action == "retry-settings":
-    for name, value in json.loads(Path("retry-settings.json").read_text()).items():
+elif action in ("retry-settings", "wave-settings"):
+    for name, value in json.loads(Path(f"{action}.json").read_text()).items():
         service.set(name, value)
 elif action == "retry-body":
     print(service.body(2).decode())
-elif action == "retry-usage":
+elif action in ("retry-usage", "wave-usage"):
     requests = json.loads(service.body(2))["requests"]
     overrides = {}
     for index, row in enumerate(service.result_rows(2, requests, False)):
@@ -43,6 +43,7 @@ elif action == "console":
     console, *arguments = args
     command = arguments[:2]
     recovery_only = Path("recovery-only").is_file()
+    waves = Path("wave-settings.json").is_file()
     if recovery_only and not (
         arguments == ["--version"]
         or arguments == ["installed-identity", "--json"]
@@ -51,7 +52,7 @@ elif action == "console":
         Path("forbidden-io").touch()
         raise AssertionError("Unexpected command during local receipt recovery")
     retry = command == ["batch", "retry"] and "--inspect" not in arguments
-    remote = retry or command == ["batch", "submit"] or (
+    remote = retry or command in (["batch", "submit"], ["batch", "resume"]) or (
         command == ["batch", "collect"] and "--help" not in arguments
     )
     key = os.environ.get("ANTHROPIC_API_KEY")
@@ -59,7 +60,7 @@ elif action == "console":
     assert "OPENAI_API_KEY" not in os.environ
     assert "DBUS_SESSION_BUS_ADDRESS" not in os.environ
     assert not any("synthetic-anthropic" in arg or "--anthropic-study-seal" in arg for arg in arguments)
-    if retry or command == ["batch", "retry"] or command == ["batch", "collect"] and remote:
+    if command == ["batch", "retry"] or command == ["batch", "collect"] and remote and not waves:
         assert any(arg.startswith("--expected-create-proof-sha256=") for arg in arguments)
     mode = {
         None: "closed",

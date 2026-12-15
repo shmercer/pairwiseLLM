@@ -48,7 +48,8 @@ pairwise_typesafe_start_key_valid <- function(key) {
 run_backend_process <- function(executable, args, timeout = 30, max_output_bytes = 1048576L,
                                 max_stdout_bytes = max_output_bytes, openai_key = NULL,
                                 openai_batch_keyring = FALSE, stderr_callback = NULL,
-                                gemini_env = character(), anthropic_key = NULL, typesafe_key = NULL) {
+                                gemini_env = character(), anthropic_key = NULL, typesafe_key = NULL,
+                                anthropic_wave = FALSE) {
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
@@ -70,9 +71,13 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
               any(grepl("^--openai-keyring-seal=[0-9a-f]{64}$", args)))
   }
   if (!is.null(anthropic_key)) {
-    stopifnot(identical(operation, "batch submit") ||
-                ((retry || identical(operation, "batch collect")) &&
-                 sum(grepl("^--expected-create-proof-sha256=[0-9a-f]{64}$", args)) == 1L),
+    proof_args <- sum(grepl("^--expected-create-proof-sha256=[0-9a-f]{64}$", args))
+    # The wave callers verify the saved partition before requesting a key.
+    wave <- isTRUE(anthropic_wave) && operation %in% c("batch collect", "batch resume") &&
+      proof_args == 0L && "--json" %in% args &&
+      sum(startsWith(args, "--run=")) == 1L && sum(startsWith(args, "--store=")) == 1L
+    stopifnot(identical(operation, "batch submit") || wave ||
+                ((retry || identical(operation, "batch collect")) && proof_args == 1L),
               !any(startsWith(args, "--anthropic-study-seal")),
               is.null(openai_key), !openai_batch_keyring, !length(gemini_env),
               pairwise_string(anthropic_key), nzchar(anthropic_key))

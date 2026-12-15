@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_native_batch_anthropic.R
 \name{recover_pairwise_batch_receipt}
 \alias{recover_pairwise_batch_receipt}
-\title{Recover the original Anthropic comparative Batch receipt locally}
+\title{Recover original Anthropic comparative Batch receipts locally}
 \usage{
 recover_pairwise_batch_receipt(reference, executable = NULL)
 }
@@ -10,18 +10,20 @@ recover_pairwise_batch_receipt(reference, executable = NULL)
 \item{reference}{The original reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}},
 saved outside the execution store before submission.}
 
-\item{executable}{Installed console from the saved retry or lifecycle pin,
+\item{executable}{Installed console from the saved wave, retry or lifecycle pin,
 or the earlier \code{anthropic_comparative_create_proof_recovery} wheel
 for compatible saved references. With \code{NULL}, use the discovery order in
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}. Verify the wheel digest at installation.}
 }
 \value{
-The complete accepted create proof, including
-\code{acceptance$create_receipt} and \code{create_proof_sha256}. Save the proof with
-the original reference and schedule.
+For a single job, the complete accepted create proof, including
+\code{acceptance$create_receipt} and \code{create_proof_sha256}. For a partitioned
+run, a list with the original \code{reference} and \code{create_proofs} for accepted
+jobs in sealed order. Each proof names its original shard. Use
+\code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for the state of each job.
 }
 \description{
-Recover the original Anthropic comparative Batch receipt locally
+Recover original Anthropic comparative Batch receipts locally
 }
 \details{
 Use this after losing a submit reply for an original ordinary
@@ -30,13 +32,16 @@ reads the original run, preparation seal, shard and committed receipt
 using \verb{batch create-proof}. Recovery can succeed before local Batch
 status shows an accepted job. The operation is read-only and runs
 offline with credentials excluded from the child environment.
-Unresolved, mismatched or missing evidence raises an error.
+An unaccepted job has a state and no proof. Recovery requires at least one
+verified accepted receipt, and mismatched evidence raises an error.
 
-Supply the returned proof as \code{create_proof} to \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}
+With an earlier Anthropic pin, supply the returned proof as \code{create_proof}
+to \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}
 with the same console, original reference and schedule, and
 \code{credential = "ordinary"}. Collection is a separate operation that
 needs the original credential. A collection response is attributable
-to the recovered receipt when it echoes the verified proof digest.
+to the recovered receipt when it echoes the verified proof digest. On a
+partitioned run, collection verifies the original receipts internally.
 }
 \seealso{
 \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}, \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}
