@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_native_batch_retry.R
 \name{retry_pairwise_batch}
 \alias{retry_pairwise_batch}
-\title{Inspect or retry verified OpenAI comparative Batch expirations}
+\title{Inspect or retry verified comparative Batch expirations}
 \usage{
 retry_pairwise_batch(
   reference,
@@ -10,12 +10,14 @@ retry_pairwise_batch(
   pair_uids = NULL,
   inspect = FALSE,
   executable = NULL,
-  timeout = 60
+  timeout = 60,
+  create_proof = NULL
 )
 }
 \arguments{
 \item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} with
-\code{backend_pin = "openai_comparative_wave_retry"}.}
+\code{backend_pin = "openai_comparative_wave_retry"} or
+\code{"anthropic_comparative_expiration_retry"}.}
 
 \item{result_cut}{The saved original cut from \code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
 Inspection can use an original partial cut. Dispatch requires an original
@@ -27,23 +29,29 @@ Supply only eligible occurrences for a selected retry. Omit for inspection.}
 
 \item{inspect}{Set to \code{TRUE} for credential-free, read-only inspection.}
 
-\item{executable}{Installed JudgmentLLM #251 console from the compatibility
+\item{executable}{Installed JudgmentLLM console for the saved pin in the compatibility
 record. With \code{NULL}, use discovery in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
-\item{timeout}{Positive subprocess timeout in seconds.}
+\item{timeout}{Positive dispatch subprocess timeout in seconds.}
+
+\item{create_proof}{Optional saved original Anthropic proof from submission
+or \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}. If omitted, recover it locally.
+Use only with Anthropic Messages Batch.}
 }
 \value{
 Inspection returns one row per original occurrence with the criterion,
 original job and attempt identities, and the backend eligibility reason.
 \code{dispatch_ready} marks eligible rows in a cut with complete original job,
 source and member evidence. JudgmentLLM still verifies current settlement, the
-original account and available capacity before forwarding.
+original account and available capacity before forwarding. Anthropic
+inspection reports \code{original_source_unverified} for expirations whose
+result source or completion cannot be verified.
 Dispatch returns \code{reference}, \code{result_cut}, \code{retry_backend}, \code{retry_id},
 \code{exit_status}, \code{status}, \code{run_status} and the backend's \code{data}, including
 selected, retried and successful request counts and any create receipt.
 }
 \description{
-Inspect or retry verified OpenAI comparative Batch expirations
+Inspect or retry verified comparative Batch expirations
 }
 \details{
 Use the ordinary Linux Luna or Terra Responses route and original
@@ -67,6 +75,15 @@ If the wait stops at an earlier expiration, use a bounded resume pass
 followed by collection to read later accepted jobs.
 Save its own result-cut reference. Use the saved original cut to reopen
 original evidence and the combined cut to analyze reconciled results.
+
+For ordinary Anthropic Messages Batch, use the original
+\code{ANTHROPIC_API_KEY} for dispatch and keep the original create proof and
+sealed configuration. One follow-up job can be authorized per run.
+After a partial or lost retry response, repeat the same call to recover
+acceptance. If the create acknowledgment is unresolved, the call stays
+partial and the backend preserves that uncertainty across sessions.
+Collect an accepted retry using the original reference, schedule and
+create proof. Publish and save a new cut for the combined evidence.
 }
 \seealso{
 \code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}}, \code{\link[=pairwise_request_usage]{pairwise_request_usage()}}

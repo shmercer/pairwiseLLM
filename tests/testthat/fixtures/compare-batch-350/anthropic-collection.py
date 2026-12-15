@@ -19,6 +19,18 @@ if action == "events":
     print(json.dumps(service.events()))
 elif action == "body":
     print(service.body().decode())
+elif action == "retry-settings":
+    for name, value in json.loads(Path("retry-settings.json").read_text()).items():
+        service.set(name, value)
+elif action == "retry-body":
+    print(service.body(2).decode())
+elif action == "retry-usage":
+    requests = json.loads(service.body(2))["requests"]
+    overrides = {}
+    for index, row in enumerate(service.result_rows(2, requests, False)):
+        row["result"]["message"]["usage"]["cache_read_input_tokens"] = 0
+        overrides[str(index)] = json.dumps(row)
+    service.set("wire_overrides", overrides)
 elif action == "configure":
     service.set("pairwise", True)
 elif action == "settle":
@@ -38,13 +50,16 @@ elif action == "console":
     ):
         Path("forbidden-io").touch()
         raise AssertionError("Unexpected command during local receipt recovery")
-    remote = command == ["batch", "submit"] or command == ["batch", "collect"] and "--help" not in arguments
+    retry = command == ["batch", "retry"] and "--inspect" not in arguments
+    remote = retry or command == ["batch", "submit"] or (
+        command == ["batch", "collect"] and "--help" not in arguments
+    )
     key = os.environ.get("ANTHROPIC_API_KEY")
     assert key is None or remote
     assert "OPENAI_API_KEY" not in os.environ
     assert "DBUS_SESSION_BUS_ADDRESS" not in os.environ
     assert not any("synthetic-anthropic" in arg or "--anthropic-study-seal" in arg for arg in arguments)
-    if command == ["batch", "collect"] and remote:
+    if retry or command == ["batch", "retry"] or command == ["batch", "collect"] and remote:
         assert any(arg.startswith("--expected-create-proof-sha256=") for arg in arguments)
     mode = {
         None: "closed",

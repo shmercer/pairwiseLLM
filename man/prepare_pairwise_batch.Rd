@@ -14,7 +14,7 @@ prepare_pairwise_batch(
   backend_pin = c("default", "openai_comparative_ordinary",
     "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
     "openai_comparative_original_waves", "openai_comparative_wave_wait",
-    "openai_comparative_wave_retry")
+    "openai_comparative_wave_retry", "anthropic_comparative_expiration_retry")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -68,7 +68,10 @@ JudgmentLLM seals one or more original jobs from the scheduled requests.
 Use \code{"openai_comparative_wave_wait"} for the same preparation with
 optional advancement during a bounded wait in \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}.
 Use \code{"openai_comparative_wave_retry"} with the reviewed JudgmentLLM #251
-wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}.}
+wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
+\code{"anthropic_comparative_expiration_retry"} with the pinned JudgmentLLM
+#255 wheel to enable explicit expiration retry on the ordinary
+single-job Anthropic Messages route.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}

@@ -1,7 +1,7 @@
 p4_anthropic_fixture <- function(folder, model,
                                   console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_ORDINARY"),
                                   source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_SOURCE"),
-                                  study = p4_study_spec(folder, model)) {
+                                  study = p4_study_spec(folder, model), occurrences = 3L) {
   skip_if(!all(nzchar(c(console, source))), "Supply the verified Anthropic console and source archive.")
   skip_if_not(identical(Sys.info()[["sysname"]], "Linux"))
   skip_if(!nzchar(system.file("tests", package = "pairwiseLLM")) ||
@@ -26,7 +26,7 @@ p4_anthropic_fixture <- function(folder, model,
     result <- processx::run(python, launch(action)[-1L], env = env, timeout = 60000L)
     invisible(result$stdout)
   }
-  pairs <- study$pairs[1:3, ]
+  pairs <- study$pairs[seq_len(occurrences), ]
   unlink(study$spec$pairs)
   write_pairwise_pairs(pairs, study$spec$pairs)
   drive("configure")

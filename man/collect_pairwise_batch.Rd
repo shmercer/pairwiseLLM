@@ -29,7 +29,9 @@ single-job OpenAI collection on the earlier pin and
 \code{openai_comparative_wave_wait} for preparations made with that pin and
 to enable wave advancement, or \code{openai_comparative_wave_retry} to also
 collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
-\code{anthropic_comparative_lifecycle} for Anthropic collection (or the earlier ordinary or recovery console for compatible
+\code{anthropic_comparative_expiration_retry} for an Anthropic run on the
+retry pin. Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
+collection (or the earlier ordinary or recovery console for compatible
 saved references), \code{gemini_comparative_batch_study_controls} for configured
 Gemini Developer collection (or \code{gemini_comparative_batch_ordinary} for
 its earlier preparations), \code{openai_comparative_collection} for sealed collection
@@ -126,7 +128,9 @@ and call again using that reference. Use \code{\link[=pairwise_batch_status]{pai
 local inspection and \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}} with the original
 schedule to read a verified cut, including after a partial exit.
 Collection can recover verified retry acceptance and read retry outputs.
-Only \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} authorizes retry dispatch.
+Only \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} authorizes retry dispatch. On the
+Anthropic retry pin, use the original create proof for collecting both
+the original job and an accepted follow-up.
 }
 \seealso{
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}

@@ -45,7 +45,10 @@
 #'   Use `"openai_comparative_wave_wait"` for the same preparation with
 #'   optional advancement during a bounded wait in [collect_pairwise_batch()].
 #'   Use `"openai_comparative_wave_retry"` with the reviewed JudgmentLLM #251
-#'   wheel for the same workflow with [retry_pairwise_batch()].
+#'   wheel for the same workflow with [retry_pairwise_batch()]. Use
+#'   `"anthropic_comparative_expiration_retry"` with the pinned JudgmentLLM
+#'   #255 wheel to enable explicit expiration retry on the ordinary
+#'   single-job Anthropic Messages route.
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -93,7 +96,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                    backend_pin = c("default", "openai_comparative_ordinary",
                                                    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
                                                    "openai_comparative_original_waves", "openai_comparative_wave_wait",
-                                                   "openai_comparative_wave_retry")) {
+                                                   "openai_comparative_wave_retry",
+                                                   "anthropic_comparative_expiration_retry")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
   waves <- role %in% pairwise_openai_wave_roles
@@ -104,7 +108,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   checked <- if (automatic && identical(wire$provider, "anthropic")) {
     pairwise_check_anthropic_batch_backend(executable, pin, allow_legacy_preparation = TRUE)
   }
-  anthropic <- identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
+  anthropic_retry <- identical(role, "anthropic_comparative_expiration_retry")
+  anthropic <- anthropic_retry || identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   route <- pairwise_native_batch_check_spec(wire, anthropic, gemini)
   if (waves && (!identical(wire$capture %||% "full", "full") ||
                 (is.null(wire$prompt$file) &&
@@ -139,7 +144,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     if (!identical(wire$provider, "anthropic") || !length(schedule) || length(schedule) > 27L) {
       pairwise_config_error("spec", "use Anthropic Messages with 1 to 27 scheduled comparisons")
     }
-    checked <- checked %||% pairwise_check_anthropic_batch_backend(executable, pin)
+    checked <- checked %||% pairwise_check_anthropic_batch_backend(executable, pin, retry = anthropic_retry)
     checked$backend
   } else if (!is.null(checked)) {
     checked$backend

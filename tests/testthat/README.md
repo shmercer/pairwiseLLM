@@ -441,6 +441,14 @@ submit reply, recovers in a fresh R process, verifies the receipt and digest,
 and attributes a synthetic collection to the original job. It checks store
 bytes and the service ledger across recovery and refusals.
 
+Issue #352 reserves 0082 for the installed #255 ordinary Anthropic expiration
+retry. Set `PAIRWISELLM_TEST_ANTHROPIC_RETRY` to the verified installed console
+and `PAIRWISELLM_TEST_ANTHROPIC_RETRY_SOURCE` to the matching source archive.
+Use the same socket filter as 0075. Three synthetic cases verify all eligible
+expirations, selected occurrences, and uncertain acceptance. Fresh R processes
+use the saved preparation, receipt and named cuts to check model rows, physical
+usage and the number of creates.
+
 ## One real-path #206 recovery witness
 
 On Pop!_OS or another ordinary non-root Linux host, run the following from

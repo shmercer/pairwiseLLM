@@ -121,6 +121,21 @@
     "package_payload_sha256": "f7e7d0cefac0d80dbc1c59cc1eefb2f44b9ee488ada68d5499c0068c13508d0a",
     "create_proof_version": 1
   },
+  "anthropic_comparative_expiration_retry": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "70337832be66c9b489e0235db0eeb7652ddc4c92",
+    "tree": "0055903a72247120c029f63d8eb2a45d3440461d",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "177d54aff0e36ce12b96abd56f91bb814d7fc18ae319fbd7d39f6adb0c7c0981",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "c49029aa602814442eea1ff937b04b5d57689496c760352e8767148f44af5dd3",
+    "create_proof_version": 1,
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1,
+    "retry_capability": "anthropic-messages-expiration-retry-v1"
+  },
   "anthropic_comparative_lifecycle": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

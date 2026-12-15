@@ -1,18 +1,28 @@
 pairwise_anthropic_batch_roles <- function(pin, ref = NULL, legacy) {
+  retry <- "anthropic_comparative_expiration_retry"
   lifecycle <- "anthropic_comparative_lifecycle"
-  if (is.null(pin[[lifecycle]])) return(legacy)
-  if (identical(ref$backend, pin[[lifecycle]])) lifecycle else c(legacy, lifecycle)
+  if (pairwise_is_anthropic_retry_batch(ref, pin)) return(retry)
+  if (identical(ref$backend, pin[[lifecycle]])) return(lifecycle)
+  c(legacy, lifecycle, if (is.null(ref)) retry)
 }
 
 pairwise_is_ordinary_anthropic_batch <- function(ref, pin) {
   pairwise_is_anthropic_batch(ref) &&
     (identical(ref$backend, pin$anthropic_comparative_ordinary) ||
-     identical(ref$backend, pin$anthropic_comparative_lifecycle))
+     identical(ref$backend, pin$anthropic_comparative_lifecycle) ||
+     pairwise_is_anthropic_retry_batch(ref, pin))
+}
+
+pairwise_is_anthropic_retry_batch <- function(ref, pin) {
+  pairwise_is_anthropic_batch(ref) &&
+    identical(ref$backend, pin$anthropic_comparative_expiration_retry)
 }
 
 pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
-                                                    allow_legacy_preparation = FALSE) {
-  roles <- pairwise_anthropic_batch_roles(pin, ref, "anthropic_comparative_ordinary")
+                                                    allow_legacy_preparation = FALSE,
+                                                    retry = FALSE) {
+  roles <- if (retry) "anthropic_comparative_expiration_retry" else
+    pairwise_anthropic_batch_roles(pin, ref, "anthropic_comparative_ordinary")
   pairwise_check_batch_backend_identity(executable, pin, roles, "ordinary Anthropic comparative Batch",
                                         allow_legacy_preparation = allow_legacy_preparation)
 }
@@ -21,8 +31,8 @@ pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   saved outside the execution store before submission.
-#' @param executable Installed console from the `anthropic_comparative_lifecycle`
-#'   wheel or the earlier `anthropic_comparative_create_proof_recovery` wheel
+#' @param executable Installed console from the saved retry or lifecycle pin,
+#'   or the earlier `anthropic_comparative_create_proof_recovery` wheel
 #'   for compatible saved references. With `NULL`, use the discovery order in
 #'   [pairwisellm_backend()]. Verify the wheel digest at installation.
 #' @return The complete accepted create proof, including
@@ -119,6 +129,10 @@ pairwise_anthropic_batch_proof <- function(backend, ref, version, target = NULL,
       is.null(proof$create_proof_sha256) && is.null(saved)) return(NULL)
   acceptance <- proof$acceptance
   receipt <- if (is.list(acceptance)) acceptance[["create_receipt"]]
+  if (!is.null(target)) {
+    original <- Filter(function(link) identical(link$attempt_number, 1L), target$status$crosswalk)
+    original_shards <- unique(vapply(original, `[[`, "", "shard_id"))
+  }
   if (!identical(proof$state, "accepted") || !pairwise_sha256(proof$create_proof_sha256) ||
       !is.list(acceptance) || !backend_json_object(acceptance) ||
       !setequal(names(acceptance), c("schema_version", "run_id", "source_manifest_sha256",
@@ -126,8 +140,7 @@ pairwise_anthropic_batch_proof <- function(backend, ref, version, target = NULL,
       !identical(acceptance$schema_version, 1L) ||
       !pairwise_batch_same(acceptance, ref, c("run_id", "source_manifest_sha256")) ||
       !pairwise_id(acceptance$shard_id) ||
-      (!is.null(target) && !identical(acceptance$shard_id,
-                                    unique(vapply(target$status$crosswalk, `[[`, "", "shard_id")))) ||
+      (!is.null(target) && !identical(acceptance$shard_id, original_shards)) ||
       !is.list(receipt) || !backend_json_object(receipt) ||
       !setequal(names(receipt), c("schema_version", "instance_id", "intent_sha256", "outcome",
                                 "remote_id", "fence", "created_at", "expires_at")) ||

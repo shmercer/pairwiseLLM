@@ -98,6 +98,41 @@ the supplied winner and its position in the presentation. The native
 winner schema leaves probabilities and confidence missing. Usage is recorded
 once per physical member receipt.
 
+## Retry verified expirations
+
+Prepare a new ordinary single-job run with
+`backend_pin = "anthropic_comparative_expiration_retry"` and the installed
+[JudgmentLLM #255](https://github.com/shmercer/judgmentLLM/pull/255) wheel.
+Save the original reference, schedule and create proof as above. Collect the
+original job and save its verified named cut before proceeding.
+
+```r
+eligibility <- retry_pairwise_batch(ref, cut_ref, inspect = TRUE)
+eligible <- eligibility$pair_uid[eligibility$dispatch_ready]
+
+# With the original workspace-scoped ANTHROPIC_API_KEY configured in R
+retry <- retry_pairwise_batch(
+  ref, cut_ref, pair_uids = eligible, create_proof = original$create_proof
+)
+```
+
+Supply a subset of `eligible` to select specific occurrences or omit
+`pair_uids` to authorize every eligible expiration. The backend allows one
+follow-up job for the run. An incomplete or unverifiable result source
+can leave an expiration unverified. Collect again and save a settled
+original-only cut before authorizing retry. Preserve the selection and
+cut used for dispatch so you can repeat the same call if the response is
+lost or partial. A committed create receipt can be recovered. An
+unacknowledged create stays pending and the backend preserves that state
+across R sessions.
+
+After acceptance, use `collect_pairwise_batch()` with the same reference,
+schedule and create proof. Publish and verify a new named cut as above.
+Save it alongside the original cut. Reopen the combined cut for
+`build_bt_data(cut$model)`, coverage and `pairwise_request_usage(cut)`.
+Coverage counts each scheduled occurrence. Usage counts each physical
+attempt separately, including original expirations with missing counters.
+
 ## Earlier consoles and installed checks
 
 The `anthropic_comparative_ordinary` preparation and coordinate import selector

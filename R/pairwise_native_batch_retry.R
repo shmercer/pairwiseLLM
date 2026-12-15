@@ -1,7 +1,8 @@
-#' Inspect or retry verified OpenAI comparative Batch expirations
+#' Inspect or retry verified comparative Batch expirations
 #'
 #' @param reference The saved reference from [prepare_pairwise_batch()] with
-#'   `backend_pin = "openai_comparative_wave_retry"`.
+#'   `backend_pin = "openai_comparative_wave_retry"` or
+#'   `"anthropic_comparative_expiration_retry"`.
 #' @param result_cut The saved original cut from [verify_pairwise_batch_result_cut()].
 #'   Inspection can use an original partial cut. Dispatch requires an original
 #'   cut saved after all original jobs settle. Use this same cut for recovery.
@@ -9,14 +10,19 @@
 #'   (`pairs$pair_uid`). Omit to retry all currently eligible original requests.
 #'   Supply only eligible occurrences for a selected retry. Omit for inspection.
 #' @param inspect Set to `TRUE` for credential-free, read-only inspection.
-#' @param executable Installed JudgmentLLM #251 console from the compatibility
+#' @param executable Installed JudgmentLLM console for the saved pin in the compatibility
 #'   record. With `NULL`, use discovery in [pairwisellm_backend()].
-#' @param timeout Positive subprocess timeout in seconds.
+#' @param timeout Positive dispatch subprocess timeout in seconds.
+#' @param create_proof Optional saved original Anthropic proof from submission
+#'   or [recover_pairwise_batch_receipt()]. If omitted, recover it locally.
+#'   Use only with Anthropic Messages Batch.
 #' @return Inspection returns one row per original occurrence with the criterion,
 #'   original job and attempt identities, and the backend eligibility reason.
 #'   `dispatch_ready` marks eligible rows in a cut with complete original job,
 #'   source and member evidence. JudgmentLLM still verifies current settlement, the
-#'   original account and available capacity before forwarding.
+#'   original account and available capacity before forwarding. Anthropic
+#'   inspection reports `original_source_unverified` for expirations whose
+#'   result source or completion cannot be verified.
 #'   Dispatch returns `reference`, `result_cut`, `retry_backend`, `retry_id`,
 #'   `exit_status`, `status`, `run_status` and the backend's `data`, including
 #'   selected, retried and successful request counts and any create receipt.
@@ -41,11 +47,20 @@
 #'   followed by collection to read later accepted jobs.
 #'   Save its own result-cut reference. Use the saved original cut to reopen
 #'   original evidence and the combined cut to analyze reconciled results.
+#'
+#'   For ordinary Anthropic Messages Batch, use the original
+#'   `ANTHROPIC_API_KEY` for dispatch and keep the original create proof and
+#'   sealed configuration. One follow-up job can be authorized per run.
+#'   After a partial or lost retry response, repeat the same call to recover
+#'   acceptance. If the create acknowledgment is unresolved, the call stays
+#'   partial and the backend preserves that uncertainty across sessions.
+#'   Collect an accepted retry using the original reference, schedule and
+#'   create proof. Publish and save a new cut for the combined evidence.
 #' @seealso [pairwise_batch_coverage()], [pairwise_request_usage()]
 #' @family native comparative Batch
 #' @export
 retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspect = FALSE,
-                                 executable = NULL, timeout = 60) {
+                                 executable = NULL, timeout = 60, create_proof = NULL) {
   inspect <- pairwise_value(inspect, "logical", "inspect")
   if (inspect && !is.null(pair_uids)) pairwise_config_error("pair_uids", "omit for inspection")
   if (!is.null(pair_uids) && (!is.character(pair_uids) || !length(pair_uids) ||
@@ -57,11 +72,16 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   }
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
-  role <- "openai_comparative_wave_retry"
-  if (!identical(pairwise_openai_batch_role(ref, pin), role)) {
-    pairwise_config_error("reference", "use an ordinary OpenAI run prepared with openai_comparative_wave_retry")
+  anthropic <- pairwise_is_anthropic_retry_batch(ref, pin)
+  role <- if (anthropic) "anthropic_comparative_expiration_retry" else "openai_comparative_wave_retry"
+  if (!anthropic && !identical(pairwise_openai_batch_role(ref, pin), role)) {
+    pairwise_config_error("reference",
+      "use an ordinary run prepared with anthropic_comparative_expiration_retry or openai_comparative_wave_retry")
   }
-  pairwise_require_ordinary_batch(ref)
+  if (!anthropic) {
+    pairwise_require_ordinary_batch(ref)
+    if (!is.null(create_proof)) pairwise_config_error("create_proof", "use only with Anthropic Messages Batch")
+  }
   pairwise_check_saved_batch_result_cut(result_cut, ref)
   opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
                                            result_cut$crosswalk_store, saved = result_cut)
@@ -70,16 +90,20 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   advertised <- tryCatch(jsonlite::parse_json(capability$stdout), error = function(e) NULL)
   if (!identical(capability$status, 0L) || !pairwise_batch_array(advertised) ||
       !pin[[role]]$retry_capability %in% unlist(advertised, use.names = FALSE)) {
-    pairwise_native_batch_error("the installed OpenAI wave retry capability")
+    pairwise_native_batch_error("the installed Batch expiration retry capability")
   }
 
   bundle <- opened$bundle
   directory <- bundle$run_directory
   manifest <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)$manifest
-  pairwise_verify_native_batch_manifest(manifest, ref$kind, waves = TRUE)
-  pairwise_verify_ordinary_batch_route(manifest, waves = TRUE)
-  if (is.null(manifest[["ordinary_partition"]])) {
-    pairwise_config_error("reference", "use a sealed OpenAI Responses wave run")
+  pairwise_verify_native_batch_manifest(manifest, ref$kind, waves = !anthropic)
+  if (anthropic) {
+    pairwise_verify_anthropic_batch_scope(manifest)
+  } else {
+    pairwise_verify_ordinary_batch_route(manifest, waves = TRUE)
+    if (is.null(manifest[["ordinary_partition"]])) {
+      pairwise_config_error("reference", "use a sealed OpenAI Responses wave run")
+    }
   }
   fail <- function() pairwise_native_batch_error("the original retry cut and occurrence crosswalk")
   crosswalk <- pairwise_batch_crosswalk_rows(opened$crosswalk, opened$crosswalk_directory,
@@ -94,9 +118,20 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   members <- pairwise_batch_jsonl(bundle, "members.jsonl")
   links <- pairwise_batch_cut_links(links, members, jobs, ref$run_id,
                                     bundle$manifest$cut$result_high_water_mark)
-  ready <- pairwise_batch_retry_cut_ready(bundle, jobs, members)
+  target <- list(directory = directory, manifest = manifest, status = list(crosswalk = links))
   args <- c(pairwise_native_batch_args(ref), paste0("--bundle-id=", result_cut$bundle_id))
-  if (inspect) return(pairwise_inspect_batch_retry(backend, args, ref, result_cut, links, jobs, ready))
+  proof <- NULL
+  if (anthropic) {
+    unverified <- function(e = NULL) pairwise_native_batch_error("the accepted original Anthropic create proof")
+    proof <- tryCatch(
+      pairwise_anthropic_batch_proof(backend, ref, pin[[role]]$create_proof_version, target, create_proof),
+      pairwisellm_backend_command_error = unverified
+    )
+    if (is.null(proof)) unverified()
+    args <- c(args, paste0("--expected-create-proof-sha256=", proof$create_proof_sha256))
+  }
+  ready <- anthropic || pairwise_batch_retry_cut_ready(bundle, jobs, members)
+  if (inspect) return(pairwise_inspect_batch_retry(backend, args, ref, result_cut, links, jobs, ready, proof))
   if (!ready) {
     pairwise_config_error("result_cut", "collect and verify all original waves, then save the settled original cut")
   }
@@ -110,12 +145,13 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   }
   # The backend owns the single operation journal. The same explicit selector
   # deterministically addresses it even if current eligibility has changed.
-  identity <- list("pairwise-openai-wave-retry-v1", ref$run_id, ref$source_manifest_sha256,
-                   result_cut$bundle_id, as.list(request_uids))
+  operation <- if (anthropic) "pairwise-anthropic-expiration-retry-v1" else "pairwise-openai-wave-retry-v1"
+  identity <- list(operation, ref$run_id, ref$source_manifest_sha256, result_cut$bundle_id, as.list(request_uids))
   retry_id <- paste0(openssl::sha256(charToRaw(pairwise_encode_json(identity))))
-  key <- pairwise_batch_openai_key()
+  key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
+  key <- if (anthropic) pairwise_batch_key(key_name) else pairwise_batch_openai_key()
   if (is.null(key)) {
-    stop(errorCondition("Configure the original OPENAI_API_KEY to retry this Batch run.",
+    stop(errorCondition(sprintf("Configure the original %s to retry this Batch run.", key_name),
                         class = "pairwisellm_batch_missing_key"))
   }
   lost <- function(e) {
@@ -126,18 +162,21 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
       result_cut = result_cut, retry_id = retry_id
     ))
   }
+  if (anthropic && identical(manifest$capture, "minimal")) {
+    args <- c(args, paste0("--config=", file.path(ref$store, "pairwise-batch-config.json")))
+  }
   process <- tryCatch(
     run_backend_process(backend$executable, c("batch", "retry", args, paste0("--retry-id=", retry_id)),
-                        timeout = timeout, openai_key = key),
+                        timeout = timeout, openai_key = if (!anthropic) key,
+                        anthropic_key = if (anthropic) key),
     pairwisellm_backend_process_error = lost
   )
   reply <- tryCatch(parse_backend_control(process$stdout, "batch retry"),
                     pairwisellm_invalid_backend_control = lost)
   if (identical(process$status, 130L)) lost(NULL)
-  if (identical(reply$status, "error")) pairwise_batch_retry_error(reply, process$status)
-  target <- list(directory = directory, manifest = manifest, status = list(crosswalk = links))
+  if (identical(reply$status, "error")) pairwise_batch_retry_error(reply, process$status, key_name)
   report <- pairwise_native_batch_control(process, "batch retry", ref, target, retry = TRUE)
-  pairwise_verify_batch_retry_response(report, result_cut, retry_id, links, request_uids)
+  pairwise_verify_batch_retry_response(report, result_cut, retry_id, links, request_uids, proof)
   list(reference = ref, result_cut = result_cut, retry_backend = pin[[role]], retry_id = retry_id,
        exit_status = process$status, status = report$status, run_status = report$run_status,
        data = report$data)
@@ -165,16 +204,21 @@ pairwise_batch_retry_cut_ready <- function(bundle, jobs, members) {
     all(vapply(sources, `[[`, "", "source_id") %in% vapply(closed, `[[`, "", "source_id"))
 }
 
-pairwise_inspect_batch_retry <- function(backend, args, ref, cut, links, jobs, ready) {
+pairwise_inspect_batch_retry <- function(backend, args, ref, cut, links, jobs, ready, proof) {
   report <- pairwise_batch_query(backend, c("batch", "retry"), c(args, "--inspect"), ref$run_id)
   data <- report$data
+  anthropic <- !is.null(proof)
   fail <- function() pairwise_native_batch_error("the verified retry eligibility response")
+  if (anthropic && (!identical(data[["create_proof_sha256"]], proof$create_proof_sha256) ||
+      length(jobs) != 1L ||
+      !pairwise_batch_same(jobs[[1L]], proof$acceptance, "submission_id") ||
+      !identical(jobs[[1L]][["remote_id"]], proof$acceptance$create_receipt$remote_id))) fail()
   if (!pairwise_batch_same(data, cut, c("source_manifest_sha256", "bundle_id", "audit_manifest_sha256")) ||
       !pairwise_batch_array(data[["requests"]]) || length(data$requests) != length(links)) fail()
   ids <- function(rows, field) vapply(rows, `[[`, "", field)
   requests <- data$requests
   if (!all(vapply(requests, function(row) backend_json_object(row) &&
-      identical(row[["schema_version"]], 1L) && pairwise_id(row[["request_uid"]]) &&
+      (anthropic || identical(row[["schema_version"]], 1L)) && pairwise_id(row[["request_uid"]]) &&
       pairwise_string(row[["reason"]]), logical(1L)))) fail()
   idx <- match(ids(requests, "request_uid"), ids(links, "request_uid"))
   if (anyNA(idx) || anyDuplicated(idx)) fail()
@@ -182,10 +226,18 @@ pairwise_inspect_batch_retry <- function(backend, args, ref, cut, links, jobs, r
   for (i in seq_along(requests)) {
     row <- requests[[i]]
     link <- links[[idx[[i]]]]
-    if (!pairwise_batch_same(row, link, c("member_key", "shard_id")) ||
+    if (!pairwise_batch_same(row, link, "member_key") ||
         !identical(row[["original_attempt_id"]], link$attempt_id) ||
-        !identical(row[["task_ids"]], list(link$task_id)) ||
-        !identical(row[["submission_id"]], jobs_by_shard[[link$shard_id]][["submission_id"]]) ||
+        !identical(row[["task_ids"]], list(link$task_id))) fail()
+    job <- jobs_by_shard[[link$shard_id]]
+    if (anthropic) {
+      if (!identical(link$shard_id, proof$acceptance$shard_id) ||
+          !row$reason %in% c("verified_expiration", "successful", "other_provider_outcome",
+                            "missing_member_evidence", "original_source_unverified", "retry_slot_used")) fail()
+      requests[[i]]$submission_id <- job$submission_id
+      if (identical(row$reason, "verified_expiration")) requests[[i]]$failure_category <- "batch_expired"
+    } else if (!pairwise_batch_same(row, link, "shard_id") ||
+        !identical(row[["submission_id"]], job[["submission_id"]]) ||
         (row$reason == "verified_expiration" &&
          !identical(row[["failure_category"]], "batch_expired"))) fail()
   }
@@ -202,17 +254,25 @@ pairwise_inspect_batch_retry <- function(backend, args, ref, cut, links, jobs, r
     eligible = eligible, dispatch_ready = eligible & ready)
 }
 
-pairwise_batch_retry_error <- function(report, status) {
+pairwise_batch_retry_error <- function(report, status, key_name) {
   # Surface only reviewed, content-free backend guidance.
   message <- report$error$message
   known <- c(
     "Collect and verify all original OpenAI Batch waves before retrying",
     "Reconcile and collect the existing OpenAI Batch retry before starting another",
     "Select fewer request UIDs to fit the retry within one sealed OpenAI Batch job",
-    "OpenAI Batch retry requires verified expiration for every selected request"
+    "OpenAI Batch retry requires verified expiration for every selected request",
+    "Anthropic Batch retry requires verified expiration for every selected request",
+    "Anthropic Batch retry slot already belongs to a different retry command",
+    "Anthropic Batch retry authorization no longer matches the saved evidence",
+    "Anthropic Batch retry ended before attempt registration",
+    "Anthropic Batch retry requires its projected original create"
   )
-  if (identical(report$error$category, "retry_account_unverified")) {
-    message <- "Use the original OPENAI_API_KEY for this Batch retry."
+  if (identical(report$error$category, "retry_account_unverified") ||
+      (identical(key_name, "ANTHROPIC_API_KEY") && identical(report$error$category, "validation") &&
+       message %in% c("Haiku Batch requires its original ANTHROPIC_API_KEY",
+                      "Sonnet Batch requires its original ANTHROPIC_API_KEY"))) {
+    message <- sprintf("Use the original %s for this Batch retry.", key_name)
   } else if (!message %in% known) {
     pairwise_backend_command_error("batch retry", status, report$error$category)
   }
@@ -220,7 +280,7 @@ pairwise_batch_retry_error <- function(report, status) {
                       command = "batch retry", exit_status = status, category = report$error$category))
 }
 
-pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, request_uids) {
+pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, request_uids, proof) {
   data <- report$data
   fail <- function() pairwise_native_batch_error("the linked Batch retry response")
   counts <- c("eligible_requests", "selected_requests", "retried_requests",
@@ -236,14 +296,20 @@ pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, r
       data$successful_requests + data$remaining_failed_requests != data$selected_requests) fail()
 
   receipt <- data[["create_receipt"]]
-  if (!all(vapply(data$original_jobs, function(job) identical(job$state, "accepted"), logical(1L))) ||
-      data$batch$jobs <= length(data$original_jobs)) fail()
-  originals <- vapply(data$original_jobs, function(job) job$acceptance$submission_id, "")
+  if (is.null(proof)) {
+    if (!all(vapply(data$original_jobs, function(job) identical(job$state, "accepted"), logical(1L)))) fail()
+    originals <- lapply(data$original_jobs, function(job) job$acceptance$create_receipt)
+  } else {
+    if (!identical(data[["create_proof_sha256"]], proof$create_proof_sha256) ||
+        !identical(data$batch$jobs, 2L) || data$batch$accepted_jobs < 1L) fail()
+    originals <- list(proof$acceptance$create_receipt)
+  }
+  if (data$batch$jobs <= length(originals)) fail()
   if (identical(report$status, "ok")) {
     if (!pairwise_batch_accepted_receipt(receipt) || !identical(receipt$schema_version, 1L) ||
-        receipt$instance_id %in% originals || data$batch$accepted_jobs <= length(originals) ||
-        any(vapply(data$original_jobs, function(job) {
-          identical(receipt$remote_id, job$acceptance$create_receipt$remote_id)
+        data$batch$accepted_jobs <= length(originals) ||
+        any(vapply(originals, function(original) {
+          identical(receipt$instance_id, original$instance_id) || identical(receipt$remote_id, original$remote_id)
         }, logical(1L))) || data$retried_requests != data$selected_requests) fail()
   } else if (!is.null(receipt) || data$retried_requests != 0L) fail()
 }
