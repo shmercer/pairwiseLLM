@@ -8,5 +8,6 @@ snapshot <- function(path) {
 before <- snapshot(s$ref$store)
 cut <- verify_pairwise_batch_result_cut(s$ref,saved$bundle,console)
 b <- import_pairwise_batch_results(s$pairs,executable=console,reference=s$ref,result_cut=cut)
-stopifnot(identical(saved$model,b$model), identical(before,snapshot(s$ref$store)))
+stopifnot(identical(saved$model,b$model), identical(saved$scientific, b$scientific),
+  identical(saved$usage, pairwise_request_usage(b)), identical(before,snapshot(s$ref$store)))
 cat('FRESH_NAMED_V4_STORE_UNCHANGED\n')

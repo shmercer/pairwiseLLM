@@ -4,7 +4,7 @@
 #'   retained outside the store with the original R schedule.
 #' @param executable Installed console from the `openai_comparative_ordinary`,
 #'   `openai_comparative_original_waves`, `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
-#'   or `gemini_comparative_batch_ordinary`
+#'   or `gemini_comparative_batch_study_controls`
 #'   wheel in the package compatibility record. With `NULL`, use the discovery
 #'   order in [pairwisellm_backend()].
 #'   Verify the wheel digest at installation.
@@ -32,8 +32,11 @@
 #'
 #'   For the configured Gemini role set `GOOGLE_API_KEY` or `GEMINI_API_KEY`
 #'   (Google takes precedence). The key must be present before the permanent
-#'   submission claim is created. A claimed run cannot be submitted again;
-#'   after interruption, collection recovers the original retained receipt
+#'   submission claim is created. The current Gemini study build also verifies
+#'   the original sealed preparation offline before R can create the claim.
+#'   This proof is required for earlier #244 preparations as well.
+#'   A claimed run cannot be submitted again.
+#'   After interruption, collection recovers the original retained receipt
 #'   without creating a new job. An uncertain create stays unresolved.
 #'   Use the same original credential for collection.
 #'
@@ -68,15 +71,23 @@
 submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   anthropic <- pairwise_is_anthropic_batch(ref)
-  gemini <- identical(ref$backend, read_backend_pin()$gemini_comparative_batch_ordinary)
   pin <- read_backend_pin()
+  gemini <- pairwise_is_ordinary_gemini_batch(ref, pin)
   openai_role <- pairwise_openai_batch_role(ref, pin)
   waves <- pairwise_openai_waves_reference(ref, pin)
   if (gemini) {
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
-    checked <- pairwise_check_batch_backend_identity(executable, pin, "gemini_comparative_batch_ordinary", "Gemini comparative Batch")
+    checked <- pairwise_check_batch_backend_identity(executable, pin,
+      pairwise_gemini_batch_roles(), "Gemini comparative Batch submission")
     chosen <- checked$pin
     backend <- checked$backend
+    config <- file.path(ref$store, "pairwise-batch-config.json")
+    claim <- file.path(ref$store, ".pairwise-gemini-submit-attempted")
+    already_attempted <- function() {
+      pairwise_config_error("reference", "submission was already attempted; collect the original run")
+    }
+    if (dir.exists(claim)) already_attempted()
+    pairwise_verify_gemini_batch_preparation(backend, ref, config)
   } else if (anthropic) {
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
     checked <- pairwise_check_anthropic_batch_backend(executable, pin, ref)
@@ -114,11 +125,8 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
   args <- c("batch", "submit", target$args)
   if (gemini) {
     env <- pairwise_gemini_batch_env()
-    claim <- file.path(ref$store, ".pairwise-gemini-submit-attempted")
-    if (!dir.create(claim, mode = "0700", showWarnings = FALSE)) {
-      pairwise_config_error("reference", "submission was already attempted; collect the original run")
-    }
-    args <- c(args, paste0("--config=", file.path(ref$store, "pairwise-batch-config.json")),
+    if (!dir.create(claim, mode = "0700", showWarnings = FALSE)) already_attempted()
+    args <- c(args, paste0("--config=", config),
               paste0("--gemini-developer-seal=", ref$source_manifest_sha256))
   }
   process <- tryCatch(

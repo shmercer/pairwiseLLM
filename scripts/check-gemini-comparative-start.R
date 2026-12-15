@@ -1,14 +1,36 @@
 args <- commandArgs(TRUE); root <- args[1]; console <- args[2]; src <- args[3]
+model <- args[[6L]]
+effort <- if (nzchar(args[[7L]])) args[[7L]]
+capture <- args[[8L]]
 library(pairwiseLLM)
 input <- file.path(root, 'items.jsonl'); schedule <- file.path(root, 'pairs.jsonl')
 write_pairwise_responses(data.frame(item_id=c('001','002'), text=c('First invented essay.', 'Second invented essay.')), input)
 pairs <- data.frame(pair_id='01',pair_uid=c('001','002','003'),left_item_id='001',right_item_id='002',trait_id='overall_writing_quality',source_pair_uid=c(NA,'001','001'),repetition_index=c(0L,0L,1L),is_reversal=c(FALSE,TRUE,FALSE)); pairs$presented_order <- list(c('001','002'),c('002','001'),c('001','002'))
 write_pairwise_pairs(pairs, schedule)
-criteria <- file.path(root, 'criteria.yaml'); template <- file.path(root, 'template.txt')
+criteria_dir <- file.path(root, "criteria")
+stopifnot(dir.create(criteria_dir))
+criteria <- file.path(criteria_dir, 'criteria.yaml'); template <- file.path(root, 'template.txt')
 stopifnot(file.copy(file.path(src,'tests/testthat/fixtures/compare-batch-350/criteria_13_traits.yaml'), criteria), file.copy(file.path(src,'tests/testthat/fixtures/compare-batch-350/cj_13_independent_score_only.txt'), template))
-spec <- pairwise_spec('gemini','models.generate_content','gemini-3.5-flash-lite', input,criteria,schedule,prompt=pairwise_prompt(file=template,structured_output='native',native_mechanism='gemini.generate_content.response_json_schema',output_order='together'),generation=pairwise_generation(max_output_tokens=2048L),execution=pairwise_execution(mode='batch_native',cache_policy='off',explanations=FALSE,grouping='independent'),capture='full',allow_ties=FALSE)
+spec <- pairwise_spec("gemini", "models.generate_content", model, input, criteria, schedule,
+  prompt = pairwise_prompt(file = template, structured_output = "native", output_order = "together",
+    native_mechanism = "gemini.generate_content.response_json_schema"),
+  generation = pairwise_generation(max_output_tokens = 2048L, effort = effort),
+  execution = pairwise_execution(mode = "batch_native", cache_policy = "off",
+    explanations = FALSE, grouping = "independent"), capture = capture, allow_ties = FALSE)
 a <- prepare_pairwise_batch(spec,pairs,'001',file.path(root,'store'),console,backend_pin='gemini_comparative_batch_ordinary'); ref <- a$reference
 saveRDS(list(ref=ref,pairs=pairs),file.path(root,'saved.rds'))
+if (!is.null(effort)) {
+  stopifnot(identical(ref$backend$commit, "d4384b488010295452b4d872d2d2c8d458d1d2c8"))
+  if (capture == "full") {
+    preview <- preview_pairwise(spec, "002", executable = console, prepared = TRUE)$data$requests[[1L]]
+    stopifnot(identical(preview$choice_alias_map$winner_id, c(essay_01 = "002", essay_02 = "001")),
+      identical(preview$body$generationConfig$thinkingConfig, list(thinkingLevel = toupper(effort))))
+  }
+  offline <- file.path(root, "offline")
+  refused <- tryCatch(prepare_pairwise_batch(spec, pairs, "002", offline, console),
+    error = identity)
+  stopifnot(inherits(refused, "pairwisellm_invalid_spec"), !file.exists(offline))
+}
 snapshot <- function(path) {
   paths <- sort(list.files(path, all.files=TRUE, recursive=TRUE, no..=TRUE, full.names=TRUE))
   setNames(vapply(paths, function(p) digest::digest(p, algo='sha256', file=TRUE), ''), paths)

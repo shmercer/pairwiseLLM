@@ -12,7 +12,7 @@ retained outside the store with the original R schedule.}
 
 \item{executable}{Installed console from the \code{openai_comparative_ordinary},
 \code{openai_comparative_original_waves}, \code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
-or \code{gemini_comparative_batch_ordinary}
+or \code{gemini_comparative_batch_study_controls}
 wheel in the package compatibility record. With \code{NULL}, use the discovery
 order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
 Verify the wheel digest at installation.}
@@ -48,8 +48,11 @@ and scientific import. Earlier supported references can be reopened directly.
 
 For the configured Gemini role set \code{GOOGLE_API_KEY} or \code{GEMINI_API_KEY}
 (Google takes precedence). The key must be present before the permanent
-submission claim is created. A claimed run cannot be submitted again;
-after interruption, collection recovers the original retained receipt
+submission claim is created. The current Gemini study build also verifies
+the original sealed preparation offline before R can create the claim.
+This proof is required for earlier #244 preparations as well.
+A claimed run cannot be submitted again.
+After interruption, collection recovers the original retained receipt
 without creating a new job. An uncertain create stays unresolved.
 Use the same original credential for collection.
 

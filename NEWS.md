@@ -1,5 +1,9 @@
 # pairwiseLLM (development version)
 
+* Configured Gemini Developer comparative Batch supports optional thinking
+  on Flash-Lite and Flash. The reviewed shared JudgmentLLM build verifies
+  the original sealed preparation offline before R claims submission
+  (#352, #349).
 * On Pop!_OS, use the shared JudgmentLLM #239 wheel to verify or import a
   saved V3 Haiku comparative Messages Batch audit from a run prepared with
   the #219 wheel (#397).
