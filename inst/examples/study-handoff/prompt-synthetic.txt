@@ -1,0 +1,12 @@
+Compare the two essays about whether online experiences can replace travel.
+Choose the essay that better satisfies the supplied criterion.
+
+{{ criterion }}
+
+{{ output_instructions }}
+
+First essay:
+{{ first_response }}
+
+Second essay:
+{{ second_response }}
