@@ -6,6 +6,8 @@
 #'   package compatibility record. Use `openai_comparative_ordinary` for
 #'   single-job OpenAI collection on the earlier pin and
 #'   `openai_comparative_original_waves` for its saved references. Use
+#'   `openai_comparative_wave_wait` for preparations made with that pin and
+#'   to enable wave advancement. Use
 #'   `anthropic_comparative_lifecycle` for Anthropic collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_study_controls` for configured
 #'   Gemini Developer collection (or `gemini_comparative_batch_ordinary` for
@@ -13,7 +15,8 @@
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
 #'   With `NULL`, use the discovery order in [pairwisellm_backend()].
 #' @param wait_seconds Optional finite overall wait in seconds, greater than
-#'   zero and at most 86,400. With `NULL`, collect in one pass.
+#'   zero and at most 86,400. With `NULL`, collect in one pass, or wait up to
+#'   86,400 seconds with `advance_waves = TRUE`.
 #' @param poll_interval_seconds Positive polling interval in seconds for an
 #'   overall wait. JudgmentLLM uses a minimum interval of 30 seconds.
 #' @param deadline_seconds Positive time limit per pass in seconds, at most 30.
@@ -30,6 +33,10 @@
 #' @param create_proof For Anthropic Messages, the complete `data$create_proof`
 #'   saved from [submit_pairwise_batch()], or the complete proof returned by
 #'   [recover_pairwise_batch_receipt()].
+#' @param advance_waves Logical. Set to `TRUE` to allow billable starts of
+#'   eligible original jobs during the wait. Requires a sealed OpenAI
+#'   Responses wave run prepared with `openai_comparative_wave_wait` and a
+#'   verified first create receipt from [submit_pairwise_batch()].
 #' @return A list with the original `reference`, `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 means pending or incomplete work.
@@ -63,9 +70,13 @@
 #'   Explicit thinking, separate explanation orders, retry and remote
 #'   cancellation are outside this route. Progress covers collection only.
 #'
-#'   For partitioned OpenAI, collection reads already accepted jobs. Use
-#'   [resume_pairwise_batch()] to authorize the next eligible original job.
-#'   A bounded wait polls accepted jobs. A one-pass call collects ready
+#'   By default, partitioned OpenAI collection and wait read accepted jobs.
+#'   With `advance_waves = TRUE`, JudgmentLLM verifies and retains the
+#'   original job's receipts and results before releasing capacity. It
+#'   starts eligible original jobs only within the remaining wait budget.
+#'   Missing evidence and uncertain uploads or creates hold capacity.
+#'   [resume_pairwise_batch()] authorizes a separate pass advancing up to
+#'   one eligible original job. A one-pass collection reads ready
 #'   sources. Progress appears as R messages with elapsed time and available
 #'   local counts. During a wait, JudgmentLLM can report at most once per
 #'   10 seconds between start and completion. Poll intervals and wait limits
@@ -82,10 +93,12 @@
 collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = NULL,
                                    poll_interval_seconds = 30, deadline_seconds = 30,
                                    max_result_rows = 128L, credential = c("keyring", "ordinary"),
-                                   progress = NULL, pairs = NULL, create_proof = NULL) {
+                                   progress = NULL, pairs = NULL, create_proof = NULL,
+                                   advance_waves = FALSE) {
   credential_supplied <- !missing(credential)
   credential <- match.arg(credential)
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
+  advance_waves <- pairwise_value(advance_waves, "logical", "advance_waves")
   if (!is.null(wait_seconds) &&
       (!pairwise_number(wait_seconds) || wait_seconds <= 0 || wait_seconds > 86400)) {
     pairwise_config_error("wait_seconds", "supply NULL or a positive wait of at most 86,400 seconds")
@@ -102,8 +115,11 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
-  waves <- pairwise_openai_waves_reference(ref, pin)
   openai_role <- pairwise_openai_batch_role(ref, pin)
+  waves <- openai_role %in% pairwise_openai_wave_roles
+  if (advance_waves && !identical(openai_role, "openai_comparative_wave_wait")) {
+    pairwise_config_error("advance_waves", "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait")
+  }
   keyring <- identical(credential, "keyring") && !waves
   if (waves && credential_supplied && identical(credential, "keyring")) {
     pairwise_config_error("credential", "use ordinary for this OpenAI Batch reference")
@@ -153,13 +169,23 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     proof <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version, target, create_proof)
     expected <- paste0("--expected-create-proof-sha256=", proof$create_proof_sha256)
   } else if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest, waves = waves)
+  if (advance_waves) {
+    if (is.null(target$manifest[["ordinary_partition"]])) {
+      pairwise_config_error("advance_waves", "use a sealed OpenAI Responses wave run")
+    }
+    if (is.null(target$status$data$original_jobs[[1L]][["acceptance"]])) {
+      pairwise_config_error("advance_waves", "submit the original run first and verify its first create receipt with pairwise_batch_status()")
+    }
+    wait_seconds <- wait_seconds %||% 86400
+  }
   stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   seal <- if (keyring) paste0("--openai-keyring-seal=", ref$source_manifest_sha256)
   args <- c("batch", "collect", target$args, seal, expected,
             "--deadline-seconds", pairwise_encode_json(deadline_seconds),
             "--max-result-rows", as.character(max_result_rows))
   if (!is.null(wait_seconds)) {
-    args <- c(args, "--wait", "--wait-seconds", pairwise_encode_json(wait_seconds),
+    args <- c(args, "--wait", if (advance_waves) "--advance-waves",
+              "--wait-seconds", pairwise_encode_json(wait_seconds),
               "--poll-interval-seconds", pairwise_encode_json(poll_interval_seconds))
   }
   if (stream) args <- c(args, "--progress-jsonl")
@@ -174,6 +200,14 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   # Allow the CLI to finish publishing its bounded pass and control response.
   timeout <- (wait_seconds %||% deadline_seconds) + 30
   reader <- if (stream) pairwise_batch_progress_reader()
+  lost <- function(e) {
+    if (!advance_waves) stop(e)
+    stop(errorCondition(
+      paste("The Batch wave wait response is unavailable.",
+            "Use pairwise_batch_status() with the original reference before continuing the run."),
+      class = "pairwisellm_batch_wave_wait_response_lost", reference = ref
+    ))
+  }
   process <- if (gemini) {
     run_backend_process(backend$executable, args, timeout = timeout,
                         gemini_env = pairwise_gemini_batch_env(), stderr_callback = reader)
@@ -181,10 +215,14 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     run_backend_process(backend$executable, args, timeout = timeout,
                         anthropic_key = key, stderr_callback = reader)
   } else {
-    run_backend_process(backend$executable, args, timeout = timeout, openai_key = key,
-                        openai_batch_keyring = keyring, stderr_callback = reader)
+    tryCatch(
+      run_backend_process(backend$executable, args, timeout = timeout, openai_key = key,
+                          openai_batch_keyring = keyring, stderr_callback = reader),
+      pairwisellm_backend_process_error = lost
+    )
   }
-  report <- pairwise_native_batch_control(process, "batch collect", ref, target)
+  report <- tryCatch(pairwise_native_batch_control(process, "batch collect", ref, target),
+                     pairwisellm_invalid_backend_control = lost)
   if (anthropic) {
     echo <- report$data[["create_proof_sha256"]]
     if (!(is.null(echo) && identical(report$status, "partial")) &&

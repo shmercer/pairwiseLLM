@@ -14,7 +14,8 @@ collect_pairwise_batch(
   credential = c("keyring", "ordinary"),
   progress = NULL,
   pairs = NULL,
-  create_proof = NULL
+  create_proof = NULL,
+  advance_waves = FALSE
 )
 }
 \arguments{
@@ -25,6 +26,8 @@ retained outside the store with the original R schedule.}
 package compatibility record. Use \code{openai_comparative_ordinary} for
 single-job OpenAI collection on the earlier pin and
 \code{openai_comparative_original_waves} for its saved references. Use
+\code{openai_comparative_wave_wait} for preparations made with that pin and
+to enable wave advancement. Use
 \code{anthropic_comparative_lifecycle} for Anthropic collection (or the earlier ordinary or recovery console for compatible
 saved references), \code{gemini_comparative_batch_study_controls} for configured
 Gemini Developer collection (or \code{gemini_comparative_batch_ordinary} for
@@ -33,7 +36,8 @@ or \code{openai_comparative_progress} for sealed POSIX collection with progress.
 With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
 \item{wait_seconds}{Optional finite overall wait in seconds, greater than
-zero and at most 86,400. With \code{NULL}, collect in one pass.}
+zero and at most 86,400. With \code{NULL}, collect in one pass, or wait up to
+86,400 seconds with \code{advance_waves = TRUE}.}
 
 \item{poll_interval_seconds}{Positive polling interval in seconds for an
 overall wait. JudgmentLLM uses a minimum interval of 30 seconds.}
@@ -57,6 +61,11 @@ and configured Gemini Developer.}
 \item{create_proof}{For Anthropic Messages, the complete \code{data$create_proof}
 saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or the complete proof returned by
 \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}.}
+
+\item{advance_waves}{Logical. Set to \code{TRUE} to allow billable starts of
+eligible original jobs during the wait. Requires a sealed OpenAI
+Responses wave run prepared with \code{openai_comparative_wave_wait} and a
+verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.}
 }
 \value{
 A list with the original \code{reference}, \code{collection_backend}
@@ -97,9 +106,13 @@ A V4 named audit can be reopened, but is not a registered settled cut.
 Explicit thinking, separate explanation orders, retry and remote
 cancellation are outside this route. Progress covers collection only.
 
-For partitioned OpenAI, collection reads already accepted jobs. Use
-\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} to authorize the next eligible original job.
-A bounded wait polls accepted jobs. A one-pass call collects ready
+By default, partitioned OpenAI collection and wait read accepted jobs.
+With \code{advance_waves = TRUE}, JudgmentLLM verifies and retains the
+original job's receipts and results before releasing capacity. It
+starts eligible original jobs only within the remaining wait budget.
+Missing evidence and uncertain uploads or creates hold capacity.
+\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} authorizes a separate pass advancing up to
+one eligible original job. A one-pass collection reads ready
 sources. Progress appears as R messages with elapsed time and available
 local counts. During a wait, JudgmentLLM can report at most once per
 10 seconds between start and completion. Poll intervals and wait limits

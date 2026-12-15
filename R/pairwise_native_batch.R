@@ -42,6 +42,8 @@
 #'   with full capture, the same 2,048-token cap, a criteria data frame or
 #'   document, and the `"pairwise_forced_choice"` preset or a template file.
 #'   JudgmentLLM seals one or more original jobs from the scheduled requests.
+#'   Use `"openai_comparative_wave_wait"` for the same preparation with
+#'   optional advancement during a bounded wait in [collect_pairwise_batch()].
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
@@ -88,10 +90,10 @@
 prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL,
                                    backend_pin = c("default", "openai_comparative_ordinary",
                                                    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
-                                                   "openai_comparative_original_waves")) {
+                                                   "openai_comparative_original_waves", "openai_comparative_wave_wait")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
-  waves <- identical(role, "openai_comparative_original_waves")
+  waves <- role %in% pairwise_openai_wave_roles
   openai <- identical(role, "openai_comparative_ordinary") || waves
   gemini <- identical(role, "gemini_comparative_batch_ordinary")
   wire <- pairwise_spec_wire(spec)
