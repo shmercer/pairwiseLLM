@@ -10,8 +10,8 @@ recover_pairwise_batch_receipt(reference, executable = NULL)
 \item{reference}{The original reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}},
 saved outside the execution store before submission.}
 
-\item{executable}{Installed console from the \code{anthropic_comparative_lifecycle}
-wheel or the earlier \code{anthropic_comparative_create_proof_recovery} wheel
+\item{executable}{Installed console from the saved retry or lifecycle pin,
+or the earlier \code{anthropic_comparative_create_proof_recovery} wheel
 for compatible saved references. With \code{NULL}, use the discovery order in
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}. Verify the wheel digest at installation.}
 }

@@ -53,11 +53,13 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
             is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0)
-  if (!is.null(openai_key)) {
+  if (!is.null(openai_key) || !is.null(anthropic_key)) {
     operation <- paste(args[1:2], collapse = " ")
     retry <- identical(operation, "batch retry") && !"--inspect" %in% args &&
       sum(grepl("^--retry-id=[0-9a-f]{64}$", args)) == 1L &&
       sum(grepl("^--bundle-id=[0-9a-f]{64}$", args)) == 1L
+  }
+  if (!is.null(openai_key)) {
     stopifnot(retry || operation %in% c("runs start", "batch submit", "batch collect", "batch resume"),
               !any(startsWith(args, "--openai-keyring-seal")),
               !any(startsWith(args, "--openai-study-seal")),
@@ -68,9 +70,9 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
               any(grepl("^--openai-keyring-seal=[0-9a-f]{64}$", args)))
   }
   if (!is.null(anthropic_key)) {
-    stopifnot(identical(args[1:2], c("batch", "submit")) ||
-                (identical(args[1:2], c("batch", "collect")) &&
-                 any(grepl("^--expected-create-proof-sha256=[0-9a-f]{64}$", args))),
+    stopifnot(identical(operation, "batch submit") ||
+                ((retry || identical(operation, "batch collect")) &&
+                 sum(grepl("^--expected-create-proof-sha256=[0-9a-f]{64}$", args)) == 1L),
               !any(startsWith(args, "--anthropic-study-seal")),
               is.null(openai_key), !openai_batch_keyring, !length(gemini_env),
               pairwise_string(anthropic_key), nzchar(anthropic_key))

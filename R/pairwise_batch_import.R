@@ -20,7 +20,9 @@
 #'   Use the original preparation's `"openai_comparative_original_waves"` or
 #'   `"openai_comparative_wave_wait"` or `"openai_comparative_wave_retry"` pin to publish a partial or final named
 #'   OpenAI audit and its crosswalk.
-#'   Use `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
+#'   Use `"anthropic_comparative_expiration_retry"` to publish named cuts
+#'   for a saved Anthropic run on the retry pin. Use
+#'   `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
 #'   route. Coordinate imports use the saved preparation to select the
 #'   ordinary route by default and verify the installed console for that route.
 #'   Other coordinate imports use the main backend by default. Omit
@@ -84,6 +86,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                           executable = NULL, research_dir = NULL, include_audit = TRUE,
                                           backend_pin = c("default", "openai_comparative_ordinary",
                                                           "anthropic_comparative_ordinary",
+                                                          "anthropic_comparative_expiration_retry",
                                                           "openai_comparative_original_waves",
                                                           "openai_comparative_wave_wait",
                                                           "openai_comparative_wave_retry"),
@@ -132,7 +135,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the sealed preparation")
     }
     ref <- NULL
-    if (backend_pin %in% c("default", "anthropic_comparative_ordinary", pairwise_openai_wave_roles) &&
+    anthropic_roles <- c("anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry")
+    if (backend_pin %in% c("default", anthropic_roles, pairwise_openai_wave_roles) &&
         file.exists(file.path(pairwise_os_path(store), "pairwise-batch.json"))) {
       ref <- tryCatch(pairwise_read_native_batch_ref(store),
                       pairwisellm_unverified_native_batch = function(e) NULL)
@@ -142,6 +146,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
         backend_pin <- "openai_comparative_ordinary"
       } else if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
         backend_pin <- "gemini_comparative_batch_ordinary"
+      } else if (pairwise_is_anthropic_retry_batch(ref, pin)) {
+        backend_pin <- "anthropic_comparative_expiration_retry"
       } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
         backend_pin <- "anthropic_comparative_ordinary"
       }
@@ -156,16 +162,22 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       pairwise_native_batch_error("the original OpenAI import reference")
     }
     ordinary <- waves || identical(backend_pin, "openai_comparative_ordinary")
-    anthropic <- identical(backend_pin, "anthropic_comparative_ordinary")
+    anthropic <- backend_pin %in% anthropic_roles
+    anthropic_retry <- identical(backend_pin, "anthropic_comparative_expiration_retry")
+    if (anthropic_retry && (!pairwise_is_anthropic_retry_batch(ref, pin) ||
+        !identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256))) {
+      pairwise_native_batch_error("the original Anthropic Batch retry reference")
+    }
     gemini <- identical(backend_pin, "gemini_comparative_batch_ordinary")
     checked <- if (anthropic) {
-      pairwise_check_anthropic_batch_backend(executable, pin, ref)
+      pairwise_check_anthropic_batch_backend(executable, pin, ref, retry = anthropic_retry)
     } else if (gemini) pairwise_check_gemini_batch_backend(executable, pin, ref)
     backend <- switch(backend_pin,
       openai_comparative_wave_retry = ,
       openai_comparative_wave_wait = ,
       openai_comparative_original_waves = ,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin, backend_pin),
+      anthropic_comparative_expiration_retry = ,
       anthropic_comparative_ordinary = checked$backend,
       gemini_comparative_batch_ordinary = checked$backend,
       pairwisellm_backend(executable))

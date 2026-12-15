@@ -9,7 +9,9 @@
 #'   `openai_comparative_wave_wait` for preparations made with that pin and
 #'   to enable wave advancement, or `openai_comparative_wave_retry` to also
 #'   collect linked retries authorized by [retry_pairwise_batch()]. Use
-#'   `anthropic_comparative_lifecycle` for Anthropic collection (or the earlier ordinary or recovery console for compatible
+#'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
+#'   retry pin. Use `anthropic_comparative_lifecycle` for earlier Anthropic
+#'   collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_study_controls` for configured
 #'   Gemini Developer collection (or `gemini_comparative_batch_ordinary` for
 #'   its earlier preparations), `openai_comparative_collection` for sealed collection
@@ -90,7 +92,9 @@
 #'   local inspection and [import_pairwise_batch_results()] with the original
 #'   schedule to read a verified cut, including after a partial exit.
 #'   Collection can recover verified retry acceptance and read retry outputs.
-#'   Only [retry_pairwise_batch()] authorizes retry dispatch.
+#'   Only [retry_pairwise_batch()] authorizes retry dispatch. On the
+#'   Anthropic retry pin, use the original create proof for collecting both
+#'   the original job and an accepted follow-up.
 #' @seealso [pairwise_batch_status()], [import_pairwise_batch_results()]
 #' @family native comparative Batch
 #' @export

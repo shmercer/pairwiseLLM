@@ -15,8 +15,9 @@ import_pairwise_batch_results(
   research_dir = NULL,
   include_audit = TRUE,
   backend_pin = c("default", "openai_comparative_ordinary",
-    "anthropic_comparative_ordinary", "openai_comparative_original_waves",
-    "openai_comparative_wave_wait", "openai_comparative_wave_retry"),
+    "anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry",
+    "openai_comparative_original_waves", "openai_comparative_wave_wait",
+    "openai_comparative_wave_retry"),
   reference = NULL,
   result_cut = NULL
 )
@@ -56,7 +57,9 @@ OpenAI Responses Luna or Terra study route.
 Use the original preparation's \code{"openai_comparative_original_waves"} or
 \code{"openai_comparative_wave_wait"} or \code{"openai_comparative_wave_retry"} pin to publish a partial or final named
 OpenAI audit and its crosswalk.
-Use \code{"anthropic_comparative_ordinary"} for the bounded Haiku and Sonnet
+Use \code{"anthropic_comparative_expiration_retry"} to publish named cuts
+for a saved Anthropic run on the retry pin. Use
+\code{"anthropic_comparative_ordinary"} for the bounded Haiku and Sonnet
 route. Coordinate imports use the saved preparation to select the
 ordinary route by default and verify the installed console for that route.
 Other coordinate imports use the main backend by default. Omit
