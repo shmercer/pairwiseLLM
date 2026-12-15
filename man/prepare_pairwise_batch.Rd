@@ -33,7 +33,12 @@ pin accepts 1 to 2,048 output tokens and optional adaptive reasoning with
 effort \code{"low"}, \code{"medium"}, \code{"high"}, \code{"xhigh"} or \code{"max"}. Leave
 temperature, top-p and service tier unset. For Anthropic and Gemini, leave
 account scope unset, keep output ordered together, and omit
-\code{strict_capabilities} or set it to \code{FALSE}. Use default concurrency for Gemini.}
+\code{strict_capabilities} or set it to \code{FALSE}. Use default concurrency for Gemini.
+With the reviewed Gemini study build, set \code{effort} in
+\code{\link[=pairwise_generation]{pairwise_generation()}} to request explicit thinking. Flash-Lite supports
+\code{"minimal"}, \code{"low"}, \code{"medium"} and \code{"high"}. Flash supports \code{"low"},
+\code{"medium"} and \code{"high"}. Omission leaves thinking unset. Explicit
+\code{"minimal"} on Flash-Lite or \code{"medium"} on Flash sends its reported default.}
 
 \item{pairs}{The original scientific schedule in the same order and form
 passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the spec's pair source.}
@@ -51,7 +56,9 @@ Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
 original Anthropic create request to 100,000 bytes. When omitted for
 Anthropic, the installed fingerprint selects a reviewed ordinary console.
 Use \code{"gemini_comparative_batch_ordinary"} for a configured Gemini
-Developer job of 1 to 16 comparisons on Linux. Use \code{"default"}
+Developer job of 1 to 16 comparisons on Linux. The earlier #244 build
+can still prepare with thinking omitted. Submission requires the
+reviewed study build with the preparation proof. Use \code{"default"}
 explicitly for the earlier offline preparation path.
 Use \code{"openai_comparative_original_waves"} for ordinary OpenAI Responses
 with full capture, the same 2,048-token cap, a criteria data frame or

@@ -1,30 +1,131 @@
-import json, os, shlex, subprocess, sys, tempfile
+import argparse
+import base64
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 # Installed synthetic runner; its backend fixture blocks network access.
-backend, console, r_library, scratch = map(Path, sys.argv[1:5])
-mode = sys.argv[5] if len(sys.argv) > 5 else 'interrupted'
-assert mode in ('interrupted', 'normal')
+parser = argparse.ArgumentParser(description=__doc__)
+for name in ("backend", "console", "r_library", "scratch"):
+    parser.add_argument(name, type=lambda value: Path(value).resolve())
+parser.add_argument("mode", nargs="?", default="interrupted", choices=("interrupted", "normal", "lost"))
+parser.add_argument("--model", default="gemini-3.5-flash-lite",
+                    choices=("gemini-3.5-flash-lite", "gemini-3.8-flash"))
+parser.add_argument("--effort", default="", choices=("", "minimal", "low", "medium", "high"))
+parser.add_argument("--other-console", type=lambda value: Path(value).resolve(),
+                    help="Check refusal with an older console, or use the newer console for historical recovery.")
+parser.add_argument("--historical-r-library", type=lambda value: Path(value).resolve(),
+                    help="Use the protected R build with the #244 console for the interrupted first send.")
+parser.add_argument("--capture", default="full", choices=("full", "minimal"))
+settings = parser.parse_args()
+backend, console, r_library, scratch = (settings.backend, settings.console, settings.r_library, settings.scratch)
+mode = settings.mode
+if settings.historical_r_library and (mode != "interrupted" or not settings.other_console):
+    parser.error("Historical recovery requires interrupted mode and the newer --other-console.")
 base = Path(__file__).resolve().parent
 source = base.parent
 sys.path.insert(0, str(backend))
 from scripts.gemini_batch_fixture import Service
 
-python = Path(sys.executable)
 root = Path(tempfile.mkdtemp(prefix='pairwise-gemini-', dir=scratch))
 service = Service(root)
-service.set('model', 'models/gemini-3.5-flash-lite')
+service.set('model', f'models/{settings.model}')
 if mode == 'interrupted':
     service.set('configured_cut', 'create')
+elif mode == 'lost':
+    service.set('configured_cut', 'lost_create')
 shim = root / 'fixture.py'
-shim.write_text('''import sys, json, io, contextlib\nfrom pathlib import Path\nsys.path.insert(0, sys.argv.pop(1))\nfrom scripts import gemini_batch_fixture as f\nold = f.Service.request\nasync def request(self, request):\n    response = await old(self, request)\n    if self.get("force_pending") and str(request.url).endswith("/" + f.JOB):\n        body = {"name":f.JOB,"done":False,"metadata":{"model":self.get("model"),"state":"BATCH_STATE_PENDING","inputConfig":{"fileName":f.INPUT},"batchStats":{"requestCount":str(len(self.get("keys")))}}}\n        return f.Response(200, stream=f.Parts(json.dumps(body).encode()))\n    return response\nf.Service.request = request\nroot = Path(sys.argv[2])\nbuffer = io.StringIO()\ntry:\n    with contextlib.redirect_stdout(buffer): f.main()\nfinally:\n    output = buffer.getvalue()\n    sys.stdout.write(output); sys.stdout.flush()\n    try:\n        data = json.loads(output)\n        if data.get('error'): (root / 'last-error.json').write_text(json.dumps(data['error']))\n    except (ValueError, AttributeError): pass\n''')
-wrapper = root / 'console'
-wrapper.write_text('#!/bin/sh\nexec ' + ' '.join(map(shlex.quote, [str(python), str(shim), str(backend), 'configured-cli', str(root), str(console)])) + ' "$@"\n')
-wrapper.chmod(0o755)
-env = {'PATH':'/usr/bin:/bin', 'HOME':str(root), 'R_LIBS_USER':str(r_library)+':'+os.environ.get('R_LIBS_USER',''), 'R_ENVIRON':'/dev/null', 'R_ENVIRON_USER':'/dev/null', 'R_PROFILE':'/dev/null', 'R_PROFILE_USER':'/dev/null', 'LANG':'C.UTF-8'}
+shim.write_text('''
+import contextlib
+import io
+import json
+import os
+import sys
+from pathlib import Path
 
-def run(script, phase=''):
-    p = subprocess.run(['/usr/bin/Rscript','--vanilla',str(base/script),str(root),str(wrapper),str(source),mode,phase], env=env, text=True, capture_output=True, timeout=120)
+sys.path.insert(0, sys.argv.pop(1))
+from scripts import gemini_batch_fixture as f
+
+old = f.Service.request
+
+async def request(self, request):
+    response = await old(self, request)
+    if self.get("force_pending") and str(request.url).endswith("/" + f.JOB):
+        body = {"name": f.JOB, "done": False, "metadata": {
+            "model": self.get("model"), "state": "BATCH_STATE_PENDING",
+            "inputConfig": {"fileName": f.INPUT},
+            "batchStats": {"requestCount": str(len(self.get("keys")))},
+        }}
+        return f.Response(200, stream=f.Parts(json.dumps(body).encode()))
+    return response
+
+f.Service.request = request
+root = Path(sys.argv[2])
+service = f.Service(root)
+command = tuple(sys.argv[4:6])
+proof = command == ("batch", "verify-gemini-preparation")
+if proof:
+    assert "GOOGLE_API_KEY" not in os.environ and "GEMINI_API_KEY" not in os.environ
+    service.set("proof_invocations", (service.get("proof_invocations") or 0) + 1)
+if command == ("batch", "submit"):
+    service.set("submit_invocations", (service.get("submit_invocations") or 0) + 1)
+buffer = io.StringIO()
+
+try:
+    with contextlib.redirect_stdout(buffer):
+        f.main()
+finally:
+    output = buffer.getvalue()
+    try:
+        report = json.loads(output)
+    except (ValueError, AttributeError):
+        report = None
+    if isinstance(report, dict):
+        if report.get("error"):
+            (root / "last-error.json").write_text(json.dumps(report["error"]))
+        if proof and report["status"] == "ok":
+            fault = service.get("proof_fault")
+            if fault:
+                if fault == "run_id":
+                    report[fault] = "wrong-run"
+                elif fault == "source_manifest_sha256":
+                    report["data"][fault] = "0" * 64
+                else:
+                    report["data"][fault] = str(root / "wrong-path")
+                output = json.dumps(report)
+            else:
+                service.set("verified_preparation", report["data"])
+    sys.stdout.write(output)
+    sys.stdout.flush()
+''', encoding="utf-8")
+
+
+def wrap(name, executable):
+    wrapper = root / name
+    wrapper.write_text('#!/bin/sh\nexec ' + shlex.join([
+        str(executable.with_name("python")), "-IB", str(shim), str(backend),
+        "configured-cli", str(root), str(executable),
+    ]) + ' "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    return wrapper
+
+wrapper = wrap("console", console)
+other = wrap("other", settings.other_console) if settings.other_console else None
+collector = other if settings.historical_r_library else wrapper
+origin_library = settings.historical_r_library or r_library
+env = {'PATH':'/usr/bin:/bin', 'HOME':str(root), 'R_ENVIRON':'/dev/null', 'R_ENVIRON_USER':'/dev/null', 'R_PROFILE':'/dev/null', 'R_PROFILE_USER':'/dev/null', 'LANG':'C.UTF-8'}
+
+def run(script, phase='', selected=wrapper, case=root, library=r_library):
+    libraries = os.pathsep.join((str(library), os.environ.get('R_LIBS_USER', '')))
+    p = subprocess.run([
+        '/usr/bin/Rscript', '--vanilla', str(base / script), str(case), str(selected),
+        str(source), mode, phase, settings.model, settings.effort, settings.capture,
+    ], env={**env, "R_LIBS_USER": libraries}, text=True, capture_output=True, timeout=120)
     print(script, phase, p.returncode, p.stdout, p.stderr, flush=True)
     if p.returncode:
         raise SystemExit(p.returncode)
@@ -34,7 +135,7 @@ def unchanged(phase):
     dispatches = service.get('configured_dispatches')
     diagnostic = root / 'last-error.json'
     diagnostic.unlink(missing_ok=True)
-    run('check-gemini-comparative-phase.R', phase)
+    run('check-gemini-comparative-phase.R', phase, selected=collector)
     if phase != 'duplicate':
         assert diagnostic.exists(), phase
         detail = json.loads(diagnostic.read_text())
@@ -48,17 +149,109 @@ def unchanged(phase):
     assert service.get('configured_dispatches') == dispatches, phase
     print('LEDGER_UNCHANGED', phase, before, flush=True)
 
-run('check-gemini-comparative-start.R')
+def snapshot(store):
+    return {path.relative_to(store): hashlib.sha256(path.read_bytes()).hexdigest()
+            if path.is_file() else None for path in store.rglob("*")}
+
+
+def check_upload():
+    (run,) = (root / "store/runs").iterdir()
+    manifest = json.loads((run / "manifest.json").read_bytes())
+    generation = {"max_output_tokens": 2048}
+    if settings.effort:
+        generation["reasoning"] = {"effort": settings.effort}
+    assert manifest["generation"]["settings"] == generation
+    records = {}
+    for path in (run / "objects").glob("*/*"):
+        raw = path.read_bytes()
+        if not raw.startswith(b'{"key":'):
+            continue
+        for row in raw.splitlines(keepends=True):
+            value = json.loads(row)
+            if set(value) == {"key", "request"} and value["key"] in service.get("keys"):
+                records[value["key"]] = row
+    rows = [records[key] for key in service.get("keys")]
+    assert len(rows) == 3 and len(set(rows)) == 3
+    for index, row in enumerate(rows):
+        request = json.loads(row)["request"]
+        assert set(request) == {"contents", "generationConfig"}
+        (message,) = request["contents"]
+        assert message["role"] == "user"
+        (part,) = message["parts"]
+        first, second = ("First", "Second") if index != 1 else ("Second", "First")
+        assert part["text"].index(f"{first} invented essay.") < part["text"].index(f"{second} invented essay.")
+        expected = {
+            "candidateCount": 1,
+            "maxOutputTokens": 2048,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": {
+                "type": "object", "properties": {"winner_id": {"type": "string",
+                                                                  "enum": ["essay_01", "essay_02"]}},
+                "required": ["winner_id"], "propertyOrdering": ["winner_id"],
+                "additionalProperties": False,
+            },
+        }
+        if settings.effort:
+            expected["thinkingConfig"] = {"thinkingLevel": settings.effort.upper()}
+        assert request["generationConfig"] == expected
+    digest = hashlib.sha256(b"".join(rows)).hexdigest()
+    assert base64.b64decode(service.get("digest")).decode() == digest
+    print("EXACT_UPLOAD_SHA256", settings.model, settings.effort or "omitted", digest, flush=True)
+
+
+run('check-gemini-comparative-start.R', library=origin_library)
 assert service.calls() == [] and service.get('configured_dispatches') is None
-run('check-gemini-comparative-phase.R', 'submit')
+store = root / "store"
+before = snapshot(store)
+if settings.effort and other and not settings.historical_r_library:
+    run('check-gemini-comparative-phase.R', 'incompatible-build', selected=other)
+    run('check-gemini-comparative-phase.R', 'replaced-criteria')
+    if settings.capture == "full":
+        run('check-gemini-comparative-phase.R', 'altered-sealed-criteria')
+    for field in ("run_id", "store", "config", "source_manifest_sha256"):
+        service.set("proof_fault", field)
+        run('check-gemini-comparative-phase.R', 'bad-proof')
+    service.set("proof_fault", None)
+    probe = root / "refusal-probe"
+    probe.mkdir()
+    run('check-gemini-comparative-start.R', case=probe)
+    probe_bytes = snapshot(probe / "store")
+    run('check-gemini-comparative-phase.R', 'altered-configuration', case=probe)
+    assert snapshot(probe / "store") == probe_bytes
+assert snapshot(store) == before
+assert service.calls() == [] and service.get('configured_dispatches') is None
+assert service.get('submit_invocations') is None
+run('check-gemini-comparative-phase.R', 'submit', library=origin_library)
 service.set('configured_cut', None)
 assert service.calls() == ['start','finalize','input','create']
+assert service.get('submit_invocations') == 1
+if not settings.historical_r_library:
+    (manifest,) = store.glob("runs/*/manifest.json")
+    assert service.get("verified_preparation") == {
+        "preparation_proof_version": 1,
+        "store": str(store),
+        "config": str(store / "pairwise-batch-config.json"),
+        "source_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    }
+if settings.capture == "full":
+    check_upload()
+if mode == 'lost':
+    unchanged('duplicate')
+    run('check-gemini-comparative-phase.R', 'unresolved', selected=collector)
+    assert service.calls() == ['start','finalize','input','create']
+    assert service.get('configured_dispatches') == 4
+    assert service.get('submit_invocations') == 1
+    raise SystemExit(0)
+operations = list(store.glob('runs/*/batch/operations/*.json'))
+(receipt,) = (path for path in operations
+              if json.loads(path.read_bytes()).get('remote_id') == 'batches/Synthetic_Job')
+original_receipt = receipt.read_bytes()
 for phase in ('duplicate','changed-key','changed-source','both-keys'):
     unchanged(phase)
 service.set('force_pending', True)
 before = service.calls()
 dispatches = service.get('configured_dispatches')
-run('check-gemini-comparative-phase.R', 'pending')
+run('check-gemini-comparative-phase.R', 'pending', selected=collector)
 after = service.calls()
 assert after[:len(before)] == before and after[len(before):] and set(after[len(before):]) == {'job'}
 assert after.count('create') == 1
@@ -66,26 +259,35 @@ assert service.get('configured_dispatches') == dispatches + len(after) - len(bef
 print('PENDING_ORIGINAL_JOB_POLLS', after[len(before):], flush=True)
 service.set('force_pending', False)
 keys = service.get('keys'); rows = []
+usage = {"promptTokenCount": 7, "candidatesTokenCount": 3, "totalTokenCount": 10}
+if settings.effort:
+    usage.update(thoughtsTokenCount=2, totalTokenCount=12)
 for key in keys:
-    rows.append({'key':key,'response':{'candidates':[{'finishReason':'STOP','content':{'role':'model','parts':[{'text':json.dumps({'winner_id':'essay_01'})}]}}],'modelVersion':'gemini-3.5-flash-lite','usageMetadata':{'promptTokenCount':7,'candidatesTokenCount':3,'totalTokenCount':10}}})
+    rows.append({"key": key, "response": {
+        "candidates": [{"finishReason": "STOP", "content": {"role": "model",
+                        "parts": [{"text": json.dumps({"winner_id": "essay_01"})}]}}],
+        "modelVersion": settings.model, "usageMetadata": usage,
+    }})
 service.set('result',''.join(json.dumps(row)+'\n' for row in reversed(rows)))
-run('check-gemini-comparative-finish.R')
+run('check-gemini-comparative-finish.R', selected=collector)
 before = service.calls()
-run('check-gemini-comparative-reopen.R')
+cut_bytes = snapshot(store)
+run('check-gemini-comparative-reopen.R', selected=collector)
+if collector != wrapper:
+    run('check-gemini-comparative-reopen.R', selected=wrapper)
+assert snapshot(store) == cut_bytes
 assert service.calls() == before and before.count('create') == 1
-operations = list((root / 'store').glob('runs/*/batch/operations/*.json'))
-receipts = [p for p in operations if json.loads(p.read_bytes()).get('remote_id') == 'batches/Synthetic_Job']
-assert len(receipts) == 1
-receipt = receipts[0]; original = receipt.read_bytes()
+assert receipt.read_bytes() == original_receipt
 try:
-    value = json.loads(original); value['remote_id'] = 'batches/Synthetic_Mismatch'
+    value = json.loads(original_receipt); value['remote_id'] = 'batches/Synthetic_Mismatch'
     receipt.write_text(json.dumps(value))
     unchanged('receipt-mismatch')
 finally:
-    receipt.write_bytes(original)
-run('check-gemini-comparative-reopen.R')
+    receipt.write_bytes(original_receipt)
+run('check-gemini-comparative-reopen.R', selected=collector)
 assert service.calls() == before
 unchanged('altered-source')
-run('check-gemini-comparative-reopen.R')
+run('check-gemini-comparative-reopen.R', selected=collector)
 assert service.calls() == before
+assert service.get('submit_invocations') == 1
 print('FINAL_LEDGER', service.calls(), flush=True)

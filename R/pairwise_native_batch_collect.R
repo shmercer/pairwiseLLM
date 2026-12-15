@@ -7,8 +7,9 @@
 #'   single-job OpenAI collection on the earlier pin and
 #'   `openai_comparative_original_waves` for its saved references. Use
 #'   `anthropic_comparative_lifecycle` for Anthropic collection (or the earlier ordinary or recovery console for compatible
-#'   saved references), `gemini_comparative_batch_ordinary` for configured
-#'   Gemini Developer collection, `openai_comparative_collection` for sealed collection
+#'   saved references), `gemini_comparative_batch_study_controls` for configured
+#'   Gemini Developer collection (or `gemini_comparative_batch_ordinary` for
+#'   its earlier preparations), `openai_comparative_collection` for sealed collection
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
 #'   With `NULL`, use the discovery order in [pairwisellm_backend()].
 #' @param wait_seconds Optional finite overall wait in seconds, greater than
@@ -108,11 +109,11 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     pairwise_config_error("credential", "use ordinary for this OpenAI Batch reference")
   }
   anthropic <- pairwise_is_anthropic_batch(ref)
-  gemini <- identical(ref$backend, pin$gemini_comparative_batch_ordinary)
+  gemini <- pairwise_is_ordinary_gemini_batch(ref, pin)
   if (gemini) {
     if (keyring || !is.null(create_proof)) pairwise_config_error("credential", "use ordinary for Gemini Batch")
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
-    checked <- pairwise_check_batch_backend_identity(executable, pin, "gemini_comparative_batch_ordinary", "Gemini comparative Batch")
+    checked <- pairwise_check_gemini_batch_backend(executable, pin, ref)
     chosen <- checked$pin
     backend <- checked$backend
   } else if (anthropic) {

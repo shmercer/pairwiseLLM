@@ -138,7 +138,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (backend_pin == "default") {
       if (identical(ref$backend, pin$openai_comparative_ordinary)) {
         backend_pin <- "openai_comparative_ordinary"
-      } else if (identical(ref$backend, pin$gemini_comparative_batch_ordinary)) {
+      } else if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
         backend_pin <- "gemini_comparative_batch_ordinary"
       } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
         backend_pin <- "anthropic_comparative_ordinary"
@@ -154,17 +154,20 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     }
     ordinary <- waves || identical(backend_pin, "openai_comparative_ordinary")
     anthropic <- identical(backend_pin, "anthropic_comparative_ordinary")
-    checked <- if (anthropic) pairwise_check_anthropic_batch_backend(executable, pin, ref)
+    gemini <- identical(backend_pin, "gemini_comparative_batch_ordinary")
+    checked <- if (anthropic) {
+      pairwise_check_anthropic_batch_backend(executable, pin, ref)
+    } else if (gemini) pairwise_check_gemini_batch_backend(executable, pin, ref)
     backend <- switch(backend_pin,
       openai_comparative_original_waves = ,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin, backend_pin),
       anthropic_comparative_ordinary = checked$backend,
-      gemini_comparative_batch_ordinary = pairwise_check_batch_backend_identity(executable, pin, backend_pin, "Gemini comparative Batch")$backend,
+      gemini_comparative_batch_ordinary = checked$backend,
       pairwisellm_backend(executable))
     args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
     report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
     bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
-    reader_pin <- if (anthropic) checked$pin else if (ordinary || identical(backend_pin, "gemini_comparative_batch_ordinary")) pin[[backend_pin]] else pin$backend
+    reader_pin <- if (anthropic || gemini) checked$pin else if (ordinary) pin[[backend_pin]] else pin$backend
     run_status <- report$run_status
     manifest_path <- report$data$manifest_path
   }

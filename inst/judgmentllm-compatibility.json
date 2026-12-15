@@ -235,6 +235,19 @@
     "named_batch_audit_verification_version": 1,
     "result_cut_version": 1
   },
+  "gemini_comparative_batch_study_controls": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Configured Gemini Developer comparative V16 Batch with study thinking, preparation proof and named V4 audit",
+    "commit": "d4384b488010295452b4d872d2d2c8d458d1d2c8",
+    "tree": "a20501cb0181293b5edf5613ba36ad8058c35f17",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "1b6545b212a439881e245f0fd7eff1328dc3cd83d8cf47c5251a2a2a2695a410",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "90015d2e994fdcc0e27a77dff0b85f9fa4d5e94df5bc342196b132e49a21a3a4",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "previous_backends": {
     "grouped_decisions_preparation": {
       "name": "judgmentllm",

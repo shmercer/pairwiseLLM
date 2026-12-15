@@ -26,8 +26,9 @@ package compatibility record. Use \code{openai_comparative_ordinary} for
 single-job OpenAI collection on the earlier pin and
 \code{openai_comparative_original_waves} for its saved references. Use
 \code{anthropic_comparative_lifecycle} for Anthropic collection (or the earlier ordinary or recovery console for compatible
-saved references), \code{gemini_comparative_batch_ordinary} for configured
-Gemini Developer collection, \code{openai_comparative_collection} for sealed collection
+saved references), \code{gemini_comparative_batch_study_controls} for configured
+Gemini Developer collection (or \code{gemini_comparative_batch_ordinary} for
+its earlier preparations), \code{openai_comparative_collection} for sealed collection
 or \code{openai_comparative_progress} for sealed POSIX collection with progress.
 With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
