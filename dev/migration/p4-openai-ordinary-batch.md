@@ -344,3 +344,6 @@ the original sealed collector for 83. Tests 0054 and 0056 passed 301
 import and replay assertions. Source documentation test 0026 passed
 673 assertions with one skip for external tasklist evidence. The four
 affected pkgdown reference pages were built locally from cached assets.
+
+For a compact, researcher-facing synthetic example of the saved-reference
+wave and retry workflow, see [OpenAI Batch: one saved comparative run](../../inst/examples/openai-wave-study/README.md).
