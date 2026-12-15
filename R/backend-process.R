@@ -13,6 +13,29 @@ backend_process_error <- function(message, class, ...) {
   stop(errorCondition(message, class = c(class, "pairwisellm_backend_process_error"), ...))
 }
 
+# Separate arbitrarily fragmented stderr reads into bounded LF-terminated lines.
+backend_stderr_line_reader <- function(render, max_bytes) {
+  pending <- raw()
+  discarding <- FALSE
+  function(bytes) {
+    start <- 1L
+    for (end in c(which(bytes == as.raw(10L)), length(bytes) + 1L)) {
+      size <- end - start
+      if (!discarding && size > 0L) {
+        discarding <<- length(pending) + size > max_bytes
+        pending <<- if (discarding) raw() else c(pending, bytes[seq.int(start, end - 1L)])
+      }
+      if (end <= length(bytes)) {
+        if (!discarding && length(pending)) render(pending)
+        pending <<- raw()
+        discarding <<- FALSE
+      }
+      start <- end + 1L
+    }
+    invisible(NULL)
+  }
+}
+
 # The pinned Jev backend accepts only non-space printable ASCII.
 pairwise_typesafe_start_key_valid <- function(key) {
   pairwise_string(key) && grepl("\\A[!-~]+\\z", key, perl = TRUE, useBytes = TRUE)

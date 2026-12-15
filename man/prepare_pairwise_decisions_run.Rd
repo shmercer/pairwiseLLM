@@ -22,13 +22,15 @@ start_pairwise_decisions_run(
   reference,
   executable = NULL,
   timeout = 300,
-  recover = FALSE
+  recover = FALSE,
+  progress = NULL
 )
 }
 \arguments{
 \item{config}{Path to the original RunSpec V4 file for live or supported
 managed bulk-live Decisions comparisons with explicit \code{pair_presentations}. Use auto grouping
-for OpenAI or Gemini, or single grouping for Gemini or bound Jev.}
+for OpenAI, Gemini or Jev live. Use single grouping for independent
+Gemini or Jev live or managed bulk-live.}
 
 \item{run_id}{Caller-selected unused run ID.}
 
@@ -47,14 +49,19 @@ Gemini Developer Decisions with model \code{gemini-decision-1}. Gemini requires
 the reviewed Gemini build in the compatibility record, installed with its
 \code{google} extra. Single-question live or managed bulk-live uses
 \code{gemini_comparative_decisions_independent}. Use \code{"typesafe"} for Linux,
-ordinary live \verb{jev-1.14.0} Choice with one question per request. Install
-the exact \code{jev_comparative_decisions_live} build with its \code{typesafe} extra.}
+grouped live or independent live or managed bulk-live \verb{jev-1.14.0}
+Choice. Install the exact \code{jev_comparative_decisions_bound} build with
+its \code{typesafe} extra. Grouped managed bulk-live fails before reservation.}
 
 \item{timeout}{Maximum seconds to wait for the paid start command.}
 
-\item{recover}{Set to \code{TRUE} to recover the original Gemini execution after
-a start was recorded. This can send eligible, previously untouched requests
-from the original schedule and incur charges.}
+\item{recover}{Set to \code{TRUE} to recover the original Gemini or current bound
+Jev execution after a start was recorded. This can send eligible,
+previously untouched requests from the original schedule and incur charges.}
+
+\item{progress}{For the current bound Jev build, \code{TRUE} shows lifecycle
+messages and \code{FALSE} suppresses them. The default \code{NULL} shows them in
+interactive R. The backend supplies start and finish events for this route.}
 }
 \value{
 Successful preparation and recovery return verified status, pairs,
@@ -107,17 +114,18 @@ Inspect \code{start_requested} and the backend's
 \code{submission_certainty} and \code{decisions} metadata through
 \code{\link[=pairwise_decisions_status]{pairwise_decisions_status()}}. \code{\link[=recover_pairwise_decisions_run]{recover_pairwise_decisions_run()}} reads the
 same schedule and available audit without executing comparisons.
-For Gemini, \code{recover = TRUE} checks the original start record and reopens
+For Gemini and current bound Jev, \code{recover = TRUE} checks the original start record and reopens
 the original execution with its seal. The backend recovers retained receipts,
 preserves successful attempts and holds ambiguous sends unresolved.
 Use \code{capture = "full"} to retain replayable responses for recovery before
 normalization. With minimal capture, an interruption before normalization
 can leave an outcome unresolved even when physical usage is known.
-Account continuity across Gemini processes is unverified. Use
-\code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} to explicitly save Gemini
-outcomes for scientific import. Jev also uses explicit publication,
-with the original run reference. Jev start is single-use, including after
-an interrupted reply. For OpenAI the start is single-use and
+Account continuity across Gemini and Jev processes is unverified. Use
+\code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} to explicitly save Gemini or
+Jev outcomes for scientific import. Jev publication uses the original run
+reference. Historical Jev references still use their original exact
+\code{jev_comparative_decisions_live} build and single-use start policy.
+For OpenAI the start is single-use and
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} imports recorded outcomes.
 }
 \seealso{

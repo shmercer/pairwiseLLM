@@ -355,3 +355,31 @@ set `PAIRWISELLM_TEST_JUDGMENTLLM` to the console's absolute path and run
 ```sh
 Rscript --vanilla -e 'testthat::test_package("pairwiseLLM", filter = "^(0059|0060)-")'
 ```
+
+## Prepare, recover and reopen Jev Choice
+
+Use the exact `jev_comparative_decisions_bound` wheel from the
+[compatibility record](../../inst/judgmentllm-compatibility.json), installed
+with its `typesafe` extra. On Linux, save the original scientific schedule with
+`write_pairwise_decisions_schedule()` and use its returned presentation path
+in a V4 `typesafe/systemone` spec for `jev-1.14.0`. Set auto grouping with a
+question limit for live, or single grouping for live or managed bulk-live.
+Grouped managed bulk-live is rejected before reserving a run. [JudgmentLLM #250](https://github.com/shmercer/judgmentLLM/pull/250)
+
+Prepare with `prepare_pairwise_decisions_run(..., provider = "typesafe")`.
+Start with `start_pairwise_decisions_run(reference)` and the configured
+`TYPESAFE_API_KEY`. Set `progress = TRUE` to show lifecycle messages in
+scripts. After an interruption, inspect `pairwise_decisions_status(reference)`.
+Use `start_pairwise_decisions_run(reference, recover = TRUE)` to recover
+retained evidence and execute eligible untouched requests from the original
+schedule. Uncertain sends remain held.
+
+Publish a settled cut with `publish_pairwise_decisions_result_cut(reference =
+reference, reference_out = "jev-cut.json")`. Reopen with
+`import_pairwise_decisions_result_cut("jev-cut.json")` using the original store,
+schedule and verified console. The cut preserves the supplied Choice and both
+probabilities. Reported zero confidence can enter the model. Omitted and null
+confidence are retained separately in audit and excluded from the model.
+Use `pairwise_request_usage(cut)` to report usage once per physical request.
+Historical independent live references use the exact installation recorded
+in the reference.

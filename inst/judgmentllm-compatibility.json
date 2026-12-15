@@ -173,6 +173,20 @@
     "preparation_binding_version": 1,
     "handoff_version": 2
   },
+  "jev_comparative_decisions_bound": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "2ada0dea59a82e0fc5405a01a8b33cf6d76ec976",
+    "tree": "f143567b11206caa3328da4a18a8269d57cdf7b7",
+    "source_archive_sha256": "231373eb4ba9ef598288e8a2dfc983d81957d4d8ea33be9581d8e5ec2ffd8e49",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "668334e824ab08dc8fe11ffe94ce5f4a6745b7a99c3df19dab40d52eac00a97a",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "7c05c96c66008415a5bba3fb8c382f5c49811058b94c9b9c2dfe3d572661b221",
+    "preparation_binding_version": 1,
+    "handoff_version": 2
+  },
   "jev_comparative_decisions_live": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

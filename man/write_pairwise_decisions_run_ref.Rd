@@ -35,7 +35,8 @@ manifest.}
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
 Bound Gemini references require the exact \code{gemini_comparative_decisions_live}
 build in the compatibility record. Bound Jev references require the
-exact \code{jev_comparative_decisions_live} build.}
+exact build in their saved reference, either
+\code{jev_comparative_decisions_bound} or historical \code{jev_comparative_decisions_live}.}
 
 \item{reference}{Path to a saved reference file.}
 }
@@ -70,8 +71,8 @@ R session without credentials, the original config or the dispatch inputs.
 Recovery is limited to local inspection and export. It returns planned
 identities and provenance, including for interrupted and partial runs.
 Status and recovery also support bound, grouped RunSpec V4 Gemini
-Developer Decisions and bound single-question Jev with execution mode
-\code{live}. Use the explicit
+Developer Decisions and bound Jev, including the supported independent
+\code{bulk_live} mode. Use the explicit
 \code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} workflow for scientific import.
 }
 \seealso{

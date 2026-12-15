@@ -69,6 +69,18 @@ test_that("the bundled installed-backend contract has the reviewed provenance", 
     preparation_binding_version = 1L,
     handoff_version = 2L
   ))
+  expect_identical(pin$jev_comparative_decisions_bound, list(
+    name = pin$backend$name, version = pin$backend$version,
+    commit = "2ada0dea59a82e0fc5405a01a8b33cf6d76ec976",
+    tree = "f143567b11206caa3328da4a18a8269d57cdf7b7",
+    source_archive_sha256 = "231373eb4ba9ef598288e8a2dfc983d81957d4d8ea33be9581d8e5ec2ffd8e49",
+    uv_lock_sha256 = pin$backend$uv_lock_sha256, wheel = pin$backend$wheel,
+    wheel_sha256 = "668334e824ab08dc8fe11ffe94ce5f4a6745b7a99c3df19dab40d52eac00a97a",
+    installed_identity_version = 1L,
+    package_payload_sha256 = "7c05c96c66008415a5bba3fb8c382f5c49811058b94c9b9c2dfe3d572661b221",
+    preparation_binding_version = 1L,
+    handoff_version = 2L
+  ))
   previous <- pin$backend
   previous$commit <- "f08effdd5a63d312ba125a074ec57838f6da207b"
   previous$wheel_sha256 <- "6777b9cc5486c686af00210beb2b38c1bd2a6fcea7a00ff5d219844cc9d90ccb"

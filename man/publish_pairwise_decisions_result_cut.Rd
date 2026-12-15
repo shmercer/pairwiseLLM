@@ -54,8 +54,8 @@ With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_ba
 \item{reference}{For bound Jev or independent Gemini, the original run reference from
 \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}. Omit the run coordinates, destination
 and \code{source_quiescent} to publish a settled cut in the original store.
-\code{reference_out} is optional in this form. Use the exact
-\code{jev_comparative_decisions_live} installation for publication and reopen.}
+\code{reference_out} is optional in this form. For Jev, use the exact
+installation recorded in the run reference for publication and reopen.}
 
 \item{handoff_sha256}{Optional exact digest from the original publication
 reply. When omitted for recovery, hash the bounded \code{handoff.json} in the
