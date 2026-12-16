@@ -3,9 +3,10 @@
 #' @param reference The saved reference from [prepare_pairwise_batch()] using
 #'   a sealed wave run and its `openai_comparative_original_waves` or
 #'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`,
-#'   `openai_comparative_partitioned_retry`,
+#'   `openai_comparative_partitioned_retry`, `openai_comparative_portable_retry`,
 #'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
-#'   `anthropic_comparative_partitioned_retry` or the JudgmentLLM #262 build of
+#'   `anthropic_comparative_partitioned_retry`, `anthropic_comparative_portable_retry`
+#'   or the JudgmentLLM #262 build of
 #'   `anthropic_comparative_expiration_retry`.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
@@ -83,7 +84,9 @@ resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
        status = report$status, run_status = report$run_status, data = report$data)
 }
 
-pairwise_openai_retry_roles <- c("openai_comparative_wave_retry", "openai_comparative_partitioned_retry")
+pairwise_openai_partitioned_retry_roles <- c("openai_comparative_partitioned_retry",
+                                              "openai_comparative_portable_retry")
+pairwise_openai_retry_roles <- c("openai_comparative_wave_retry", pairwise_openai_partitioned_retry_roles)
 pairwise_openai_wait_roles <- c("openai_comparative_wave_wait", pairwise_openai_retry_roles)
 pairwise_openai_wave_roles <- c("openai_comparative_original_waves", pairwise_openai_wait_roles)
 
@@ -119,7 +122,7 @@ pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE
   if (!identical(shard_ids, unique(linked))) fail()
   if (anthropic) {
     child_shards <- setdiff(vapply(links, `[[`, "", "shard_id"), linked)
-    max_children <- if (identical(anthropic_wave_role, pairwise_anthropic_partitioned_retry_role)) {
+    max_children <- if (isTRUE(anthropic_wave_role %in% pairwise_anthropic_partitioned_retry_roles)) {
       # Every follow-up job needs at least one distinct original member.
       manifest$batch_member_count
     } else {

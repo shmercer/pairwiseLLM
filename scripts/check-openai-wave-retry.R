@@ -1,7 +1,8 @@
 args <- commandArgs(trailingOnly = TRUE)
 root <- args[[1L]]
 phase <- args[[2L]]
-partitioned <- identical(args[[3L]], "partitioned")
+partitioned <- args[[3L]] %in% c("partitioned", "portable")
+portable <- identical(args[[3L]], "portable")
 library(pairwiseLLM)
 
 file <- function(name) file.path(root, name)
@@ -29,7 +30,8 @@ if (phase == "prepare") {
     ), generation = pairwise_generation(max_output_tokens = 2048L), execution = pairwise_execution(
       mode = "batch_native", grouping = "independent", explanations = FALSE, cache_policy = "off"
     ), capture = "full", allow_ties = FALSE, base_dir = root)
-  pin <- if (partitioned) "openai_comparative_partitioned_retry" else "openai_comparative_wave_retry"
+  pin <- switch(args[[3L]], portable = "openai_comparative_portable_retry",
+                partitioned = "openai_comparative_partitioned_retry", "openai_comparative_wave_retry")
   prepared <- prepare_pairwise_batch(spec, pairs, "pairwise-wave-retry", file("store"), backend_pin = pin)
   stopifnot(prepared$data$batch$jobs == 2L, prepared$data$batch$accepted_jobs == 0L,
             prepared$data$batch$missing_members == 6L)
@@ -43,7 +45,10 @@ if (phase == "prepare") {
 
 ref <- load("reference")
 pairs <- load("pairs")
-retry <- function(cut = "original", ...) retry_pairwise_batch(ref, load(cut), ...)
+retry <- function(cut = "original", ...) {
+  on.exit(stopifnot(!length(list.files(tempdir(), "^pairwise-retry-"))))
+  retry_pairwise_batch(ref, load(cut), ...)
+}
 selected <- function(...) retry(pair_uids = "005", ...)
 collect <- function(wait_seconds = 3, ...) collect_pairwise_batch(
   ref, wait_seconds = wait_seconds, poll_interval_seconds = 0.1, progress = FALSE, ...

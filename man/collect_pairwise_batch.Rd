@@ -29,7 +29,7 @@ single-job OpenAI collection on the earlier pin and
 \code{openai_comparative_original_waves} for its saved references. Use
 \code{openai_comparative_wave_wait} for preparations made with that pin and
 to enable wave advancement, or \code{openai_comparative_wave_retry} or
-\code{openai_comparative_partitioned_retry} to also
+\code{openai_comparative_partitioned_retry} or \code{openai_comparative_portable_retry} to also
 collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
 \code{anthropic_comparative_expiration_retry} for an Anthropic run on the
 retry pin. Use \code{anthropic_comparative_original_waves} or

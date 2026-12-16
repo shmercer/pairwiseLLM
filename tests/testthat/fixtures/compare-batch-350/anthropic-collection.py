@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import runpy
 import sys
 from pathlib import Path
@@ -53,6 +54,16 @@ elif action == "console":
         Path("forbidden-io").touch()
         raise AssertionError("Unexpected command during local receipt recovery")
     retry = command == ["batch", "retry"] and "--inspect" not in arguments
+    if retry and Path("portable-retry").is_file():
+        assert arguments.count("--request-uid-file") == 1
+        assert not any(arg.startswith("--request-uid=") for arg in arguments)
+        selector = Path(arguments[arguments.index("--request-uid-file") + 1])
+        assert selector.is_absolute()
+        assert selector.stat().st_mode & 0o777 == 0o600
+        assert selector.parent.stat().st_mode & 0o777 == 0o700
+        assert re.fullmatch(rb"(request-[0-9a-f]{64}\n)+", selector.read_bytes())
+    else:
+        assert "--request-uid-file" not in arguments
     remote = retry or command in (["batch", "submit"], ["batch", "resume"]) or (
         command == ["batch", "collect"] and "--help" not in arguments
     )

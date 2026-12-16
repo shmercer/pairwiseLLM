@@ -83,6 +83,21 @@
     "result_cut_version": 1,
     "retry_capability": "openai-responses-wave-retry-v1"
   },
+  "openai_comparative_portable_retry": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "489d716044ab8d87b470f412defb08ad6f1455d3",
+    "tree": "48841b892764266fc3eab31c066a741d94956fde",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "9546be65d20530919465c70f112634aaf86491deb78ddeb7204459978cc1fdaa",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "b4260d818d8bcdc27f2b8b33cb44c5684bfd5ba2a7aebd17abe65ae6b6ea8887",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1,
+    "retry_capability": "openai-responses-wave-retry-v1",
+    "retry_selector_capability": "batch-retry-request-uid-file-v1"
+  },
   "openai_comparative_ordinary_previous": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
@@ -207,6 +222,22 @@
     "named_batch_audit_verification_version": 1,
     "result_cut_version": 1,
     "retry_capability": "anthropic-messages-expiration-retry-v1"
+  },
+  "anthropic_comparative_portable_retry": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "489d716044ab8d87b470f412defb08ad6f1455d3",
+    "tree": "48841b892764266fc3eab31c066a741d94956fde",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "9546be65d20530919465c70f112634aaf86491deb78ddeb7204459978cc1fdaa",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "b4260d818d8bcdc27f2b8b33cb44c5684bfd5ba2a7aebd17abe65ae6b6ea8887",
+    "create_proof_version": 1,
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1,
+    "retry_capability": "anthropic-messages-expiration-retry-v1",
+    "retry_selector_capability": "batch-retry-request-uid-file-v1"
   },
   "anthropic_comparative_lifecycle": {
     "name": "judgmentllm",

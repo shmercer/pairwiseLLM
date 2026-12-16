@@ -17,8 +17,9 @@ retry_pairwise_batch(
 \arguments{
 \item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} with
 \code{backend_pin = "openai_comparative_partitioned_retry"},
-\code{"openai_comparative_wave_retry"}, \code{"anthropic_comparative_partitioned_retry"} or
-\code{"anthropic_comparative_expiration_retry"}.}
+\code{"openai_comparative_portable_retry"}, \code{"openai_comparative_wave_retry"},
+\code{"anthropic_comparative_partitioned_retry"}, \code{"anthropic_comparative_portable_retry"}
+or \code{"anthropic_comparative_expiration_retry"}.}
 
 \item{result_cut}{The saved original cut from \code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
 Inspection can use an original partial cut. Dispatch requires an original
@@ -26,7 +27,9 @@ cut saved after all original jobs settle. Use this same cut for recovery.}
 
 \item{pair_uids}{Optional distinct occurrence IDs from the original schedule
 (\code{pairs$pair_uid}). Omit to retry all currently eligible original requests.
-Supply only eligible occurrences for a selected retry. Omit for inspection.}
+Supply only eligible occurrences for a selected retry. Omit for inspection.
+With a JudgmentLLM #265 portable retry pin, an explicit selection can
+contain up to 16,384 occurrences, subject to the run's sealed limits.}
 
 \item{inspect}{Set to \code{TRUE} for credential-free, read-only inspection.}
 

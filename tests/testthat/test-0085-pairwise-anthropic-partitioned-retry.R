@@ -1,9 +1,14 @@
 p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
   folder <- withr::local_tempdir(pattern = "Anthropic partitioned retry ")
+  portable_console <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PORTABLE_RETRY")
+  portable <- nzchar(portable_console)
+  pin <- if (portable) "anthropic_comparative_portable_retry" else "anthropic_comparative_partitioned_retry"
   fixture <- p4_anthropic_fixture(folder, "claude-sonnet-5-5",
-    console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY"),
-    source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY_SOURCE"),
+    console = if (portable) portable_console else Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY"),
+    source = Sys.getenv(if (portable) "PAIRWISELLM_TEST_ANTHROPIC_PORTABLE_RETRY_SOURCE"
+                       else "PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY_SOURCE"),
     occurrences = 9L)
+  if (portable) file.create(file.path(folder, "portable-retry"))
   settings <- list(original_wave_requests = 3L,
     expire_positions_by_job = list("1" = c(1L, 2L), "2" = c(0L, 2L), "3" = c(0L, 1L, 2L)))
   jsonlite::write_json(settings, file.path(folder, "wave-settings.json"), auto_unbox = TRUE)
@@ -11,13 +16,14 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
 
   saved <- file.path(folder, "saved.rds")
   answer <- file.path(folder, "answer.rds")
-  state <- list(spec = fixture$spec, pairs = fixture$pairs, store = file.path(folder, "store"))
+  state <- list(spec = fixture$spec, pairs = fixture$pairs, store = file.path(folder, "store"), pin = pin)
   fresh <- function(code, credential = NULL, allow_error = FALSE) {
     saveRDS(state, saved)
     processx::run(file.path(R.home("bin"), "Rscript"),
       c("--vanilla", "-e", paste("library(pairwiseLLM); a <- commandArgs(TRUE);",
         "s <- readRDS(a[1L]); console <- a[2L]; result <- tryCatch({", code,
-        "}, error = identity); saveRDS(result, a[3L])"), saved, fixture$console, answer),
+        "}, error = identity); stopifnot(!length(list.files(tempdir(), '^pairwise-retry-')));",
+        "saveRDS(result, a[3L])"), saved, fixture$console, answer),
       env = c(fixture$env, credential), timeout = 90000L)
     result <- readRDS(answer)
     if (inherits(result, "error") && !allow_error) stop(result)
@@ -27,14 +33,14 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
   posts <- function() Filter(function(row) row[1L] == "POST", fixture$events())
   collect <- function(advance = FALSE) fresh(paste0(
     "collect_pairwise_batch(s$ref, console, pairs = s$pairs, progress = FALSE, ",
-    "wait_seconds = 5, advance_waves = ", advance, ")"), key)
+    "wait_seconds = ", if (advance) 20L else 5L, ", advance_waves = ", advance, ")"), key)
   retry <- function(selection = "s$selection", credential = key, allow_error = FALSE) fresh(paste0(
     "retry_pairwise_batch(s$ref, s$original, pair_uids = ", selection, ", executable = console)"),
     credential, allow_error)
   publish <- function() fresh(paste(
     "cut <- import_pairwise_batch_results(s$pairs, s$ref$run_id, s$ref$store,",
     "  s$ref$source_manifest_sha256, executable = console,",
-    "  backend_pin = 'anthropic_comparative_partitioned_retry');",
+    "  backend_pin = s$pin);",
     "verify_pairwise_batch_result_cut(s$ref, cut$provenance$manifest$bundle_id, console)"))
   reopen <- function(cut) fresh(paste0(
     "import_pairwise_batch_results(s$pairs, reference = s$ref, result_cut = s$", cut,
@@ -42,8 +48,8 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
 
   state$ref <- fresh(paste(
     "prepare_pairwise_batch(s$spec, s$pairs, '001', s$store, console,",
-    "  backend_pin = 'anthropic_comparative_partitioned_retry')$reference"))
-  expect_identical(state$ref$backend, pairwiseLLM:::read_backend_pin()$anthropic_comparative_partitioned_retry)
+    "  backend_pin = s$pin)$reference"))
+  expect_identical(state$ref$backend, pairwiseLLM:::read_backend_pin()[[pin]])
   expect_length(state$ref$original_shards, 3L)
   fresh("submit_pairwise_batch(s$ref, console, s$pairs)", key)
   expect_identical(collect(advance = TRUE)$data$batch$accepted_jobs, 3L)

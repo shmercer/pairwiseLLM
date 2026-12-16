@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import runpy
 import shlex
 import subprocess
@@ -18,6 +19,18 @@ POSTS = [("POST", "/v1/files"), ("POST", "/v1/batches")]
 
 def fixture_cli(fixture_path, root, console, args):
     import importlib.util
+
+    if args[:2] == ["batch", "retry"]:
+        selected = [arg for arg in args if arg.startswith("--request-uid=")]
+        if (Path(root) / "portable-retry").exists() and "--inspect" not in args:
+            assert not selected and args.count("--request-uid-file") == 1
+            selector = Path(args[args.index("--request-uid-file") + 1])
+            assert selector.is_absolute() and " " in str(selector)
+            assert selector.stat().st_mode & 0o777 == 0o600
+            assert selector.parent.stat().st_mode & 0o777 == 0o700
+            assert re.fullmatch(rb"(request-[0-9a-f]{64}\n)+", selector.read_bytes())
+        else:
+            assert "--request-uid-file" not in args
 
     spec = importlib.util.spec_from_file_location("openai_batch_fixture", fixture_path)
     fixture = importlib.util.module_from_spec(spec)
@@ -68,7 +81,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("fixture", "r_library", "scratch"):
         parser.add_argument(name, type=lambda path: Path(path).resolve())
-    parser.add_argument("--partitioned", action="store_true", help="use the verified #263 pin")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--partitioned", action="store_true", help="use the verified #263 pin")
+    mode.add_argument("--portable", action="store_true", help="use the verified #265 pin")
     options = parser.parse_args()
     script = Path(__file__).resolve()
     console = Path(sys.executable).with_name("judgmentllm")
@@ -79,6 +94,8 @@ def main():
     home, bin_dir = root / "home", root / "bin"
     home.mkdir()
     bin_dir.mkdir()
+    if options.portable:
+        (root / "portable-retry").touch()
     service = Service(root / "service.sqlite")
     service.set("original_wave_members", 3)
     service.set("initial_status", "in_progress")
@@ -116,7 +133,7 @@ def main():
             (root / "checkpoint").write_text(checkpoint + "\n", encoding="utf-8")
         result = subprocess.run(
             ["Rscript", "--vanilla", script.with_suffix(".R"), root, phase,
-             "partitioned" if options.partitioned else "historical"],
+             "portable" if options.portable else "partitioned" if options.partitioned else "historical"],
             env=env, cwd=home, text=True, capture_output=True, timeout=120,
         )
         (root / "checkpoint").unlink(missing_ok=True)
@@ -164,7 +181,7 @@ def main():
     run("wrong-key", REPLACEMENT)
     assert service.events() == [*events, ("LOOKUP", "openai")]
     run("ineligible")
-    if options.partitioned:
+    if options.partitioned or options.portable:
         run("partitioned-authorize", checkpoint="after_openai_retry_attempts")
         posts(2)
         run("partitioned-first")
