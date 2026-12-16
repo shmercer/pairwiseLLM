@@ -1,7 +1,9 @@
 pairwise_anthropic_expanded_role <- "anthropic_comparative_expanded_waves"
 pairwise_anthropic_wave_retry_role <- "anthropic_comparative_wave_retry"
+pairwise_anthropic_wave_wait_role <- "anthropic_comparative_wave_wait"
 pairwise_anthropic_partitioned_retry_roles <- c("anthropic_comparative_partitioned_retry",
-                                                 "anthropic_comparative_portable_retry")
+                                                 "anthropic_comparative_portable_retry",
+                                                 pairwise_anthropic_wave_wait_role)
 pairwise_anthropic_wave_retry_roles <- c(pairwise_anthropic_wave_retry_role,
                                         pairwise_anthropic_partitioned_retry_roles)
 pairwise_anthropic_retry_roles <- c("anthropic_comparative_expiration_retry",
@@ -11,7 +13,8 @@ pairwise_anthropic_wave_requests <- c(anthropic_comparative_original_waves = 27L
                                       anthropic_comparative_expanded_waves = 512L,
                                       anthropic_comparative_wave_retry = 512L,
                                       anthropic_comparative_partitioned_retry = 512L,
-                                      anthropic_comparative_portable_retry = 512L)
+                                      anthropic_comparative_portable_retry = 512L,
+                                      anthropic_comparative_wave_wait = 512L)
 pairwise_anthropic_max_jobs <- 32L
 
 pairwise_anthropic_wave_role <- function(backend, pin) {

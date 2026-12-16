@@ -3,15 +3,15 @@
 #' @param reference The saved reference from [prepare_pairwise_batch()] with
 #'   `backend_pin = "openai_comparative_partitioned_retry"`,
 #'   `"openai_comparative_portable_retry"`, `"openai_comparative_wave_retry"`,
-#'   `"anthropic_comparative_partitioned_retry"`, `"anthropic_comparative_portable_retry"`
-#'   or `"anthropic_comparative_expiration_retry"`.
+#'   `"anthropic_comparative_partitioned_retry"`, `"anthropic_comparative_portable_retry"`,
+#'   `"anthropic_comparative_wave_wait"`, or `"anthropic_comparative_expiration_retry"`.
 #' @param result_cut The saved original cut from [verify_pairwise_batch_result_cut()].
 #'   Inspection can use an original partial cut. Dispatch requires an original
 #'   cut saved after all original jobs settle. Use this same cut for recovery.
 #' @param pair_uids Optional distinct occurrence IDs from the original schedule
 #'   (`pairs$pair_uid`). Omit to retry all currently eligible original requests.
 #'   Supply only eligible occurrences for a selected retry. Omit for inspection.
-#'   With a JudgmentLLM #265 portable retry pin, an explicit selection can
+#'   With a JudgmentLLM #265 or #266 portable retry pin, an explicit selection can
 #'   contain up to 16,384 occurrences, subject to the run's sealed limits.
 #' @param inspect Set to `TRUE` for credential-free, read-only inspection.
 #' @param executable Installed JudgmentLLM console for the saved pin in the compatibility

@@ -13,6 +13,8 @@
 #'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
 #'   retry pin. Use `anthropic_comparative_original_waves` or
 #'   `anthropic_comparative_expanded_waves` for the corresponding wave runs.
+#'   Use `anthropic_comparative_wave_wait` for verified wave advancement
+#'   on preparations made with JudgmentLLM #266.
 #'   Use `anthropic_comparative_lifecycle` for earlier Anthropic
 #'   collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_stream` for configured V19,
@@ -50,7 +52,8 @@
 #'   Responses wave run prepared with `openai_comparative_wave_wait` or
 #'   either OpenAI retry pin and a
 #'   verified first create receipt from [submit_pairwise_batch()], or a
-#'   sealed Anthropic Messages partition.
+#'   sealed Anthropic Messages partition. On the #266 pin, submit first
+#'   and retain or recover the first original create receipt.
 #' @param gemini_retry_download Logical. When a V19 pass reports
 #'   `"collection_retry_download_required"` in `data$collection$codes`, set
 #'   to `TRUE` to authorize one bounded download for the original accepted
@@ -101,11 +104,13 @@
 #'   verified end-of-stream evidence and complete attributable members before
 #'   the next job can start. Progress includes local job and member counts,
 #'   including jobs waiting for capacity and uncertain creates. Use the
-#'   JudgmentLLM #264 partitioned retry build to retry expirations across originals.
+#'   JudgmentLLM #264 or later Anthropic retry builds to retry expirations across originals.
 #'   With `advance_waves = TRUE`, JudgmentLLM verifies and retains the
 #'   original job's receipts and results before releasing capacity. It
 #'   starts eligible original jobs only within the remaining wait budget.
-#'   Missing evidence and uncertain uploads or creates hold capacity.
+#'   Missing evidence and uncertain uploads or creates hold capacity. On #266,
+#'   `original_wave_release_unverified` in `data$collection$codes` reports a
+#'   partial result when the backend cannot verify a predecessor's release.
 #'   [resume_pairwise_batch()] authorizes a separate pass advancing up to
 #'   one eligible original job. A one-pass collection reads ready
 #'   sources. Progress appears as R messages with elapsed time and available
@@ -241,6 +246,15 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     }
     if (!anthropic_waves && is.null(target$status$data$original_jobs[[1L]][["acceptance"]])) {
       pairwise_config_error("advance_waves", "submit the original run first and verify its first create receipt with pairwise_batch_status()")
+    }
+    if (identical(anthropic_wave_role, pairwise_anthropic_wave_wait_role) &&
+        is.null(target$status$data$original_jobs[[1L]][["acceptance"]])) {
+      # An interrupted submit can retain the receipt before projecting the job.
+      first <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version,
+        shard_id = ref$original_shards[[1L]])
+      if (is.null(first)) {
+        pairwise_config_error("advance_waves", "submit the original run first and verify its first create receipt with recover_pairwise_batch_receipt()")
+      }
     }
     wait_seconds <- wait_seconds %||% 86400
   }

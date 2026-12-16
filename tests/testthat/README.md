@@ -509,3 +509,10 @@ and matching source. The same 130 occurrences split under #258 and fit one
 expanded job under #259. The test checks omitted collection limits, the
 original create receipt, named reopen in fresh R without a key, and one
 usage record per physical request.
+
+Issue #352 reserves 0087 for verified original-wave wait on JudgmentLLM #266.
+Set `PAIRWISELLM_TEST_ANTHROPIC_VERIFIED_WAIT` to the installed console and
+`PAIRWISELLM_TEST_ANTHROPIC_VERIFIED_WAIT_SOURCE` to its matching fixture source.
+Run with the 0075 network isolation and installed pairwiseLLM. Fresh R sessions
+exercise collect-only, opt-in advancement, retained and uncertain creates,
+missing release evidence, named cut reopen, and explicit portable retry.
