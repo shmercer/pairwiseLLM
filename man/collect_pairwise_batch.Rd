@@ -34,6 +34,8 @@ collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pa
 \code{anthropic_comparative_expiration_retry} for an Anthropic run on the
 retry pin. Use \code{anthropic_comparative_original_waves} or
 \code{anthropic_comparative_expanded_waves} for the corresponding wave runs.
+Use \code{anthropic_comparative_wave_wait} for verified wave advancement
+on preparations made with JudgmentLLM #266.
 Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
 collection (or the earlier ordinary or recovery console for compatible
 saved references), \code{gemini_comparative_batch_stream} for configured V19,
@@ -80,7 +82,8 @@ eligible original jobs during the wait. Requires a sealed OpenAI
 Responses wave run prepared with \code{openai_comparative_wave_wait} or
 either OpenAI retry pin and a
 verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or a
-sealed Anthropic Messages partition.}
+sealed Anthropic Messages partition. On the #266 pin, submit first
+and retain or recover the first original create receipt.}
 
 \item{gemini_retry_download}{Logical. When a V19 pass reports
 \code{"collection_retry_download_required"} in \code{data$collection$codes}, set
@@ -139,11 +142,13 @@ job's acceptance and the original credential. Terminal results need
 verified end-of-stream evidence and complete attributable members before
 the next job can start. Progress includes local job and member counts,
 including jobs waiting for capacity and uncertain creates. Use the
-JudgmentLLM #264 partitioned retry build to retry expirations across originals.
+JudgmentLLM #264 or later Anthropic retry builds to retry expirations across originals.
 With \code{advance_waves = TRUE}, JudgmentLLM verifies and retains the
 original job's receipts and results before releasing capacity. It
 starts eligible original jobs only within the remaining wait budget.
-Missing evidence and uncertain uploads or creates hold capacity.
+Missing evidence and uncertain uploads or creates hold capacity. On #266,
+\code{original_wave_release_unverified} in \code{data$collection$codes} reports a
+partial result when the backend cannot verify a predecessor's release.
 \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} authorizes a separate pass advancing up to
 one eligible original job. A one-pass collection reads ready
 sources. Progress appears as R messages with elapsed time and available

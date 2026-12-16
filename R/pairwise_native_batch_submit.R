@@ -7,6 +7,7 @@
 #'   `openai_comparative_wave_retry`, `openai_comparative_partitioned_retry`,
 #'   `openai_comparative_portable_retry`, `anthropic_comparative_expiration_retry`,
 #'   `anthropic_comparative_partitioned_retry`, `anthropic_comparative_portable_retry`,
+#'   `anthropic_comparative_wave_wait`,
 #'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
 #'   `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
 #'   `gemini_comparative_batch_stream` or `gemini_comparative_batch_study_controls`

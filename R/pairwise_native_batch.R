@@ -58,6 +58,9 @@
 #'   explicit retry across settled Anthropic Messages original jobs. It uses
 #'   the expanded original-wave envelope and the single-job proof for pilot
 #'   runs. The #255 wheel remains supported for single-job expiration retry.
+#'   Use `"anthropic_comparative_wave_wait"` with JudgmentLLM #266 for
+#'   verified original-wave advancement after submission in
+#'   [collect_pairwise_batch()]. It also supports portable partitioned retries.
 #'   Use `"anthropic_comparative_portable_retry"` with JudgmentLLM #265 for
 #'   partitioned retries with large explicit selections.
 #'   Use `"anthropic_comparative_partitioned_retry"` with JudgmentLLM #264
@@ -132,6 +135,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "anthropic_comparative_expanded_waves",
                                                    "anthropic_comparative_partitioned_retry",
                                                    "anthropic_comparative_portable_retry",
+                                                   "anthropic_comparative_wave_wait",
                                                    "gemini_comparative_batch_stream")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
