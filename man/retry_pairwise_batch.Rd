@@ -35,8 +35,9 @@ record. With \code{NULL}, use discovery in \code{\link[=pairwisellm_backend]{pai
 \item{timeout}{Positive dispatch subprocess timeout in seconds.}
 
 \item{create_proof}{Optional saved original Anthropic proof from submission
-or \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}. If omitted, recover it locally.
-Use only with Anthropic Messages Batch.}
+or \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}} for a single-job run. If omitted,
+recover it locally. For a partitioned Anthropic run, omit this argument.
+JudgmentLLM verifies the original receipts and supplies their joint proof.}
 }
 \value{
 Inspection returns one row per original occurrence with the criterion,
@@ -78,12 +79,16 @@ original evidence and the combined cut to analyze reconciled results.
 
 For ordinary Anthropic Messages Batch, use the original
 \code{ANTHROPIC_API_KEY} for dispatch and keep the original create proof and
-sealed configuration. One follow-up job can be authorized per run.
+sealed configuration. JudgmentLLM #262 allows a single follow-up job
+with eligible occurrences from several originals after all have settled.
+If the selection exceeds the sealed job limits, select fewer occurrences.
 After a partial or lost retry response, repeat the same call to recover
 acceptance. If the create acknowledgment is unresolved, the call stays
 partial and the backend preserves that uncertainty across sessions.
-Collect an accepted retry using the original reference, schedule and
-create proof. Publish and save a new cut for the combined evidence.
+Collect an accepted retry with the original reference and schedule.
+Supply the original create proof for single-job collection and omit
+\code{advance_waves} when collecting the follow-up for a partitioned run.
+Publish and save a new cut for the combined evidence.
 }
 \seealso{
 \code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}}, \code{\link[=pairwise_request_usage]{pairwise_request_usage()}}

@@ -1,10 +1,10 @@
-p4_anthropic_retry_case <- function(case) {
+p4_anthropic_retry_case <- function(case, build = "RETRY") {
   folder <- withr::local_tempdir(pattern = "Anthropic retry ")
   role <- "anthropic_comparative_expiration_retry"
   model <- if (case == "selected") "claude-sonnet-5-5" else "claude-haiku-5-5"
   fixture <- p4_anthropic_fixture(folder, model,
-    console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_RETRY"),
-    source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_RETRY_SOURCE"),
+    console = Sys.getenv(paste0("PAIRWISELLM_TEST_ANTHROPIC_", build)),
+    source = Sys.getenv(paste0("PAIRWISELLM_TEST_ANTHROPIC_", build, "_SOURCE")),
     occurrences = if (case == "selected") 6L else 3L)
   pairs <- fixture$pairs
   spec <- fixture$spec
@@ -190,4 +190,8 @@ test_that("ordinary Anthropic retry accepts a canonical occurrence subset only o
 
 test_that("ordinary Anthropic retry preserves uncertain acceptance across R sessions", {
   p4_anthropic_retry_case("uncertain")
+})
+
+test_that("the wave retry console preserves the ordinary single-job proof and retry workflow", {
+  p4_anthropic_retry_case("all", "WAVE_RETRY")
 })

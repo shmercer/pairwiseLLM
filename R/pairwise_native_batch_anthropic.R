@@ -1,6 +1,11 @@
 pairwise_anthropic_expanded_role <- "anthropic_comparative_expanded_waves"
+pairwise_anthropic_wave_retry_role <- "anthropic_comparative_wave_retry"
+pairwise_anthropic_retry_roles <- c("anthropic_comparative_expiration_retry",
+                                   pairwise_anthropic_wave_retry_role)
+pairwise_anthropic_expanded_roles <- c(pairwise_anthropic_expanded_role, pairwise_anthropic_wave_retry_role)
 pairwise_anthropic_wave_requests <- c(anthropic_comparative_original_waves = 27L,
-                                      anthropic_comparative_expanded_waves = 512L)
+                                      anthropic_comparative_expanded_waves = 512L,
+                                      anthropic_comparative_wave_retry = 512L)
 pairwise_anthropic_max_jobs <- 32L
 
 pairwise_anthropic_wave_role <- function(backend, pin) {
@@ -16,13 +21,12 @@ pairwise_anthropic_reference_wave_role <- function(ref, pin) {
 }
 
 pairwise_anthropic_batch_roles <- function(pin, ref = NULL, legacy) {
-  retry <- "anthropic_comparative_expiration_retry"
   lifecycle <- "anthropic_comparative_lifecycle"
   wave <- pairwise_anthropic_reference_wave_role(ref, pin)
   if (!is.null(wave)) return(wave)
-  if (pairwise_is_anthropic_retry_batch(ref, pin)) return(retry)
+  if (pairwise_is_anthropic_retry_batch(ref, pin)) return("anthropic_comparative_expiration_retry")
   if (identical(ref$backend, pin[[lifecycle]])) return(lifecycle)
-  c(legacy, lifecycle, if (is.null(ref)) retry)
+  c(legacy, lifecycle, if (is.null(ref)) "anthropic_comparative_expiration_retry")
 }
 
 pairwise_is_ordinary_anthropic_batch <- function(ref, pin) {
@@ -35,7 +39,7 @@ pairwise_is_ordinary_anthropic_batch <- function(ref, pin) {
 
 pairwise_is_anthropic_retry_batch <- function(ref, pin) {
   pairwise_is_anthropic_batch(ref) &&
-    identical(ref$backend, pin$anthropic_comparative_expiration_retry)
+    any(vapply(pin[pairwise_anthropic_retry_roles], identical, logical(1L), ref$backend))
 }
 
 pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
@@ -133,12 +137,13 @@ pairwise_anthropic_batch_settings <- function(settings) {
 }
 
 pairwise_verify_anthropic_batch_scope <- function(manifest, wave_role = NULL) {
-  if (!is.null(wave_role) && !identical(manifest$capture, "full")) {
+  partition <- manifest[["ordinary_partition"]]
+  if (!is.null(wave_role) && !identical(manifest$capture, "full") &&
+      (!is.null(partition) || !identical(wave_role, pairwise_anthropic_wave_retry_role))) {
     pairwise_native_batch_error("the full-capture Anthropic preparation")
   }
-  partition <- manifest[["ordinary_partition"]]
   if (!is.null(partition)) {
-    expanded <- identical(wave_role, pairwise_anthropic_expanded_role)
+    expanded <- !is.null(wave_role) && wave_role %in% pairwise_anthropic_expanded_roles
     fields <- c("schema_version", "max_requests", "max_input_bytes",
                 if (expanded) "max_result_source_bytes")
     min_jobs <- if (expanded) 1L else 2L

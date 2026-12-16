@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* `retry_pairwise_batch()` can submit one bounded selection of verified
+  expirations across settled Anthropic Messages original jobs with the
+  reviewed JudgmentLLM #262 wheel (#352, JudgmentLLM #134). The existing
+  selector and single-job receipt workflow are available for saved #255 runs.
+
 * Use the reviewed JudgmentLLM #259 build for expanded Anthropic Messages
   comparative Batch, with up to 512 comparisons or 4 MiB of encoded input
   per original job and collection defaults from the seal. Saved #258 runs

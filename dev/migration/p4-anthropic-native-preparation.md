@@ -100,38 +100,43 @@ once per physical member receipt.
 
 ## Retry verified expirations
 
-Prepare a new ordinary single-job run with
-`backend_pin = "anthropic_comparative_expiration_retry"` and the installed
-[JudgmentLLM #255](https://github.com/shmercer/judgmentLLM/pull/255) wheel.
-Save the original reference, schedule and create proof as above. Collect the
-original job and save its verified named cut before proceeding.
+Prepare with `backend_pin = "anthropic_comparative_expiration_retry"` and
+the installed [JudgmentLLM #262](https://github.com/shmercer/judgmentLLM/pull/262)
+wheel. Use full capture for an original partition. Save the reference and
+schedule. Use `collect_pairwise_batch(ref, pairs = pairs, advance_waves = TRUE)`
+to settle partitioned originals before publishing and verifying the original
+named cut as above.
 
 ```r
 eligibility <- retry_pairwise_batch(ref, cut_ref, inspect = TRUE)
 eligible <- eligibility$pair_uid[eligibility$dispatch_ready]
 
-# With the original workspace-scoped ANTHROPIC_API_KEY configured in R
-retry <- retry_pairwise_batch(
-  ref, cut_ref, pair_uids = eligible, create_proof = original$create_proof
-)
+# Use all eligible occurrences if they fit, or choose a subset.
+selected <- eligible
+# Configure the original workspace-scoped ANTHROPIC_API_KEY before dispatch.
+retry <- retry_pairwise_batch(ref, cut_ref, pair_uids = selected)
+collect_pairwise_batch(ref, pairs = pairs, wait_seconds = 60)
 ```
 
-Supply a subset of `eligible` to select specific occurrences or omit
-`pair_uids` to authorize every eligible expiration. The backend allows one
-follow-up job for the run. An incomplete or unverifiable result source
-can leave an expiration unverified. Collect again and save a settled
-original-only cut before authorizing retry. Preserve the selection and
-cut used for dispatch so you can repeat the same call if the response is
-lost or partial. A committed create receipt can be recovered. An
-unacknowledged create stays pending and the backend preserves that state
-across R sessions.
+Omit `pair_uids` to authorize every eligible expiration when they fit in one
+job. The selection may span original jobs and must fit the sealed request and
+encoded byte limits. If the backend asks for fewer requests, choose a smaller
+subset. An incomplete result source can leave an expiration unverified.
+Collect again and save a settled original-only cut before authorizing retry.
+Preserve that cut and the exact selection. Repeat the same call after a lost
+or partial response. A committed create receipt can be recovered. An
+unacknowledged create stays pending across R sessions.
 
-After acceptance, use `collect_pairwise_batch()` with the same reference,
-schedule and create proof. Publish and verify a new named cut as above.
-Save it alongside the original cut. Reopen the combined cut for
-`build_bt_data(cut$model)`, coverage and `pairwise_request_usage(cut)`.
-Coverage counts each scheduled occurrence. Usage counts each physical
-attempt separately, including original expirations with missing counters.
+Single-job pilot runs keep the original proof from submission or local
+recovery. Pass it as `create_proof` for single-job collection and optionally
+for retry. The earlier [JudgmentLLM #255](https://github.com/shmercer/judgmentLLM/pull/255)
+wheel remains supported for single-job retry.
+
+After collection, publish and verify a new named cut. Save it alongside the
+original cut. Reopen the combined cut for `build_bt_data(cut$model)`, coverage
+and `pairwise_request_usage(cut)`. Coverage counts each scheduled occurrence.
+Usage counts each physical attempt separately, including original expirations
+with missing counters.
 
 ## Earlier consoles and installed checks
 
@@ -160,6 +165,11 @@ proof-bound collection. Set `PAIRWISELLM_TEST_ANTHROPIC_LIFECYCLE` and
 `PAIRWISELLM_TEST_ANTHROPIC_LIFECYCLE_SOURCE` to the verified #219 console
 and its extracted archive to exercise preparation, recovery, collection and
 read-only scientific import with a single discovered console.
+
+For installed test 0084, set `PAIRWISELLM_TEST_ANTHROPIC_WAVE_RETRY` and
+`PAIRWISELLM_TEST_ANTHROPIC_WAVE_RETRY_SOURCE` to the verified #262 console
+and its extracted archive. The fixture uses three original jobs, one bounded
+retry selection, and fresh R sessions under the same offline socket filter.
 
 ## Offline preparation
 

@@ -3,7 +3,8 @@
 #' @param reference The saved reference from [prepare_pairwise_batch()] using
 #'   a sealed wave run and its `openai_comparative_original_waves` or
 #'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`, or
-#'   `anthropic_comparative_original_waves` or `anthropic_comparative_expanded_waves` pin.
+#'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`
+#'   or the JudgmentLLM #262 build of `anthropic_comparative_expiration_retry`.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
 #' @param pairs Original scientific schedule, required for Anthropic Messages.
@@ -96,7 +97,7 @@ pairwise_openai_waves_reference <- function(ref, pin) {
   pairwise_openai_batch_role(ref, pin) %in% pairwise_openai_wave_roles
 }
 
-pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE) {
+pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE, anthropic_retry = FALSE) {
   if (is.null(manifest[["ordinary_partition"]])) return(invisible(NULL))
   anthropic <- identical(manifest$generation$provider, "anthropic")
   fail <- function() pairwise_native_batch_error("the original Batch jobs and create receipts")
@@ -112,12 +113,17 @@ pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE
   if (anyDuplicated(shard_ids)) fail()
   original <- Filter(function(link) identical(link$attempt_number, 1L), links)
   linked <- vapply(original, `[[`, "", "shard_id")
-  if (!identical(shard_ids, unique(linked)) ||
-      (anthropic && (length(original) != length(links) ||
-        any(table(linked) > manifest$ordinary_partition$max_requests)))) fail()
+  if (!identical(shard_ids, unique(linked))) fail()
+  if (anthropic) {
+    child_shards <- setdiff(vapply(links, `[[`, "", "shard_id"), linked)
+    max_children <- as.integer(anthropic_retry)
+    if (length(child_shards) > max_children ||
+        (!anthropic_retry && length(original) != length(links)) ||
+        data$batch$jobs > n + max_children ||
+        any(table(linked) > manifest$ordinary_partition$max_requests)) fail()
+  }
 
   states <- c("ready", "capacity_waiting", "upload_accepted", "acceptance_uncertain", "accepted")
-  if (anthropic && data$batch$jobs != n) fail()
   if (anthropic) states <- setdiff(states, "upload_accepted")
   receipts <- remote_ids <- character()
   for (i in seq_along(jobs)) {

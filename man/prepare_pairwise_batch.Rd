@@ -75,12 +75,14 @@ Use \code{"openai_comparative_wave_wait"} for the same preparation with
 optional advancement during a bounded wait in \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}.
 Use \code{"openai_comparative_wave_retry"} with the reviewed JudgmentLLM #251
 wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
-\code{"anthropic_comparative_expiration_retry"} with the pinned JudgmentLLM
-#255 wheel to enable explicit expiration retry on the ordinary
-single-job Anthropic Messages route. For full-capture original waves,
+\code{"anthropic_comparative_expiration_retry"} with JudgmentLLM #262 for
+explicit retry across settled Anthropic Messages original jobs. It uses
+the expanded original-wave envelope and the single-job proof for pilot
+runs. The #255 wheel remains supported for single-job expiration retry.
+For full-capture original waves on earlier builds,
 use \code{"anthropic_comparative_expanded_waves"} with JudgmentLLM #259 or
 \code{"anthropic_comparative_original_waves"} with #258. When the pin is
-omitted, preparation recognizes either console by its installed identity.
+omitted, preparation recognizes these consoles by installed identity.
 #259 partitions at 512 comparisons or 4 MiB of encoded input per job.
 #258 partitions at 27 comparisons or 100,000 encoded bytes per job.
 Both allow up to 32 original jobs and one outstanding job per run.
