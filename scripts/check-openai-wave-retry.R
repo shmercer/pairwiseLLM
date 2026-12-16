@@ -1,6 +1,7 @@
 args <- commandArgs(trailingOnly = TRUE)
 root <- args[[1L]]
 phase <- args[[2L]]
+partitioned <- identical(args[[3L]], "partitioned")
 library(pairwiseLLM)
 
 file <- function(name) file.path(root, name)
@@ -28,8 +29,8 @@ if (phase == "prepare") {
     ), generation = pairwise_generation(max_output_tokens = 2048L), execution = pairwise_execution(
       mode = "batch_native", grouping = "independent", explanations = FALSE, cache_policy = "off"
     ), capture = "full", allow_ties = FALSE, base_dir = root)
-  prepared <- prepare_pairwise_batch(spec, pairs, "pairwise-wave-retry", file("store"),
-                                    backend_pin = "openai_comparative_wave_retry")
+  pin <- if (partitioned) "openai_comparative_partitioned_retry" else "openai_comparative_wave_retry"
+  prepared <- prepare_pairwise_batch(spec, pairs, "pairwise-wave-retry", file("store"), backend_pin = pin)
   stopifnot(prepared$data$batch$jobs == 2L, prepared$data$batch$accepted_jobs == 0L,
             prepared$data$batch$missing_members == 6L)
   save(prepared$reference, "reference")
@@ -103,6 +104,45 @@ check <- function(cut, statuses, n_attempts, observed, reporting) {
   usage
 }
 
+check_lineage <- function(cut) {
+  initial <- Filter(function(x) x$attempt_number == 1L, cut$crosswalk)
+  linked <- Filter(function(x) x$attempt_number == 2L, cut$crosswalk)
+  lineage <- lapply(linked, function(x) {
+    parent <- Filter(function(y) identical(x$request_uid, y$request_uid), initial)[[1L]]
+    fields <- c("request_uid", "task_id", "pair_uid", "pair_id", "trait_id")
+    stopifnot(identical(parent[fields], x[fields]), parent$attempt_id != x$attempt_id)
+    list(pair_uid = x$pair_uid, original = parent$member_key, retry = x$member_key)
+  })
+  members <- setNames(cut$audit$members,
+    vapply(cut$audit$members, function(x) x$preparation$member_key, ""))
+  stopifnot(all(vapply(lineage, function(x) {
+    !is.null(members[[x$retry]]$preparation$parent_receipt_sha256)
+  }, logical(1L))))
+  jsonlite::write_json(lineage, file("lineage.json"), auto_unbox = TRUE)
+}
+
+reopen <- function(names) {
+  for (name in names) {
+    reopened <- read_cut(name)
+    previous <- load(paste0(name, "-import"))
+    stopifnot(identical(reopened$scientific, previous$scientific),
+              identical(reopened$model, previous$model),
+              identical(reopened$audit, previous$audit),
+              identical(pairwise_request_usage(reopened), pairwise_request_usage(previous)),
+              identical(pairwise_batch_coverage(pairs, reopened), pairwise_batch_coverage(pairs, previous)))
+  }
+}
+
+partitioned_retry <- function() {
+  uids <- load("selection")
+  result <- retry(pair_uids = uids)
+  stopifnot(identical(result$reference, ref), identical(result$result_cut, load("original")),
+    identical(result$retry_id, load("partitioned-id")), identical(result$data$selected_requests, 4L),
+    length(result$data$retry_shard_ids) == 2L, !anyDuplicated(result$data$retry_shard_ids),
+    is.character(result$next_action), is.integer(result$unresolved_operations))
+  result
+}
+
 partial_status <- c("accepted", "errored", "errored", rep("missing", 3L))
 original_status <- c("accepted", rep("errored", 4L), "accepted")
 selected_status <- replace(original_status, 5L, "accepted")
@@ -143,6 +183,72 @@ if (phase == "submit") {
   refused(selected(), "original OPENAI_API_KEY")
 } else if (phase == "ineligible") {
   refused(retry(pair_uids = c("001", "004")), "verified expiration")
+} else if (phase == "partitioned-authorize") {
+  # Freeze the entire eligible set in the researcher script before the first call.
+  evidence <- retry(inspect = TRUE)
+  uids <- evidence$pair_uid[evidence$dispatch_ready]
+  save(uids, "selection")
+  lost <- refused(retry(pair_uids = uids), "same original result cut", "pairwisellm_batch_retry_response_lost")
+  stopifnot(identical(lost$reference, ref), identical(lost$result_cut, load("original")))
+  save(lost$retry_id, "partitioned-id")
+} else if (phase %in% c("partitioned-first", "partitioned-pending", "partitioned-lost-later",
+                        "partitioned-uncertain-later")) {
+  if (phase != "partitioned-first") collect(wait_seconds = NULL)
+  result <- partitioned_retry()
+  stopifnot(result$exit_status == 3L, result$data$retried_requests == 3L,
+    result$data$successful_requests == if (phase %in% c("partitioned-first", "partitioned-pending")) 0L else 3L)
+  if (phase == "partitioned-first") {
+    stopifnot(result$data$create_receipt$remote_id == "batch_3",
+      grepl("Use collect_pairwise_batch()", result$next_action, fixed = TRUE))
+    save(result$data$create_receipt, "first-receipt")
+  } else {
+    receipt <- result$data$create_receipt
+    stopifnot(is.null(receipt) || identical(receipt, load("first-receipt")))
+    if (phase == "partitioned-pending") {
+      refused(retry(pair_uids = "005"), "verified expiration")
+    } else {
+      stopifnot(result$unresolved_operations > 0L, grepl("reconcile acceptance", result$next_action, fixed = TRUE))
+    }
+  }
+} else if (phase == "partitioned-collect-first") {
+  # An expired original can stop collection before it reaches the later job.
+  # Resume reads accepted work here, since every original job has already settled.
+  for (pass in seq_len(3L)) {
+    current <- resume_pairwise_batch(ref)
+    if (current$data$batch$missing_members == 1L) break
+  }
+  collect(wait_seconds = NULL)
+  cut <- publish("retry-partial")
+  missing <- setdiff(load("selection"), cut$scientific$pair_uid[cut$scientific$status == "accepted"])
+  stopifnot(length(missing) == 1L)
+  statuses <- ifelse(pairs$pair_uid == missing, "errored", "accepted")
+  check(cut, statuses, 10L, 9L, 5L)
+  save(cut, "retry-partial-import")
+} else if (phase == "partitioned-recover-later") {
+  result <- partitioned_retry()
+  stopifnot(result$exit_status == 0L, result$data$retried_requests == 4L,
+    result$data$create_receipt$remote_id == "batch_4", result$unresolved_operations == 0L)
+  save(result$data$create_receipt, "later-receipt")
+} else if (phase == "partitioned-final") {
+  settle()
+  cut <- publish("final")
+  usage <- check(cut, rep("accepted", 6L), 10L, 10L, 6L)
+  original_success <- c(1L, 6L)
+  stopifnot(identical(cut$scientific$attempt_id[original_success],
+    load("original-import")$scientific$attempt_id[original_success]),
+    sum(cut$audit$results$disposition == "errored") == 4L,
+    length(unique(usage$submission_id)) == 4L)
+  check_lineage(cut)
+  save(cut, "final-import")
+} else if (phase == "partitioned-repeat") {
+  result <- partitioned_retry()
+  stopifnot(result$exit_status == 0L, result$data$successful_requests == 4L,
+    identical(result$data$create_receipt, load("later-receipt")))
+} else if (phase == "partitioned-reopen-partial") {
+  reopen(c("original", "retry-partial"))
+} else if (phase == "partitioned-reopen-final") {
+  reopen(c("partial", "original", "retry-partial", "final"))
+  refused(retry("final", inspect = TRUE), "only original attempts", "pairwisellm_invalid_spec")
 } else if (phase == "oversize") {
   refused(retry(), "Select fewer request UIDs")
 } else if (phase == "interrupted") {
@@ -198,19 +304,7 @@ if (phase == "submit") {
             nrow(cut$audit$results) == 10L,
             length(unique(usage$submission_id)) == 5L,
             isTRUE(pairwise_batch_status(ref)$data$batch$accepted_jobs == 5L))
-  initial <- Filter(function(x) x$attempt_number == 1L, cut$crosswalk)
-  linked <- Filter(function(x) x$attempt_number == 2L, cut$crosswalk)
-  lineage <- lapply(linked, function(x) {
-    parent <- Filter(function(y) identical(x$request_uid, y$request_uid), initial)[[1L]]
-    stopifnot(identical(parent$task_id, x$task_id), identical(parent$pair_uid, x$pair_uid))
-    list(pair_uid = x$pair_uid, original = parent$member_key, retry = x$member_key)
-  })
-  members <- setNames(cut$audit$members,
-    vapply(cut$audit$members, function(x) x$preparation$member_key, ""))
-  stopifnot(all(vapply(lineage, function(x) {
-    !is.null(members[[x$retry]]$preparation$parent_receipt_sha256)
-  }, logical(1L))))
-  jsonlite::write_json(lineage, file("lineage.json"), auto_unbox = TRUE)
+  check_lineage(cut)
   save(cut, "final-import")
 } else if (phase == "repeat-dispatch") {
   prior <- selected()
@@ -219,15 +313,7 @@ if (phase == "submit") {
             identical(prior$data$create_receipt, load("selected-receipt")),
             identical(final$retry_id, load("all-id")), final$data$successful_requests == 2L)
 } else if (phase == "reopen") {
-  for (name in c("partial", "original", "selected", "final")) {
-    reopened <- read_cut(name)
-    previous <- load(paste0(name, "-import"))
-    stopifnot(identical(reopened$scientific, previous$scientific),
-              identical(reopened$model, previous$model),
-              identical(reopened$audit, previous$audit),
-              identical(pairwise_request_usage(reopened), pairwise_request_usage(previous)),
-              identical(pairwise_batch_coverage(pairs, reopened), pairwise_batch_coverage(pairs, previous)))
-  }
+  reopen(c("partial", "original", "selected", "final"))
   refused(retry("final", inspect = TRUE), "only original attempts", "pairwisellm_invalid_spec")
 } else {
   stop("Unknown phase")

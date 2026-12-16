@@ -20,8 +20,10 @@ its console.
 
 ## Run a partitioned comparative Batch
 
-The `openai_comparative_wave_retry` pin uses the reviewed wheel from
-[JudgmentLLM #251](https://github.com/shmercer/judgmentllm/pull/251).
+Use the `openai_comparative_partitioned_retry` pin from
+[JudgmentLLM #263](https://github.com/shmercer/judgmentllm/pull/263) for new
+runs. The historical `openai_comparative_wave_retry` pin uses the reviewed
+wheel from [JudgmentLLM #251](https://github.com/shmercer/judgmentllm/pull/251).
 Earlier wave-wait references use `openai_comparative_wave_wait` and the wheel from
 [JudgmentLLM #248](https://github.com/shmercer/judgmentllm/pull/248). Verify
 its wheel digest in the compatibility record. References prepared with the
@@ -37,7 +39,7 @@ sampling. Criteria can be a data frame or a document. Use the
 ```r
 prepared <- prepare_pairwise_batch(
   spec, pairs, "study-001", "private-store",
-  backend_pin = "openai_comparative_wave_retry"
+  backend_pin = "openai_comparative_partitioned_retry"
 )
 saveRDS(list(reference = prepared$reference, pairs = pairs), "study-001.rds")
 
@@ -114,7 +116,9 @@ account when you authorize a send.
 
 An expiration can end a bounded wait before it polls a later accepted original
 job. Use `resume_pairwise_batch(ref)` for a bounded pass and collect again.
-After all original jobs settle, publish the original cut as above and save its
+For new runs, prepare with `backend_pin = "openai_comparative_partitioned_retry"`
+and the exact JudgmentLLM #263 installation. After all original jobs settle,
+publish the original cut as above and save its
 result-cut reference separately. With the original `OPENAI_API_KEY` configured,
 select occurrences using `pair_uid` from the original schedule or omit
 `pair_uids` to retry all eligible requests.
@@ -122,11 +126,25 @@ select occurrences using `pair_uid` from the original schedule or omit
 ```r
 original_cut <- readRDS("study-original-cut.rds")
 inspection <- retry_pairwise_batch(ref, original_cut, inspect = TRUE)
-retry <- retry_pairwise_batch(ref, original_cut, pair_uids = "trial-002")
+chosen <- inspection$pair_uid[inspection$dispatch_ready]
+# Optionally keep a subset of chosen. Save it with original_cut before dispatch.
+retry <- retry_pairwise_batch(ref, original_cut, pair_uids = chosen)
+retry$next_action
 ```
 
-The selection must fit one job within its sealed request, input-byte and
-queue limits. The #251 ordinary envelope allows up to 32 original jobs, with
+The #263 backend freezes the selection and partitions it under the saved
+request, encoded input and estimated queue limits. An explicit retry call can
+advance at most one job. Exit 3 can include the latest verified receipt
+while later jobs remain. `retried_requests` counts requests in accepted jobs
+and `successful_requests` counts complete retry results across the selection.
+`remaining_failed_requests` includes requests awaiting dispatch or results.
+Use `next_action` and `unresolved_operations` to decide whether to collect
+accepted jobs or repeat the same call for reconciliation or advancement.
+Exit 0 confirms acceptance of the whole selection. Collect through settlement
+before saving the combined cut.
+
+For historical #251 references, the selection must fit within one sealed job.
+The #251 ordinary envelope allows up to 32 original jobs, with
 at most 48 requests and 2 MiB of encoded input per job. Each output or error
 file has a separate sealed ceiling of up to 12 MiB, and each result row is
 capped at 256 KiB. The queue estimate or a smaller seal can reduce these bounds.
@@ -142,10 +160,15 @@ original named cuts for their original evidence. Use the combined cut with
 occurrence coverage and physical attempt usage.
 [Upstream retry and wave limits](https://github.com/shmercer/judgmentllm/blob/afeb32294dba384ea947e18c8937e8ab6c09a478/docs/native-batch.md#ordinary-openai-responses-original-waves)
 
-Run `scripts/check-openai-wave-retry.py` with the Python beside the installed
-#251 console. Pass the exact #251 `scripts/openai_batch_fixture.py`, the
-installed pairwiseLLM library and an existing temporary directory. The
-synthetic fixture uses a three-member limit and blocks network sockets.
+Run `scripts/check-openai-wave-retry.py --partitioned` with the Python beside
+the installed #263 console. Pass that source's
+`scripts/openai_batch_fixture.py`, the installed pairwiseLLM library and an
+existing temporary directory. The socket-isolated fixture uses a three-member
+limit and checks two follow-ups, a later lost create acknowledgment, verified
+scientific and physical attempt attribution, and read-only reopen of named cuts
+in fresh R processes. For the historical single-follow-up regression, omit
+`--partitioned` and use the exact #251 console and fixture.
+[JudgmentLLM #263](https://github.com/shmercer/judgmentllm/pull/263)
 
 ## Reopen an already published cut for analysis
 

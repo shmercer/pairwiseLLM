@@ -48,6 +48,8 @@
 #'   JudgmentLLM seals one or more original jobs from the scheduled requests.
 #'   Use `"openai_comparative_wave_wait"` for the same preparation with
 #'   optional advancement during a bounded wait in [collect_pairwise_batch()].
+#'   Use `"openai_comparative_partitioned_retry"` for JudgmentLLM #263,
+#'   which can partition an eligible retry selection into several jobs.
 #'   Use `"openai_comparative_wave_retry"` with the reviewed JudgmentLLM #251
 #'   wheel for the same workflow with [retry_pairwise_batch()]. Use
 #'   `"anthropic_comparative_expiration_retry"` with JudgmentLLM #262 for
@@ -116,7 +118,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                    backend_pin = c("default", "openai_comparative_ordinary",
                                                    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
                                                    "openai_comparative_original_waves", "openai_comparative_wave_wait",
-                                                   "openai_comparative_wave_retry",
+                                                   "openai_comparative_wave_retry", "openai_comparative_partitioned_retry",
                                                    "anthropic_comparative_expiration_retry",
                                                    "anthropic_comparative_original_waves",
                                                    "anthropic_comparative_expanded_waves",

@@ -4,7 +4,8 @@
 #'   retained outside the store with the original R schedule.
 #' @param executable Installed console from the `openai_comparative_ordinary`,
 #'   `openai_comparative_original_waves`, `openai_comparative_wave_wait`,
-#'   `openai_comparative_wave_retry`, `anthropic_comparative_expiration_retry`,
+#'   `openai_comparative_wave_retry`, `openai_comparative_partitioned_retry`,
+#'   `anthropic_comparative_expiration_retry`,
 #'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
 #'   `anthropic_comparative_lifecycle`, earlier `anthropic_comparative_ordinary`,
 #'   `gemini_comparative_batch_stream` or `gemini_comparative_batch_study_controls`
