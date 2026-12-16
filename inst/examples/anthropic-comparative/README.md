@@ -49,11 +49,13 @@ submitted$data$batch
 ```
 
 Collect only reads accepted original jobs; it does not start queued jobs.
-The wait is bounded, so repeat collection if the job is still pending.
-Collection contacts the provider.
+The wait is bounded to 60 seconds. A timeout or pending status does not mean the
+job failed; inspect status and collect again. Collection contacts the provider.
+Progress uses the platform-aware default.
 
 ```r
 collected <- collect_study()
+collected$exit_status  # 3: pending or incomplete; 0: pass settled
 collected$data$batch
 study_status()$original_jobs
 ```
@@ -76,14 +78,13 @@ study_status()$original_jobs
 
 ## Optional: multiple original jobs
 
-JudgmentLLM #259 partitions larger schedules at 512 comparisons or 4 MiB
-of encoded input per job, with up to 32 original jobs per run. The encoded
-byte limit can reduce the number of comparisons that fit. Saved runs prepared
-with #258 use that build and its limits of 27 comparisons or 100,000 encoded
-bytes per job. Only one job may be outstanding for the run. Inspect
-`study_status()$original_jobs` and `study_status()$batch` for prepared and
-accepted jobs. Collect-only reads accepted jobs. When you explicitly approve additional billable starts,
-run the following and repeat as needed, checking status between passes:
+Larger schedules may be partitioned into multiple original jobs. The number
+of comparisons and encoded input size both affect the number of jobs. Inspect
+the prepared job plan before submission. Only one job may be outstanding for
+the run. Inspect `study_status()$original_jobs` and `study_status()$batch` for
+prepared and accepted jobs. Collect-only reads accepted jobs. When you
+explicitly approve additional billable starts, run the following and repeat as
+needed, checking status between passes:
 
 ```r
 advanced <- advance_study()  # Can start another billable original job
@@ -108,13 +109,17 @@ no automatic final-cut selection. Keep the original preparation and store.
 snapshot_study()
 result <- report_study()
 result$scientific_complete
+result$scientific
 result$coverage$comparisons
 result$coverage$essays
 result$coverage$gaps
 result$model
 result$usage
+# Later, even in a clean R session without a key:
+readRDS(file.path("anthropic-study", "analysis.rds"))
 ```
 
+A settled pass (exit 0) can still include terminal failures; inspect coverage.
 The scientific schedule is the coverage denominator, including reversals and
 repeats. Inspect gaps and status before fitting a model; `result$model` is the
 admitted Bradley–Terry input, not proof that the design is complete. Physical
@@ -124,7 +129,3 @@ snapshot per run to avoid counting the same attempts twice. The saved
 `analysis.rds` can be reopened without credentials. For a fresh import, source
 `study.R` and call `report_study()` with the original store and selected cut
 in place.
-
-The Pop!_OS offline checks cover two original jobs and interrupted acceptance
-recovery with #258, and an expanded single job with #259. Both checks use
-synthetic comparisons.
