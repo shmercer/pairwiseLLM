@@ -2,7 +2,8 @@
 # Source this file, then run the sections described in README.md.
 library(pairwiseLLM)
 
-study_dir <- "anthropic-study"  # Choose a NEW directory; keep it for recovery.
+study_dir <- "anthropic-study"  # Choose a new private directory and reuse its path.
+study_file <- function(name) file.path(path.expand(study_dir), name)
 model <- "claude-haiku-5-5"
 essays <- data.frame(
   item_id = c("essay_01", "essay_02"),
@@ -46,15 +47,22 @@ prepare_study <- function(...) {
   preview <- preview_pairwise(spec, "002")
   saveRDS(preview, file.path(folder, "preview.rds"))
   prepared <- prepare_pairwise_batch(spec, schedule, "comparative-study",
-                                     file.path(folder, "store"), ...)
-  saveRDS(list(reference = prepared$reference, schedule = schedule),
-          file.path(folder, "preparation.rds"))
+                                     file.path(folder, "store"),
+                                     backend_pin = "anthropic_comparative_partitioned_retry", ...)
+  original_job_count <- prepared$data$batch$jobs
+  if (!is.vector(original_job_count, mode = "numeric") || length(original_job_count) != 1L ||
+      !is.finite(original_job_count) || original_job_count < 1L ||
+      original_job_count != floor(original_job_count)) {
+    stop("Preparation did not report a valid original job count.")
+  }
+  save_study_file(list(reference = prepared$reference, schedule = schedule,
+                       original_job_count = original_job_count), "preparation.rds")
   print(prepared$data$batch)
   invisible(preview)
 }
 
 # 2. Reopen this original preparation in the same or a fresh R session.
-open_study <- function() readRDS(file.path(study_dir, "preparation.rds"))
+open_study <- function() readRDS(study_file("preparation.rds"))
 study_status <- function() pairwise_batch_status(open_study()$reference)$data
 
 # 3. Explicit submission can incur charges. Call once, only when ready.
@@ -63,7 +71,7 @@ submit_study <- function() {
   submit_pairwise_batch(saved$reference, pairs = saved$schedule)
 }
 
-# 4. Collect accepted original jobs only; this does not start queued jobs.
+# 4. Collect accepted original and follow-up jobs without starting queued jobs.
 collect_study <- function() {
   saved <- open_study()
   collect_pairwise_batch(saved$reference, pairs = saved$schedule,
@@ -77,27 +85,142 @@ advance_study <- function() {
     credential = "ordinary", wait_seconds = 60, advance_waves = TRUE)
 }
 
-# 6. Snapshot locally, choose this snapshot, and save its verified reference.
-snapshot_study <- function() {
-  saved <- open_study()
-  current <- import_pairwise_batch_results(saved$schedule, reference = saved$reference)
-  bundle_id <- current$provenance$manifest$bundle_id
-  cut <- verify_pairwise_batch_result_cut(saved$reference, bundle_id)
-  saveRDS(cut, file.path(study_dir, "selected-cut.rds"))
-  invisible(bundle_id)
+# Publish a complete file without replacing an existing one, even if another
+# session publishes first. Stage the file in the same directory for the link.
+save_study_file <- function(value, name) {
+  path <- study_file(name)
+  staged <- tempfile(tmpdir = dirname(path))
+  on.exit(unlink(staged))
+  saveRDS(value, staged)
+  if (!isTRUE(suppressWarnings(file.link(staged, path)))) {
+    if (file.exists(path)) stop(name, " is already saved. Keep the existing file.")
+    stop("Could not save ", name, ". Use a writable local study directory that supports hard links.")
+  }
+  invisible(value)
 }
 
-# 7. Reopen the selected snapshot offline and inspect coverage and usage.
-report_study <- function() {
+cut_file <- function(stage) {
+  stage <- match.arg(stage, c("original", "partial", "final"))
+  paste0(stage, "-cut.rds")
+}
+
+open_cut <- function(stage) readRDS(study_file(cut_file(stage)))
+
+# Save a partial view at any time after collecting results. For a settled cut,
+# use the collection pass for this study and check the expected physical jobs.
+snapshot_study <- function(stage, collected = NULL) {
+  stage <- match.arg(stage, c("original", "partial", "final"))
+  name <- cut_file(stage)
+  if (file.exists(study_file(name))) stop(name, " is already saved. Use report_study() to reopen it.")
   saved <- open_study()
-  cut <- readRDS(file.path(study_dir, "selected-cut.rds"))
+  ref <- saved$reference
+  expected_retries <- character()
+  if (stage != "partial") {
+    expected_jobs <- saved$original_job_count
+    if (stage == "final") {
+      if (!file.exists(study_file("retry-accepted.rds"))) {
+        stop("Wait for retry_study() to confirm that all selected jobs were accepted.")
+      }
+      selection <- readRDS(study_file("retry-selection.rds"))
+      accepted <- readRDS(study_file("retry-accepted.rds"))
+      expected_retries <- selection$pair_uids
+      stopifnot(identical(accepted$reference, ref),
+                identical(accepted$result_cut, selection$original_cut),
+                identical(accepted$exit_status, 0L),
+                accepted$data$retried_requests == length(expected_retries))
+      expected_jobs <- expected_jobs + max(1L, length(accepted$data$retry_shard_ids))
+    }
+    batch <- collected$data$batch
+    sources <- collected$data$collection
+    if (!identical(collected$reference, ref) || !identical(collected$exit_status, 0L) ||
+        !isTRUE(expected_jobs > 0L && batch$jobs == expected_jobs &&
+                batch$accepted_jobs == expected_jobs && batch$unresolved_operations == 0L &&
+                batch$missing_members == 0L && batch$conflicts == 0L &&
+                !batch$recovery_required && sources$pending_sources == 0L &&
+                sources$failed_sources == 0L)) {
+      stop("The expected jobs have not settled. Check study_status() and collect again.")
+    }
+  }
+
+  current <- import_pairwise_batch_results(saved$schedule, reference = ref)
+  if (stage != "partial") {
+    retries <- Filter(function(row) row$attempt_number > 1L, current$crosswalk)
+    retry_ids <- vapply(retries, `[[`, "", "pair_uid")
+    if (!identical(sort(retry_ids), sort(expected_retries))) {
+      stop("The current results do not contain exactly the expected retry attempts.")
+    }
+  }
+  cut <- verify_pairwise_batch_result_cut(ref, current$provenance$manifest$bundle_id)
+  save_study_file(cut, name)
+}
+
+# Review the original saved results offline, then explicitly save all, some,
+# or none of the eligible stable occurrence IDs.
+inspect_retries <- function() {
+  retry_pairwise_batch(open_study()$reference, open_cut("original"), inspect = TRUE)
+}
+
+save_retry_selection <- function(pair_uids) {
+  name <- "retry-selection.rds"
+  if (file.exists(study_file(name))) stop("A retry selection is already saved. Reopen that selection.")
+  if (!is.character(pair_uids) || anyNA(pair_uids) || any(!nzchar(pair_uids)) ||
+      anyDuplicated(pair_uids)) {
+    stop("Choose distinct pair_uid values as character strings, or use character() for none.")
+  }
+
+  cut <- open_cut("original")
+  inspection <- retry_pairwise_batch(open_study()$reference, cut, inspect = TRUE)
+  rows <- inspection[match(pair_uids, inspection$pair_uid), , drop = FALSE]
+  if (!isTRUE(all(rows$eligible & rows$dispatch_ready)) || anyNA(rows$request_uid) ||
+      any(!nzchar(rows$request_uid)) || anyDuplicated(rows$request_uid)) {
+    stop("Choose dispatch-ready, eligible pair_uid values for distinct original requests.")
+  }
+  save_study_file(list(original_cut = cut, pair_uids = unname(pair_uids)), name)
+}
+
+# This is the only retry step that can start billable work. Each call uses the
+# saved cut and exact IDs, even after the backend has registered the selection.
+retry_study <- function() {
+  file <- study_file("retry-selection.rds")
+  if (!file.exists(file)) {
+    message("No saved retry selection. No retry was submitted.")
+    return(invisible(NULL))
+  }
+  selection <- readRDS(file)
+  if (identical(selection$pair_uids, character())) {
+    message("The saved selection is empty. No retry was submitted.")
+    return(invisible(NULL))
+  }
+  stopifnot(is.character(selection$pair_uids), length(selection$pair_uids) > 0L,
+            identical(selection$original_cut, open_cut("original")))
+
+  lock <- study_file("retry.lock")
+  if (!dir.create(lock, mode = "0700", showWarnings = FALSE)) {
+    stop("Could not reserve this study for retry. Check for another retry session or an interrupted retry.")
+  }
+  on.exit(unlink(lock, recursive = TRUE))
+  accepted <- study_file("retry-accepted.rds")
+  if (file.exists(accepted)) return(readRDS(accepted))
+
+  outcome <- retry_pairwise_batch(open_study()$reference, selection$original_cut,
+                                  pair_uids = selection$pair_uids)
+  if (identical(outcome$exit_status, 0L)) save_study_file(outcome, "retry-accepted.rds")
+  if (!is.null(outcome$next_action)) message(outcome$next_action)
+  outcome
+}
+
+# Reopen a named snapshot offline. Use final for reconciled scientific results
+# and cumulative physical usage after retries, including original attempts.
+report_study <- function(stage = c("original", "partial", "final")) {
+  stage <- match.arg(stage)
+  saved <- open_study()
+  cut <- open_cut(stage)
   imported <- import_pairwise_batch_results(saved$schedule, reference = saved$reference,
                                              result_cut = cut)
-  result <- list(scientific = imported$scientific,
-    coverage = pairwise_batch_coverage(saved$schedule, imported),
-    usage = pairwise_request_usage(imported),
-    model = build_bt_data(imported$model),
-    scientific_complete = imported$provenance$scientific_complete)
-  saveRDS(result, file.path(study_dir, "analysis.rds"))
-  result
+  usage <- pairwise_request_usage(imported)
+  list(cut = cut, scientific = imported$scientific,
+       coverage = pairwise_batch_coverage(saved$schedule, imported),
+       usage = usage, usage_summary = pairwise_request_usage_summary(usage),
+       model = build_bt_data(imported$model),
+       scientific_complete = imported$provenance$scientific_complete)
 }

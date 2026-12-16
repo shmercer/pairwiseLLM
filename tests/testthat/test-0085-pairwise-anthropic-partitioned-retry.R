@@ -167,3 +167,103 @@ test_that("Anthropic collects and reopens a partitioned retry with one saved sel
 test_that("Anthropic holds the next retry partition after a later lost acknowledgment", {
   p4_anthropic_partitioned_retry_case(lost_ack = TRUE)
 })
+
+test_that("the installed Anthropic study saves a selection before restarting a retry", {
+  for (expire in c(FALSE, TRUE)) {
+    folder <- withr::local_tempdir(pattern = "installed Anthropic example ")
+    fixture <- p4_anthropic_fixture(folder, "claude-haiku-5-5",
+      console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY"),
+      source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY_SOURCE"))
+    if (expire) {
+      settings <- list(original_wave_requests = 2L,
+        expire_positions_by_job = list("1" = c(0L, 1L), "2" = list(0L)))
+      jsonlite::write_json(settings, file.path(folder, "wave-settings.json"), auto_unbox = TRUE)
+      fixture$drive("wave-settings")
+    }
+    original_jobs <- if (expire) 2L else 1L
+    answer <- file.path(folder, "answer.rds")
+    key <- c(ANTHROPIC_API_KEY = "synthetic-anthropic-carrier-alpha-key")
+    posts <- function() length(Filter(function(event) event[1L] == "POST", fixture$events()))
+
+    fresh <- function(code, credential = NULL) {
+      processx::run(file.path(R.home("bin"), "Rscript"),
+        c("--vanilla", "-e", paste(
+          "args <- commandArgs(TRUE);",
+          "source(system.file('examples', 'anthropic-comparative', 'study.R', package = 'pairwiseLLM'));",
+          "study_dir <- args[[1L]]; saveRDS(tryCatch({", code, "}, error = identity), args[[2L]])"),
+          file.path(folder, "study"), answer),
+        env = c(fixture$env, PAIRWISELLM_BACKEND = fixture$console, credential),
+        timeout = 90000L)
+      readRDS(answer)
+    }
+
+    expect_null(fresh("NULL"))
+    expect_identical(posts(), 0L)
+    prepared <- fresh("prepare_study(); study_status()")
+    if (inherits(prepared, "error")) stop(prepared)
+    expect_identical(prepared$batch$jobs, original_jobs)
+    expect_length(prepared$original_jobs, if (expire) 2L else 0L)
+    expect_identical(posts(), 0L)
+    expect_s3_class(fresh("snapshot_study('original')"), "error")
+    expect_false(inherits(fresh("submit_study()", key), "error"))
+    if (expire) {
+      advanced <- fresh("advance_study()", key)
+      if (inherits(advanced, "error")) stop(advanced)
+    }
+    original_cut <- fresh("snapshot_study('original', collect_study())", key)
+    if (inherits(original_cut, "error")) stop(original_cut)
+    expect_identical(posts(), original_jobs)
+    original <- fresh("report_study('original')")
+    expect_true(is.list(original) && !inherits(original, "error"))
+    expect_equal(nrow(original$usage), 3L)
+
+    inspected <- fresh(paste(
+      "rows <- inspect_retries(); ready <- rows$pair_uid[rows$eligible & rows$dispatch_ready];",
+      "list(rows = rows, selection =",
+      if (expire) "save_retry_selection(ready[c(1L, 3L)]))" else "save_retry_selection(ready))"))
+    if (inherits(inspected, "error")) stop(inspected)
+    expect_setequal(inspected$rows$pair_uid, c("001", "002", "003"))
+    expect_identical(sum(inspected$rows$dispatch_ready), if (expire) 3L else 0L)
+    saved <- inspected$selection
+    expect_length(saved$pair_uids, if (expire) 2L else 0L)
+    expect_identical(saved$original_cut, original$cut)
+    expect_s3_class(fresh("save_retry_selection(character())"), "error")
+    expect_identical(posts(), original_jobs)
+    if (!expire) {
+      expect_null(fresh("retry_study()"))
+      expect_identical(posts(), original_jobs)
+      next
+    }
+
+    lock <- file.path(folder, "study", "retry.lock")
+    dir.create(lock)
+    expect_match(conditionMessage(fresh("retry_study()", key)), "reserve this study")
+    unlink(lock, recursive = TRUE)
+    expect_identical(posts(), 2L)
+    writeLines("after_ordinary_create_binding", fixture$fault)
+    interrupted <- fresh("retry_study()", key)
+    unlink(fixture$fault)
+    expect_s3_class(interrupted, "pairwisellm_batch_retry_response_lost")
+    expect_identical(posts(), 3L)
+    accepted <- fresh(paste(
+      "inspect_retries <- function() stop('unexpected eligibility reselection');",
+      "retry_study()"), key)
+    expect_identical(accepted$exit_status, 0L)
+    expect_identical(posts(), 3L)
+    partial <- fresh("snapshot_study('partial'); report_study('partial')")
+    if (inherits(partial, "error")) stop(partial)
+    expect_false(identical(partial$cut, original$cut))
+    final_cut <- fresh("snapshot_study('final', collect_study())", key)
+    if (inherits(final_cut, "error")) stop(final_cut)
+    final <- fresh("report_study('final')")
+    expect_equal(nrow(final$usage), 5L)
+    expect_setequal(final$scientific$pair_uid[final$scientific$status == "accepted"], saved$pair_uids)
+    expect_s3_class(fresh("snapshot_study('final')"), "error")
+    expect_s3_class(fresh("snapshot_study('partial')"), "error")
+    expect_s3_class(fresh("snapshot_study('original')"), "error")
+    expect_identical(fresh("report_study('final')"), final)
+    expect_identical(fresh("report_study('original')"), original)
+    expect_identical(fresh("report_study('partial')"), partial)
+    expect_identical(posts(), 3L)
+  }
+})
