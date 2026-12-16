@@ -56,6 +56,9 @@
 #'   explicit retry across settled Anthropic Messages original jobs. It uses
 #'   the expanded original-wave envelope and the single-job proof for pilot
 #'   runs. The #255 wheel remains supported for single-job expiration retry.
+#'   Use `"anthropic_comparative_partitioned_retry"` with JudgmentLLM #264
+#'   and full capture to allow a single eligible selection to span several
+#'   follow-up jobs. Each job requires an explicit [retry_pairwise_batch()] call.
 #'   For full-capture original waves on earlier builds,
 #'   use `"anthropic_comparative_expanded_waves"` with JudgmentLLM #259 or
 #'   `"anthropic_comparative_original_waves"` with #258. When the pin is
@@ -122,6 +125,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "anthropic_comparative_expiration_retry",
                                                    "anthropic_comparative_original_waves",
                                                    "anthropic_comparative_expanded_waves",
+                                                   "anthropic_comparative_partitioned_retry",
                                                    "gemini_comparative_batch_stream")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
@@ -318,7 +322,7 @@ pairwise_native_batch_target <- function(ref, backend) {
   }
   pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
   pairwise_verify_original_jobs(status, source$manifest, links,
-    anthropic_retry = identical(anthropic_wave_role, pairwise_anthropic_wave_retry_role))
+    anthropic_wave_role = anthropic_wave_role)
   if (!is.null(anthropic_wave_role)) {
     shards <- if (!is.null(source$manifest[["ordinary_partition"]])) {
       lapply(status$data$original_jobs, `[[`, "shard_id")

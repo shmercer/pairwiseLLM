@@ -17,7 +17,7 @@ retry_pairwise_batch(
 \arguments{
 \item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} with
 \code{backend_pin = "openai_comparative_partitioned_retry"},
-\code{"openai_comparative_wave_retry"} or
+\code{"openai_comparative_wave_retry"}, \code{"anthropic_comparative_partitioned_retry"} or
 \code{"anthropic_comparative_expiration_retry"}.}
 
 \item{result_cut}{The saved original cut from \code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
@@ -51,9 +51,11 @@ result source or completion cannot be verified.
 Dispatch returns \code{reference}, \code{result_cut}, \code{retry_backend}, \code{retry_id},
 \code{exit_status}, \code{status}, \code{run_status} and the backend's \code{data}, including
 selected, retried and successful request counts and any create receipt.
-With the partitioned OpenAI pin, returns \code{next_action} and the known
+With either partitioned retry pin, returns \code{next_action} and the known
 run-wide \code{unresolved_operations} count. An exit status of 3 can include
 a receipt for the latest verified acceptance while other jobs remain.
+When the selection spans several jobs, \code{data$retry_shard_ids} lists them
+in order and the accepted and successful request counts are cumulative.
 }
 \description{
 Inspect or retry verified comparative Batch expirations
@@ -87,15 +89,16 @@ original evidence and the combined cut to analyze reconciled results.
 
 For ordinary Anthropic Messages Batch, use the original
 \code{ANTHROPIC_API_KEY} for dispatch and keep the original create proof and
-sealed configuration. JudgmentLLM #262 allows a single follow-up job
-with eligible occurrences from several originals after all have settled.
-If the selection exceeds the sealed job limits, select fewer occurrences.
-After a partial or lost retry response, repeat the same call to recover
-acceptance. If the create acknowledgment is unresolved, the call stays
-partial and the backend preserves that uncertainty across sessions.
-Collect an accepted retry with the original reference and schedule.
+sealed configuration. After the originals settle, JudgmentLLM #264
+partitions one eligible selection within the sealed job limits. Each
+explicit call reconciles acceptance or advances up to one job. Collect
+the preceding job through verified result completion before calling
+again with the same original cut and selection. An unresolved create
+blocks further dispatch. JudgmentLLM #262 allows one follow-up job
+within the sealed limits.
+Collect accepted retries with the original reference and schedule.
 Supply the original create proof for single-job collection and omit
-\code{advance_waves} when collecting the follow-up for a partitioned run.
+\code{advance_waves} when collecting follow-ups for a partitioned run.
 Publish and save a new cut for the combined evidence.
 }
 \seealso{

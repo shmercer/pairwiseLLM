@@ -100,9 +100,8 @@ once per physical member receipt.
 
 ## Retry verified expirations
 
-Prepare with `backend_pin = "anthropic_comparative_expiration_retry"` and
-the installed [JudgmentLLM #262](https://github.com/shmercer/judgmentLLM/pull/262)
-wheel. Use full capture for an original partition. Save the reference and
+Prepare with `backend_pin = "anthropic_comparative_partitioned_retry"` and
+the installed JudgmentLLM #264 wheel. Use full capture. Save the reference and
 schedule. Use `collect_pairwise_batch(ref, pairs = pairs, advance_waves = TRUE)`
 to settle partitioned originals before publishing and verifying the original
 named cut as above.
@@ -111,21 +110,23 @@ named cut as above.
 eligibility <- retry_pairwise_batch(ref, cut_ref, inspect = TRUE)
 eligible <- eligibility$pair_uid[eligibility$dispatch_ready]
 
-# Use all eligible occurrences if they fit, or choose a subset.
+# Use all eligible occurrences or choose a subset.
 selected <- eligible
 # Configure the original workspace-scoped ANTHROPIC_API_KEY before dispatch.
 retry <- retry_pairwise_batch(ref, cut_ref, pair_uids = selected)
+retry$next_action
 collect_pairwise_batch(ref, pairs = pairs, wait_seconds = 60)
 ```
 
-Omit `pair_uids` to authorize every eligible expiration when they fit in one
-job. The selection may span original jobs and must fit the sealed request and
-encoded byte limits. If the backend asks for fewer requests, choose a smaller
-subset. An incomplete result source can leave an expiration unverified.
-Collect again and save a settled original-only cut before authorizing retry.
-Preserve that cut and the exact selection. Repeat the same call after a lost
-or partial response. A committed create receipt can be recovered. An
-unacknowledged create stays pending across R sessions.
+Omit `pair_uids` to authorize every eligible expiration. The backend splits
+the saved selection under the sealed request and encoded byte limits.
+Keep the original cut and the same occurrence selection across R sessions.
+Collect each accepted job through verified result completion, then explicitly
+repeat the retry call for the next job. Collection can recover a retained
+receipt and read accepted results. An unresolved create holds later jobs.
+The earlier [JudgmentLLM #262](https://github.com/shmercer/judgmentLLM/pull/262)
+wheel remains supported with `anthropic_comparative_expiration_retry` for
+a selection that fits in one follow-up job.
 
 Single-job pilot runs keep the original proof from submission or local
 recovery. Pass it as `create_proof` for single-job collection and optionally
@@ -170,6 +171,12 @@ For installed test 0084, set `PAIRWISELLM_TEST_ANTHROPIC_WAVE_RETRY` and
 `PAIRWISELLM_TEST_ANTHROPIC_WAVE_RETRY_SOURCE` to the verified #262 console
 and its extracted archive. The fixture uses three original jobs, one bounded
 retry selection, and fresh R sessions under the same offline socket filter.
+
+For installed test 0085, set `PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY`
+and `PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY_SOURCE` to the verified #264
+console and merged source archive. The same socket filter isolates the
+synthetic provider while fresh R sessions exercise three original jobs and
+three follow-up partitions.
 
 ## Offline preparation
 

@@ -91,10 +91,30 @@ advanced <- advance_study()  # Can start another billable original job
 advanced$data$batch
 ```
 
-This is continuation of original jobs, not a retry of failed comparisons.
-Anthropic multi-job retry is not implemented in this workflow. A settled job
-can contain failed or missing comparisons; settlement alone does not establish
-complete scientific coverage.
+These passes start original jobs. Inspect scientific coverage after settlement.
+To retry verified expirations across several follow-up jobs, prepare a new
+study with the `anthropic_comparative_partitioned_retry` pin and the verified
+JudgmentLLM #264 wheel. On a fresh study directory, use
+`prepare_study(backend_pin = "anthropic_comparative_partitioned_retry")`
+in step 1. Submit and settle the originals before saving a verified original
+cut and selecting occurrences.
+
+```r
+saved <- open_study()
+snapshot_study()
+original_cut <- readRDS(file.path(study_dir, "selected-cut.rds"))
+eligibility <- retry_pairwise_batch(saved$reference, original_cut, inspect = TRUE)
+selected <- eligibility$pair_uid[eligibility$dispatch_ready]
+retry <- retry_pairwise_batch(saved$reference, original_cut, pair_uids = selected)
+retry$next_action
+collect_study()
+```
+
+Save `original_cut` and `selected` together. After collecting each accepted
+job through settlement, repeat the same retry call explicitly to advance.
+If a create remains unresolved, the backend holds the remaining jobs. After
+the selection has been accepted and collected, save a new snapshot for the
+cumulative results.
 
 ## Select a snapshot and inspect results
 

@@ -2,7 +2,7 @@
 #'
 #' @param reference The saved reference from [prepare_pairwise_batch()] with
 #'   `backend_pin = "openai_comparative_partitioned_retry"`,
-#'   `"openai_comparative_wave_retry"` or
+#'   `"openai_comparative_wave_retry"`, `"anthropic_comparative_partitioned_retry"` or
 #'   `"anthropic_comparative_expiration_retry"`.
 #' @param result_cut The saved original cut from [verify_pairwise_batch_result_cut()].
 #'   Inspection can use an original partial cut. Dispatch requires an original
@@ -28,9 +28,11 @@
 #'   Dispatch returns `reference`, `result_cut`, `retry_backend`, `retry_id`,
 #'   `exit_status`, `status`, `run_status` and the backend's `data`, including
 #'   selected, retried and successful request counts and any create receipt.
-#'   With the partitioned OpenAI pin, returns `next_action` and the known
+#'   With either partitioned retry pin, returns `next_action` and the known
 #'   run-wide `unresolved_operations` count. An exit status of 3 can include
 #'   a receipt for the latest verified acceptance while other jobs remain.
+#'   When the selection spans several jobs, `data$retry_shard_ids` lists them
+#'   in order and the accepted and successful request counts are cumulative.
 #' @details Use the ordinary Linux Luna or Terra Responses route and original
 #'   `OPENAI_API_KEY` for dispatch. Keep the original store, configuration and
 #'   sources. After an expiration, a plain wait can stop before polling a later
@@ -59,15 +61,16 @@
 #'
 #'   For ordinary Anthropic Messages Batch, use the original
 #'   `ANTHROPIC_API_KEY` for dispatch and keep the original create proof and
-#'   sealed configuration. JudgmentLLM #262 allows a single follow-up job
-#'   with eligible occurrences from several originals after all have settled.
-#'   If the selection exceeds the sealed job limits, select fewer occurrences.
-#'   After a partial or lost retry response, repeat the same call to recover
-#'   acceptance. If the create acknowledgment is unresolved, the call stays
-#'   partial and the backend preserves that uncertainty across sessions.
-#'   Collect an accepted retry with the original reference and schedule.
+#'   sealed configuration. After the originals settle, JudgmentLLM #264
+#'   partitions one eligible selection within the sealed job limits. Each
+#'   explicit call reconciles acceptance or advances up to one job. Collect
+#'   the preceding job through verified result completion before calling
+#'   again with the same original cut and selection. An unresolved create
+#'   blocks further dispatch. JudgmentLLM #262 allows one follow-up job
+#'   within the sealed limits.
+#'   Collect accepted retries with the original reference and schedule.
 #'   Supply the original create proof for single-job collection and omit
-#'   `advance_waves` when collecting the follow-up for a partitioned run.
+#'   `advance_waves` when collecting follow-ups for a partitioned run.
 #'   Publish and save a new cut for the combined evidence.
 #' @seealso [pairwise_batch_coverage()], [pairwise_request_usage()]
 #' @family native comparative Batch
@@ -93,6 +96,7 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
       "use an ordinary run prepared with an Anthropic expiration retry or OpenAI wave retry pin")
   }
   partitioned_openai <- identical(role, "openai_comparative_partitioned_retry")
+  partitioned_anthropic <- identical(role, pairwise_anthropic_partitioned_retry_role)
   if (!anthropic) {
     pairwise_require_ordinary_batch(ref)
     if (!is.null(create_proof)) pairwise_config_error("create_proof", "use only with Anthropic Messages Batch")
@@ -205,22 +209,26 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   if (identical(reply$status, "error")) pairwise_batch_retry_error(reply, process$status, key_name)
   report <- pairwise_native_batch_control(process, "batch retry", ref, target, retry = TRUE)
   pairwise_verify_batch_retry_response(report, result_cut, retry_id, links, request_uids,
-                                         commitment, proof, jobs, partitioned_openai)
+    commitment, proof, jobs, partitioned_openai, partitioned_anthropic)
   result <- list(reference = ref, result_cut = result_cut, retry_backend = pin[[role]],
     retry_id = retry_id, exit_status = process$status, status = report$status,
     run_status = report$run_status, data = report$data)
-  if (partitioned_openai) {
+  if (partitioned_openai || partitioned_anthropic) {
     result$unresolved_operations <- report$data$batch$unresolved_operations
-    result$next_action <- pairwise_openai_retry_next_action(report$data)
+    result$next_action <- pairwise_batch_retry_next_action(report$data, partitioned_openai)
   }
   result
 }
 
-pairwise_openai_retry_next_action <- function(data) {
+pairwise_batch_retry_next_action <- function(data, openai) {
   repeat_retry <- "Repeat retry_pairwise_batch() with the same original cut and selection."
-  collect <- paste("Use collect_pairwise_batch() for accepted jobs.",
-                   "If collection stops at an earlier expiration, use resume_pairwise_batch()",
-                   "for a bounded pass and collect again.")
+  collect <- if (openai) {
+    paste("Use collect_pairwise_batch() for accepted jobs.",
+          "If collection stops at an earlier expiration, use resume_pairwise_batch()",
+          "for a bounded pass and collect again.")
+  } else {
+    "Use collect_pairwise_batch() with the original schedule to collect accepted jobs."
+  }
   if (data$batch$unresolved_operations > 0L) {
     return(paste("The run reports unresolved operations. Check pairwise_batch_status() and",
                  "repeat the same retry call to reconcile acceptance."))
@@ -323,6 +331,7 @@ pairwise_batch_retry_error <- function(report, status, key_name) {
     "Collect and verify all original Anthropic Batch jobs before retrying",
     "Anthropic Batch retry selection exceeds the sealed job request limit. Select fewer request UIDs.",
     "Anthropic Batch retry must fit one sealed job. Select fewer request UIDs.",
+    "An Anthropic Batch retry request exceeds the sealed job byte limit",
     "Anthropic Batch retry slot already belongs to a different retry command",
     "Anthropic Batch retry authorization no longer matches the saved evidence",
     "Anthropic Batch retry ended before attempt registration",
@@ -341,7 +350,8 @@ pairwise_batch_retry_error <- function(report, status, key_name) {
 }
 
 pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, request_uids,
-                                                  commitment, proof, jobs, partitioned_openai) {
+                                                  commitment, proof, jobs, partitioned_openai,
+                                                  partitioned_anthropic) {
   data <- report$data
   fail <- function() pairwise_native_batch_error("the linked Batch retry response")
   counts <- c("eligible_requests", "selected_requests", "retried_requests",
@@ -357,7 +367,8 @@ pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, r
       data$successful_requests + data$remaining_failed_requests != data$selected_requests) fail()
 
   shards <- data[["retry_shard_ids"]]
-  if (!is.null(shards) && (!partitioned_openai || !pairwise_batch_array(shards) ||
+  partitioned_retry <- partitioned_openai || partitioned_anthropic
+  if (!is.null(shards) && (!partitioned_retry || !pairwise_batch_array(shards) ||
       length(shards) < 2L || length(shards) > data$selected_requests ||
       !all(vapply(shards, pairwise_id, logical(1L))) || anyDuplicated(shards) ||
       !identical(shards[[1L]], data$retry_shard_id) ||
@@ -382,20 +393,23 @@ pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, r
   } else {
     originals <- list(proof$acceptance$create_receipt)
   }
+  expected_jobs <- length(originals) + max(1L, length(shards))
   if (data$batch$jobs <= length(originals) ||
-      (!is.null(commitment) && (data$batch$jobs != length(originals) + 1L ||
+      (!is.null(commitment) && (data$batch$jobs != expected_jobs ||
         data$batch$accepted_jobs < length(originals)))) fail()
-  if (partitioned_openai &&
-      (data$batch$jobs < length(originals) + max(1L, length(shards)) ||
+  if (partitioned_retry &&
+      (data$batch$jobs < expected_jobs ||
        data$successful_requests > data$retried_requests ||
        data$retried_requests > data$selected_requests ||
        (data$retried_requests > 0L && data$batch$accepted_jobs <= length(originals)))) fail()
-  if (identical(report$status, "ok") || (partitioned_openai && !is.null(receipt))) {
+  if (partitioned_anthropic && identical(report$status, "ok") &&
+      data$batch$accepted_jobs != expected_jobs) fail()
+  if (identical(report$status, "ok") || (partitioned_retry && !is.null(receipt))) {
     if (!pairwise_batch_accepted_receipt(receipt) || !identical(receipt$schema_version, 1L) ||
         data$batch$accepted_jobs <= length(originals) ||
         any(vapply(originals, function(original) {
           identical(receipt$instance_id, original$instance_id) || identical(receipt$remote_id, original$remote_id)
         }, logical(1L))) || data$retried_requests < 1L ||
         (identical(report$status, "ok") && data$retried_requests != data$selected_requests)) fail()
-  } else if (!partitioned_openai && (!is.null(receipt) || data$retried_requests != 0L)) fail()
+  } else if (!partitioned_retry && (!is.null(receipt) || data$retried_requests != 0L)) fail()
 }

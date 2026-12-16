@@ -4,8 +4,9 @@
 #'   a sealed wave run and its `openai_comparative_original_waves` or
 #'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`,
 #'   `openai_comparative_partitioned_retry`,
-#'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`
-#'   or the JudgmentLLM #262 build of `anthropic_comparative_expiration_retry`.
+#'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
+#'   `anthropic_comparative_partitioned_retry` or the JudgmentLLM #262 build of
+#'   `anthropic_comparative_expiration_retry`.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
 #' @param pairs Original scientific schedule, required for Anthropic Messages.
@@ -99,7 +100,7 @@ pairwise_openai_waves_reference <- function(ref, pin) {
   pairwise_openai_batch_role(ref, pin) %in% pairwise_openai_wave_roles
 }
 
-pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE, anthropic_retry = FALSE) {
+pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE, anthropic_wave_role = NULL) {
   if (is.null(manifest[["ordinary_partition"]])) return(invisible(NULL))
   anthropic <- identical(manifest$generation$provider, "anthropic")
   fail <- function() pairwise_native_batch_error("the original Batch jobs and create receipts")
@@ -118,9 +119,14 @@ pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE
   if (!identical(shard_ids, unique(linked))) fail()
   if (anthropic) {
     child_shards <- setdiff(vapply(links, `[[`, "", "shard_id"), linked)
-    max_children <- as.integer(anthropic_retry)
+    max_children <- if (identical(anthropic_wave_role, pairwise_anthropic_partitioned_retry_role)) {
+      # Every follow-up job needs at least one distinct original member.
+      manifest$batch_member_count
+    } else {
+      as.integer(isTRUE(anthropic_wave_role %in% pairwise_anthropic_wave_retry_roles))
+    }
     if (length(child_shards) > max_children ||
-        (!anthropic_retry && length(original) != length(links)) ||
+        (max_children == 0L && length(original) != length(links)) ||
         data$batch$jobs > n + max_children ||
         any(table(linked) > manifest$ordinary_partition$max_requests)) fail()
   }

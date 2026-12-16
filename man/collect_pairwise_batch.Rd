@@ -139,7 +139,7 @@ job's acceptance and the original credential. Terminal results need
 verified end-of-stream evidence and complete attributable members before
 the next job can start. Progress includes local job and member counts,
 including jobs waiting for capacity and uncertain creates. Use the
-JudgmentLLM #262 retry build to retry expirations across originals.
+JudgmentLLM #264 partitioned retry build to retry expirations across originals.
 With \code{advance_waves = TRUE}, JudgmentLLM verifies and retains the
 original job's receipts and results before releasing capacity. It
 starts eligible original jobs only within the remaining wait budget.
@@ -158,7 +158,7 @@ local inspection and \code{\link[=import_pairwise_batch_results]{import_pairwise
 schedule to read a verified cut, including after a partial exit.
 Collection can recover verified retry acceptance and read retry outputs.
 Only \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} authorizes retry dispatch. On the
-Anthropic retry pin, collect a partitioned run's accepted follow-up
+Anthropic retry pins, collect a partitioned run's accepted follow-ups
 with \code{advance_waves = FALSE} and omit \code{create_proof}. For single-job
 runs, the same original create proof applies to both attempts.
 }

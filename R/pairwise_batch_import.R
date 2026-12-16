@@ -21,6 +21,8 @@
 #'   `"openai_comparative_wave_wait"`, `"openai_comparative_wave_retry"`, or
 #'   `"openai_comparative_partitioned_retry"` pin to publish a partial or final named
 #'   OpenAI audit and its crosswalk.
+#'   Use `"anthropic_comparative_partitioned_retry"` to publish a named cut
+#'   for an Anthropic run prepared with JudgmentLLM #264.
 #'   Use `"anthropic_comparative_expiration_retry"` to publish named cuts
 #'   for a saved Anthropic run on the retry pin and
 #'   `"anthropic_comparative_original_waves"` for runs on #258 or
@@ -95,6 +97,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                                           "anthropic_comparative_expiration_retry",
                                                           "anthropic_comparative_original_waves",
                                                           "anthropic_comparative_expanded_waves",
+                                                          "anthropic_comparative_partitioned_retry",
                                                           "openai_comparative_original_waves",
                                                           "openai_comparative_wave_wait",
                                                           "openai_comparative_wave_retry",
@@ -162,7 +165,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
     if (backend_pin == "default" ||
         (identical(backend_pin, "anthropic_comparative_expiration_retry") &&
-         identical(wave_role, pairwise_anthropic_wave_retry_role))) {
+         isTRUE(wave_role %in% pairwise_anthropic_wave_retry_roles))) {
       if (identical(ref$backend, pin$openai_comparative_ordinary)) {
         backend_pin <- "openai_comparative_ordinary"
       } else if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
@@ -202,6 +205,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       openai_comparative_wave_wait = ,
       openai_comparative_original_waves = ,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin, backend_pin),
+      anthropic_comparative_partitioned_retry = ,
       anthropic_comparative_wave_retry = ,
       anthropic_comparative_expanded_waves = ,
       anthropic_comparative_original_waves = ,
