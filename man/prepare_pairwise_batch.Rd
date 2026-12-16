@@ -16,7 +16,8 @@ prepare_pairwise_batch(
     "openai_comparative_original_waves", "openai_comparative_wave_wait",
     "openai_comparative_wave_retry", "openai_comparative_partitioned_retry",
     "anthropic_comparative_expiration_retry", "anthropic_comparative_original_waves",
-    "anthropic_comparative_expanded_waves", "gemini_comparative_batch_stream")
+    "anthropic_comparative_expanded_waves", "anthropic_comparative_partitioned_retry",
+    "gemini_comparative_batch_stream")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -81,6 +82,9 @@ wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwi
 explicit retry across settled Anthropic Messages original jobs. It uses
 the expanded original-wave envelope and the single-job proof for pilot
 runs. The #255 wheel remains supported for single-job expiration retry.
+Use \code{"anthropic_comparative_partitioned_retry"} with JudgmentLLM #264
+and full capture to allow a single eligible selection to span several
+follow-up jobs. Each job requires an explicit \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} call.
 For full-capture original waves on earlier builds,
 use \code{"anthropic_comparative_expanded_waves"} with JudgmentLLM #259 or
 \code{"anthropic_comparative_original_waves"} with #258. When the pin is

@@ -11,8 +11,9 @@ resume_pairwise_batch(reference, executable = NULL, pairs = NULL)
 a sealed wave run and its \code{openai_comparative_original_waves} or
 \code{openai_comparative_wave_wait}, \code{openai_comparative_wave_retry},
 \code{openai_comparative_partitioned_retry},
-\code{anthropic_comparative_original_waves}, \code{anthropic_comparative_expanded_waves}
-or the JudgmentLLM #262 build of \code{anthropic_comparative_expiration_retry}.}
+\code{anthropic_comparative_original_waves}, \code{anthropic_comparative_expanded_waves},
+\code{anthropic_comparative_partitioned_retry} or the JudgmentLLM #262 build of
+\code{anthropic_comparative_expiration_retry}.}
 
 \item{executable}{Installed JudgmentLLM console for the saved pin. With \code{NULL},
 use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}

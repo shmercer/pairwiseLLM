@@ -17,7 +17,7 @@ prompt <- c("Compare proposals for extending library hours.", "{{ criterion }}",
             "{{ output_instructions }}", "{{ first_response }}", "{{ second_response }}")
 
 # 1. Prepare locally. Run once for a new study directory.
-prepare_study <- function() {
+prepare_study <- function(...) {
   if (!dir.create(study_dir, mode = "0700", showWarnings = FALSE))
     stop("Choose a new study directory in an existing private workspace.")
   folder <- normalizePath(study_dir)
@@ -46,7 +46,7 @@ prepare_study <- function() {
   preview <- preview_pairwise(spec, "002")
   saveRDS(preview, file.path(folder, "preview.rds"))
   prepared <- prepare_pairwise_batch(spec, schedule, "comparative-study",
-                                     file.path(folder, "store"))
+                                     file.path(folder, "store"), ...)
   saveRDS(list(reference = prepared$reference, schedule = schedule),
           file.path(folder, "preparation.rds"))
   print(prepared$data$batch)

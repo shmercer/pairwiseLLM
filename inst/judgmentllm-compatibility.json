@@ -193,6 +193,21 @@
     "result_cut_version": 1,
     "retry_capability": "anthropic-messages-expiration-retry-v1"
   },
+  "anthropic_comparative_partitioned_retry": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "959bd9060348c1b758c1a5bd6e5cf33b1b2a140c",
+    "tree": "b9db745f84bbb31cfeff0d8ad8fbac24a26c9078",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "9fa4a39309566d77e55ea89cb956013b9e9e8685f966ad666aaffd74d0643d6c",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "f1a21830634e18073b8466f9f6730a4a621cdeccaf5999397cb6c3058ce586d0",
+    "create_proof_version": 1,
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1,
+    "retry_capability": "anthropic-messages-expiration-retry-v1"
+  },
   "anthropic_comparative_lifecycle": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

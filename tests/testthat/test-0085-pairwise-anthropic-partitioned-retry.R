@@ -1,0 +1,169 @@
+p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
+  folder <- withr::local_tempdir(pattern = "Anthropic partitioned retry ")
+  fixture <- p4_anthropic_fixture(folder, "claude-sonnet-5-5",
+    console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY"),
+    source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY_SOURCE"),
+    occurrences = 9L)
+  settings <- list(original_wave_requests = 3L,
+    expire_positions_by_job = list("1" = c(1L, 2L), "2" = c(0L, 2L), "3" = c(0L, 1L, 2L)))
+  jsonlite::write_json(settings, file.path(folder, "wave-settings.json"), auto_unbox = TRUE)
+  fixture$drive("wave-settings")
+
+  saved <- file.path(folder, "saved.rds")
+  answer <- file.path(folder, "answer.rds")
+  state <- list(spec = fixture$spec, pairs = fixture$pairs, store = file.path(folder, "store"))
+  fresh <- function(code, credential = NULL, allow_error = FALSE) {
+    saveRDS(state, saved)
+    processx::run(file.path(R.home("bin"), "Rscript"),
+      c("--vanilla", "-e", paste("library(pairwiseLLM); a <- commandArgs(TRUE);",
+        "s <- readRDS(a[1L]); console <- a[2L]; result <- tryCatch({", code,
+        "}, error = identity); saveRDS(result, a[3L])"), saved, fixture$console, answer),
+      env = c(fixture$env, credential), timeout = 90000L)
+    result <- readRDS(answer)
+    if (inherits(result, "error") && !allow_error) stop(result)
+    result
+  }
+  key <- c(ANTHROPIC_API_KEY = "synthetic-anthropic-carrier-alpha-key")
+  posts <- function() Filter(function(row) row[1L] == "POST", fixture$events())
+  collect <- function(advance = FALSE) fresh(paste0(
+    "collect_pairwise_batch(s$ref, console, pairs = s$pairs, progress = FALSE, ",
+    "wait_seconds = 5, advance_waves = ", advance, ")"), key)
+  retry <- function(selection = "s$selection", credential = key, allow_error = FALSE) fresh(paste0(
+    "retry_pairwise_batch(s$ref, s$original, pair_uids = ", selection, ", executable = console)"),
+    credential, allow_error)
+  publish <- function() fresh(paste(
+    "cut <- import_pairwise_batch_results(s$pairs, s$ref$run_id, s$ref$store,",
+    "  s$ref$source_manifest_sha256, executable = console,",
+    "  backend_pin = 'anthropic_comparative_partitioned_retry');",
+    "verify_pairwise_batch_result_cut(s$ref, cut$provenance$manifest$bundle_id, console)"))
+  reopen <- function(cut) fresh(paste0(
+    "import_pairwise_batch_results(s$pairs, reference = s$ref, result_cut = s$", cut,
+    ", executable = console)"))
+
+  state$ref <- fresh(paste(
+    "prepare_pairwise_batch(s$spec, s$pairs, '001', s$store, console,",
+    "  backend_pin = 'anthropic_comparative_partitioned_retry')$reference"))
+  expect_identical(state$ref$backend, pairwiseLLM:::read_backend_pin()$anthropic_comparative_partitioned_retry)
+  expect_length(state$ref$original_shards, 3L)
+  fresh("submit_pairwise_batch(s$ref, console, s$pairs)", key)
+  expect_identical(collect(advance = TRUE)$data$batch$accepted_jobs, 3L)
+  expect_length(posts(), 3L)
+  state$original <- publish()
+  original <- reopen("original")
+  eligible <- fresh("retry_pairwise_batch(s$ref, s$original, inspect = TRUE, executable = console)")
+  state$selection <- eligible$pair_uid[eligible$dispatch_ready]
+  expect_length(state$selection, 7L)
+  denied <- retry(credential = c(ANTHROPIC_API_KEY = "synthetic-anthropic-replaced-key"), allow_error = TRUE)
+  expect_match(conditionMessage(denied), "original ANTHROPIC_API_KEY")
+  expect_length(posts(), 3L)
+
+  first <- retry()
+  expect_identical(first$exit_status, 3L)
+  expect_length(first$data$retry_shard_ids, 3L)
+  expect_identical(first$data$retried_requests, 3L)
+  expect_identical(first$data$create_receipt$remote_id, "msgbatch_4")
+  expect_match(first$next_action, "same original cut and selection")
+  expect_length(posts(), 4L)
+  pending <- retry("rev(s$selection)")
+  expect_identical(pending$retry_id, first$retry_id)
+  expect_identical(pending$data$create_receipt, first$data$create_receipt)
+  expect_length(posts(), 4L)
+  collect()
+  state$partial <- publish()
+  partial <- reopen("partial")
+  partial_usage <- pairwise_request_usage(partial)
+  observed_attempts <- !is.na(partial_usage$observation_id)
+  expect_equal(sum(observed_attempts), 12L)
+  expect_equal(sum(!observed_attempts), 4L)
+  expect_true(all(is.na(partial_usage$input_tokens[!observed_attempts])))
+  expect_length(posts(), 4L)
+
+  writeLines(if (lost_ack) "lost_ack" else "after_ordinary_create_binding", fixture$fault)
+  later <- retry(allow_error = TRUE)
+  unlink(fixture$fault)
+  expect_length(posts(), 5L)
+  changed <- retry("s$selection[-1L]", allow_error = TRUE)
+  expect_match(conditionMessage(changed), "slot already belongs to a different retry command")
+  expect_length(posts(), 5L)
+  if (lost_ack) {
+    expect_identical(later$exit_status, 3L)
+    expect_identical(later$data$retried_requests, 3L)
+    expect_null(later$data$create_receipt)
+    expect_gt(later$unresolved_operations, 0L)
+    expect_match(later$next_action, "unresolved operations")
+    expect_identical(collect()$data$batch$accepted_jobs, 4L)
+    expect_identical(retry()$data$retry_shard_ids, first$data$retry_shard_ids)
+    status <- fresh("pairwise_batch_status(s$ref, console)")
+    expect_identical(status$data$batch$jobs, 6L)
+    expect_identical(status$data$batch$accepted_jobs, 4L)
+    expect_identical(reopen("original"), original)
+    expect_identical(reopen("partial"), partial)
+    expect_length(posts(), 5L)
+    return(invisible(NULL))
+  }
+
+  expect_s3_class(later, "pairwisellm_batch_retry_response_lost")
+  expect_identical(later$retry_id, first$retry_id)
+  expect_identical(collect()$data$batch$accepted_jobs, 5L)
+  expect_length(posts(), 5L)
+  final <- retry()
+  expect_identical(final$retry_id, first$retry_id)
+  expect_identical(final$data$retry_shard_ids, first$data$retry_shard_ids)
+  expect_identical(final$exit_status, 0L)
+  expect_identical(final$data$create_receipt$remote_id, "msgbatch_6")
+  expect_identical(final$data$retried_requests, 7L)
+  expect_length(posts(), 6L)
+  collect()
+  expect_identical(retry()$data$successful_requests, 7L)
+  state$cumulative <- publish()
+  cumulative <- reopen("cumulative")
+  expect_identical(reopen("original"), original)
+  expect_identical(reopen("partial"), partial)
+  expect_length(posts(), 6L)
+  expect_true(cumulative$provenance$scientific_complete)
+  expect_equal(nrow(build_bt_data(cumulative$model)), 9L)
+
+  uid <- function(rows) vapply(rows, `[[`, "", "pair_uid")
+  children <- Filter(function(link) link$attempt_number == 2L, cumulative$crosswalk)
+  expect_setequal(uid(children), state$selection)
+  parents <- original$crosswalk[match(uid(children), uid(original$crosswalk))]
+  fields <- c("pair_uid", "pair_id", "trait_id", "task_id", "request_uid", "original_order", "presented_order")
+  expect_identical(lapply(children, `[`, fields), lapply(parents, `[`, fields))
+  expect_identical(sort(as.integer(table(vapply(children, `[[`, "", "shard_id")))), c(1L, 3L, 3L))
+  observed <- cumulative$scientific
+  expect_identical(observed[names(state$pairs)], tibble::as_tibble(state$pairs))
+  retained <- original$scientific$status == "accepted"
+  expect_identical(observed[retained, ], original$scientific[retained, ])
+  expect_identical(observed$winner_id, vapply(state$pairs$presented_order, `[[`, "", 1L))
+  expect_identical(observed$winner_pos, rep(1L, 9L))
+
+  body <- function(job) jsonlite::parse_json(fixture$drive(paste0("body-", job)))$requests
+  original_wire <- unlist(lapply(1:3, body), recursive = FALSE)
+  retry_wire <- unlist(lapply(4:6, body), recursive = FALSE)
+  wire_ids <- function(rows) vapply(rows, `[[`, "", "custom_id")
+  original_selected <- match(eligible$member_key[eligible$dispatch_ready], wire_ids(original_wire))
+  expect_identical(lapply(retry_wire, `[[`, "params"), lapply(original_wire[original_selected], `[[`, "params"))
+  expect_length(unique(wire_ids(c(original_wire, retry_wire))), 16L)
+
+  old_usage <- pairwise_request_usage(original)
+  usage <- pairwise_request_usage(cumulative)
+  expect_equal(nrow(old_usage), 9L)
+  expect_equal(nrow(usage), 16L)
+  expect_length(unique(usage$observation_id), 16L)
+  expect_setequal(usage$attempt_id, vapply(cumulative$crosswalk, `[[`, "", "attempt_id"))
+  physical_fields <- setdiff(names(old_usage), "bundle_id")
+  expect_identical(usage[match(old_usage$attempt_id, usage$attempt_id), physical_fields],
+                   old_usage[physical_fields])
+  expect_equal(sum(usage$input_tokens, na.rm = TRUE), 63)
+  expect_equal(sum(is.na(usage$input_tokens)), 7)
+  expect_true(all(is.na(usage$reported_cost)))
+  expect_length(posts(), 6L)
+}
+
+test_that("Anthropic collects and reopens a partitioned retry with one saved selection", {
+  p4_anthropic_partitioned_retry_case()
+})
+
+test_that("Anthropic holds the next retry partition after a later lost acknowledgment", {
+  p4_anthropic_partitioned_retry_case(lost_ack = TRUE)
+})
