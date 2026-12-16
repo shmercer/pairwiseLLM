@@ -2,14 +2,17 @@
 #'
 #' @param reference The saved reference from [prepare_pairwise_batch()] with
 #'   `backend_pin = "openai_comparative_partitioned_retry"`,
-#'   `"openai_comparative_wave_retry"`, `"anthropic_comparative_partitioned_retry"` or
-#'   `"anthropic_comparative_expiration_retry"`.
+#'   `"openai_comparative_portable_retry"`, `"openai_comparative_wave_retry"`,
+#'   `"anthropic_comparative_partitioned_retry"`, `"anthropic_comparative_portable_retry"`
+#'   or `"anthropic_comparative_expiration_retry"`.
 #' @param result_cut The saved original cut from [verify_pairwise_batch_result_cut()].
 #'   Inspection can use an original partial cut. Dispatch requires an original
 #'   cut saved after all original jobs settle. Use this same cut for recovery.
 #' @param pair_uids Optional distinct occurrence IDs from the original schedule
 #'   (`pairs$pair_uid`). Omit to retry all currently eligible original requests.
 #'   Supply only eligible occurrences for a selected retry. Omit for inspection.
+#'   With a JudgmentLLM #265 portable retry pin, an explicit selection can
+#'   contain up to 16,384 occurrences, subject to the run's sealed limits.
 #' @param inspect Set to `TRUE` for credential-free, read-only inspection.
 #' @param executable Installed JudgmentLLM console for the saved pin in the compatibility
 #'   record. With `NULL`, use discovery in [pairwisellm_backend()].
@@ -95,8 +98,8 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     pairwise_config_error("reference",
       "use an ordinary run prepared with an Anthropic expiration retry or OpenAI wave retry pin")
   }
-  partitioned_openai <- identical(role, "openai_comparative_partitioned_retry")
-  partitioned_anthropic <- identical(role, pairwise_anthropic_partitioned_retry_role)
+  partitioned_openai <- role %in% pairwise_openai_partitioned_retry_roles
+  partitioned_anthropic <- role %in% pairwise_anthropic_partitioned_retry_roles
   if (!anthropic) {
     pairwise_require_ordinary_batch(ref)
     if (!is.null(create_proof)) pairwise_config_error("create_proof", "use only with Anthropic Messages Batch")
@@ -108,8 +111,14 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   capability <- run_backend_process(backend$executable, "--capabilities", timeout = 5)
   advertised <- tryCatch(jsonlite::parse_json(capability$stdout), error = function(e) NULL)
   if (!identical(capability$status, 0L) || !pairwise_batch_array(advertised) ||
-      !pin[[role]]$retry_capability %in% unlist(advertised, use.names = FALSE)) {
+      !all(vapply(advertised, pairwise_string, logical(1L))) ||
+      !pin[[role]]$retry_capability %in% advertised) {
     pairwise_native_batch_error("the installed Batch expiration retry capability")
+  }
+  selector_capability <- "batch-retry-request-uid-file-v1"
+  portable <- selector_capability %in% advertised
+  if (!is.null(pin[[role]]$retry_selector_capability) && !portable) {
+    pairwise_native_batch_error("the installed Batch retry selector file capability")
   }
 
   bundle <- opened$bundle
@@ -172,14 +181,22 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   if (!is.null(pair_uids)) {
     selected <- match(enc2utf8(pair_uids), vapply(links, `[[`, "", "pair_uid"))
     if (anyNA(selected)) pairwise_config_error("pair_uids", "use occurrence IDs from the original schedule")
-    request_uids <- sort(vapply(links[selected], `[[`, "", "request_uid"), method = "radix")
-    args <- c(args, paste0("--request-uid=", request_uids))
+    request_uids <- vapply(links[selected], `[[`, "", "request_uid")
+    pairwise_validate_batch_retry_uids(request_uids)
+    request_uids <- sort(request_uids, method = "radix")
   }
   # The backend owns the single operation journal. The same explicit selector
   # deterministically addresses it even if current eligibility has changed.
   operation <- if (anthropic) "pairwise-anthropic-expiration-retry-v1" else "pairwise-openai-wave-retry-v1"
   identity <- list(operation, ref$run_id, ref$source_manifest_sha256, result_cut$bundle_id, as.list(request_uids))
   retry_id <- paste0(openssl::sha256(charToRaw(pairwise_encode_json(identity))))
+  if (anthropic && identical(manifest$capture, "minimal")) {
+    args <- c(args, paste0("--config=", file.path(ref$store, "pairwise-batch-config.json")))
+  }
+  args <- c("batch", "retry", args, paste0("--retry-id=", retry_id))
+  if (!is.null(request_uids) && !portable) {
+    args <- pairwise_batch_retry_legacy_args(backend$executable, args, request_uids)
+  }
   key_name <- if (anthropic) "ANTHROPIC_API_KEY" else "OPENAI_API_KEY"
   key <- if (anthropic) pairwise_batch_key(key_name) else pairwise_batch_openai_key()
   if (is.null(key)) {
@@ -194,11 +211,21 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
       result_cut = result_cut, retry_id = retry_id
     ))
   }
-  if (anthropic && identical(manifest$capture, "minimal")) {
-    args <- c(args, paste0("--config=", file.path(ref$store, "pairwise-batch-config.json")))
+  if (!is.null(request_uids) && portable) {
+    parent <- pairwise_base_dir(tempdir())
+    pairwise_batch_outside_store(parent, ref$store, "tempdir")
+    folder <- pairwise_os_path(tempfile("pairwise-retry-", tmpdir = parent))
+    fail <- function() pairwise_config_error("pair_uids", "could not write the private retry selection")
+    suspendInterrupts({
+      if (!dir.create(folder, mode = "0700", showWarnings = FALSE)) fail()
+      on.exit(unlink(folder, recursive = TRUE, force = TRUE), add = TRUE)
+    })
+    path <- file.path(folder, "request uids.txt")
+    pairwise_write_batch_retry_uids(path, request_uids, fail)
+    args <- c(args, "--request-uid-file", path)
   }
   process <- tryCatch(
-    run_backend_process(backend$executable, c("batch", "retry", args, paste0("--retry-id=", retry_id)),
+    run_backend_process(backend$executable, args,
                         timeout = timeout, openai_key = if (!anthropic) key,
                         anthropic_key = if (anthropic) key),
     pairwisellm_backend_process_error = lost
@@ -218,6 +245,49 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     result$next_action <- pairwise_batch_retry_next_action(report$data, partitioned_openai)
   }
   result
+}
+
+pairwise_validate_batch_retry_uids <- function(uids) {
+  if (!length(uids) || length(uids) > 16384L) {
+    pairwise_config_error("pair_uids", "select between 1 and 16,384 original occurrences per explicit retry")
+  }
+  if (anyNA(uids) || any(!grepl("\\Arequest-[0-9a-f]{64}\\z", uids, perl = TRUE, useBytes = TRUE)) ||
+      anyDuplicated(uids)) {
+    pairwise_config_error("pair_uids", "the saved cut must map the selection to distinct original request UIDs")
+  }
+}
+
+pairwise_write_batch_retry_uids <- function(path, uids, fail) {
+  # The binary file contains ASCII records with a single LF per UID.
+  bytes <- charToRaw(paste0(uids, "\n", collapse = ""))
+  if (length(bytes) > 1212416L) fail()
+  tryCatch({
+    if (!file.create(path, showWarnings = FALSE) ||
+        (.Platform$OS.type == "unix" && !isTRUE(Sys.chmod(path, "0600", use_umask = FALSE)))) fail()
+    writeBin(bytes, path)
+  }, warning = function(w) fail(), error = function(e) fail())
+}
+
+pairwise_batch_retry_legacy_args <- function(executable, args, uids) {
+  flags <- paste0("--request-uid=", uids)
+  base_bytes <- nchar(c(executable, args), type = "bytes")
+  flag_bytes <- nchar(flags, type = "bytes")
+  if (.Platform$OS.type == "windows") {
+    # Allow for processx quoting and escaping non-selector arguments.
+    fits <- sum(2 * base_bytes + 3) + sum(flag_bytes + 1) < 30000
+  } else {
+    # Count argv pointers and terminators and leave room for the launcher
+    # and its restricted environment in a 128 KiB argument budget.
+    fits <- sum(c(base_bytes, flag_bytes) + .Machine$sizeof.pointer + 1L) < 120 * 1024
+  }
+  if (!fits) {
+    pairwise_config_error("pair_uids", paste(
+      "the explicit selection exceeds the command-line budget for this saved backend pin.",
+      "Use a smaller explicit selection if no retry has started, or prepare future runs",
+      "with the corresponding JudgmentLLM #265 portable retry pin."
+    ))
+  }
+  c(args, flags)
 }
 
 pairwise_batch_retry_next_action <- function(data, openai) {

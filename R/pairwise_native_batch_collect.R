@@ -8,7 +8,7 @@
 #'   `openai_comparative_original_waves` for its saved references. Use
 #'   `openai_comparative_wave_wait` for preparations made with that pin and
 #'   to enable wave advancement, or `openai_comparative_wave_retry` or
-#'   `openai_comparative_partitioned_retry` to also
+#'   `openai_comparative_partitioned_retry` or `openai_comparative_portable_retry` to also
 #'   collect linked retries authorized by [retry_pairwise_batch()]. Use
 #'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
 #'   retry pin. Use `anthropic_comparative_original_waves` or
@@ -167,10 +167,8 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   anthropic_waves <- !is.null(anthropic_wave_role)
   if (advance_waves && !anthropic_waves && !openai_role %in% pairwise_openai_wait_roles) {
     pairwise_config_error("advance_waves", paste(
-      "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait or",
-      "openai_comparative_wave_retry, or openai_comparative_partitioned_retry, or an Anthropic Messages run prepared with",
-      "anthropic_comparative_original_waves, anthropic_comparative_expanded_waves,",
-      "anthropic_comparative_expiration_retry or anthropic_comparative_partitioned_retry"))
+      "use an OpenAI Responses wave wait or retry pin, or an Anthropic Messages",
+      "original waves, expanded waves or wave retry pin"))
   }
   keyring <- identical(credential, "keyring") && !(waves || anthropic_waves)
   if ((waves || anthropic_waves) && credential_supplied && identical(credential, "keyring")) {

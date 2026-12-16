@@ -15,8 +15,9 @@ prepare_pairwise_batch(
     "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
     "openai_comparative_original_waves", "openai_comparative_wave_wait",
     "openai_comparative_wave_retry", "openai_comparative_partitioned_retry",
-    "anthropic_comparative_expiration_retry", "anthropic_comparative_original_waves",
-    "anthropic_comparative_expanded_waves", "anthropic_comparative_partitioned_retry",
+    "openai_comparative_portable_retry", "anthropic_comparative_expiration_retry",
+    "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
+    "anthropic_comparative_partitioned_retry", "anthropic_comparative_portable_retry",
     "gemini_comparative_batch_stream")
 )
 
@@ -74,6 +75,8 @@ document, and the \code{"pairwise_forced_choice"} preset or a template file.
 JudgmentLLM seals one or more original jobs from the scheduled requests.
 Use \code{"openai_comparative_wave_wait"} for the same preparation with
 optional advancement during a bounded wait in \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}.
+Use \code{"openai_comparative_portable_retry"} with JudgmentLLM #265 for
+partitioned retries with large explicit selections.
 Use \code{"openai_comparative_partitioned_retry"} for JudgmentLLM #263,
 which can partition an eligible retry selection into several jobs.
 Use \code{"openai_comparative_wave_retry"} with the reviewed JudgmentLLM #251
@@ -82,6 +85,8 @@ wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwi
 explicit retry across settled Anthropic Messages original jobs. It uses
 the expanded original-wave envelope and the single-job proof for pilot
 runs. The #255 wheel remains supported for single-job expiration retry.
+Use \code{"anthropic_comparative_portable_retry"} with JudgmentLLM #265 for
+partitioned retries with large explicit selections.
 Use \code{"anthropic_comparative_partitioned_retry"} with JudgmentLLM #264
 and full capture to allow a single eligible selection to span several
 follow-up jobs. Each job requires an explicit \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} call.
