@@ -1,174 +1,70 @@
-# Gemini Batch comparative judgment with a saved R reference
+# Gemini Batch: a writing comparison in RStudio
 
-Preview a comparison of two invented essays, prepare a job locally, and
-follow the same job through submission, collection and analysis. Preview and
-preparation run offline. The submission and collection sections are for a
-researcher with separate approval to use the Gemini Developer API.
+This example starts with invented writings and three presentations: the original pair, its reversal, and a repeat. Find the installed file with `system.file("examples", "study-handoff", "walkthrough.R", package = "pairwiseLLM")`. Copy `walkthrough.R` into an RStudio project, edit the writings, criterion and schedule, then run it in a fresh R session. It creates a new local folder and an exact prepared preview. Sourcing the file does not submit or collect a job. It also prints model-ready rows for explicitly invented judgments; these are not provider results or coverage of a collected run. Choose a new folder each time you change the inputs; keep the original folder and its contents in place afterwards. If you change `study_dir` in the script, use that same chosen path in every later block, including when reopening the study in a fresh session.
 
-## Find the installed backend
+Use an installation with the `gemini_comparative_batch_stream` role. Run `library(pairwiseLLM); check_setup(provider = "gemini", details = TRUE)` to check. See the [installation notes](../../judgmentllm-compatibility.json) and [detailed troubleshooting](troubleshooting.md). The troubleshooting page also describes the separate older path using `prepare-comparative.R` and `export-comparative.R`; those scripts are not needed for this walkthrough. The preview is available during offline preparation, before submission. This route does not provide a separate rendered-only Gemini Batch preview. When availability is `exact`, the printed prompt and request body show the prepared initial request. Check the order and criterion before continuing.
 
-Use a pairwiseLLM installation with the streamed Gemini Batch workflow
-introduced in [#419]. Install the reviewed JudgmentLLM backend with its Gemini
-dependencies and put its console on your `PATH` before starting R, or select
-its path with `PAIRWISELLM_BACKEND`. The [installation and compatibility notes]
-give the exact build. The same backend supports the Gemini Batch workflow
-in rubricLLM [#139].
+The current route supports one job of up to 16 comparisons. It does not start new attempts for failed comparisons; held multi-job work is not available here. This example uses independent winner-only judgments, no ties or explanations, and a 2,048-token output cap.
+
+## Submit deliberately
+
+Only run this block when you intend to send the job and incur provider charges. Configure `GOOGLE_API_KEY` or `GEMINI_API_KEY` in your session; if both are set, Google takes precedence. Use the same credential and account for collection. These blocks are separate from the sourceable example.
 
 ```r
 library(pairwiseLLM)
-check_setup(provider = "gemini", details = TRUE, quiet = FALSE)
-```
-
-Look for a verified build with the `gemini_comparative_batch_stream` role.
-The credential check reports local presence. Provider authentication and
-route access are checked only when you use the service.
-
-## Author, preview and prepare offline
-
-Find the example directory with
-`system.file("examples", "study-handoff", package = "pairwiseLLM")`.
-Copy its two R scripts and three synthetic input files to a private working
-directory. Edit the two invented texts in `essays-synthetic.csv`, the
-criterion name and description in `criteria-synthetic.yaml`, and the task
-in `prompt-synthetic.txt`. Keep the template placeholders and pass the YAML
-criterion's `trait_id` in the command. The script uses the CSV order for the
-first presentation and keeps essay IDs as character strings.
-
-```sh
-Rscript --vanilla prepare-comparative.R essays-synthetic.csv criteria-synthetic.yaml prompt-synthetic.txt support_for_claim example-run
-```
-
-Open `example-run/preview-reversed.txt` to review the rendered criterion and
-the reversed essay order. To inspect the exact request and its schema, use
-`readRDS("example-run/preview.rds")$data$requests[[1L]]` in R. In the
-reversed presentation, `essay_01` refers to the second CSV row. The schedule
-presents one pair three times in the original order, its reversal, and a
-repeat of the original order. Preview and preparation leave zero
-accepted jobs. If you revise inputs after previewing, prepare a new directory.
-
-This example uses Flash-Lite, independent winner-only native JSON Schema,
-full capture, cache off, and a 2,048-token output cap. Ties and explanations
-are disabled, and thinking and sampling overrides are omitted. The streamed
-route supports one job with up to 16 comparisons, 16 MiB of input, and a
-result File up to 8 MiB with at most 512 KiB per JSONL frame. Keep the entire
-`example-run/` directory at its original path, including its staged sources,
-store and `preparation.rds` with the reference and schedule.
-
-## Submit only when you intend to start the job
-
-With data and cost approval, configure the Gemini Developer key in your R
-session using `GOOGLE_API_KEY` or `GEMINI_API_KEY`. Google takes precedence if
-both are set. Use the same variable and value across submission and
-collection, including after restarting R.
-
-Run this block once for this preparation. It uploads the prepared inputs
-and requests a billable job.
-
-```r
-library(pairwiseLLM)
-saved <- readRDS("example-run/preparation.rds")
+study_dir <- file.path(getwd(), "gemini-writing-study")
+saved <- readRDS(file.path(study_dir, "study.rds"))
 submitted <- submit_pairwise_batch(saved$reference, pairs = saved$schedule)
 ```
 
-If R exits during submission, go to collection using the same saved
-preparation. The collector can recover a retained create acknowledgment.
-If acceptance is uncertain and no acknowledgment was retained, the run
-stays unresolved for diagnosis.
+Run submission once. If the response is interrupted, keep the saved study and proceed to collection; do not submit again. If acceptance cannot be established, the run remains unresolved. See [troubleshooting](troubleshooting.md).
 
-## Wait, collect and resume from the saved reference
+## Wait and collect the same job
 
-Run this block in the original R session or in a fresh session from the same
-workspace. Collection reads the original job, polls within the time you
-allow, and imports ready results into the local store. `progress = TRUE`
-requests progress on the supported Linux console.
+In the original session or a fresh R session in the same project, run:
 
 ```r
 library(pairwiseLLM)
-saved <- readRDS("example-run/preparation.rds")
-collected <- collect_pairwise_batch(
-  saved$reference, pairs = saved$schedule, credential = "ordinary",
-  wait_seconds = 60, progress = TRUE
-)
+study_dir <- file.path(getwd(), "gemini-writing-study")
+saved <- readRDS(file.path(study_dir, "study.rds"))
+collected <- collect_pairwise_batch(saved$reference, pairs = saved$schedule,
+  credential = "ordinary", wait_seconds = 60, progress = TRUE)
 collected$data$batch
 collected$data$collection$codes
 ```
 
-If the wait ends with work pending or R reports a lost collection response,
-run the collection block again on the saved preparation. If
-`collected$data$collection$codes` contains
-`"collection_retry_download_required"`, use the block below instead. It
-authorizes one bounded download pass against the original accepted job.
-This is the same recovery after restarting R. A resumed download may need
-to reread the File to verify previously collected rows.
+If still pending, run collection again. If the codes include `collection_retry_download_required`, run the next block to resume downloading the **same original accepted output File** into the same saved comparison run. It does not submit a new job. If interrupted again and the same code returns, run it again. The File may be reread to verify earlier rows.
 
 ```r
-library(pairwiseLLM)
-saved <- readRDS("example-run/preparation.rds")
-collected <- collect_pairwise_batch(
-  saved$reference, pairs = saved$schedule, credential = "ordinary",
-  progress = TRUE, gemini_retry_download = TRUE
-)
+collected <- collect_pairwise_batch(saved$reference, pairs = saved$schedule,
+  credential = "ordinary", wait_seconds = 60, progress = TRUE,
+  gemini_retry_download = TRUE)
 collected$data$batch
 collected$data$collection$codes
 ```
 
-If that pass reports the same code after another interruption, run the
-one-pass block again. Use ordinary collection for other pending work.
-Each block uses the original reference without resubmission. Remote
-cancellation and retry of individual comparisons are outside this workflow.
+## Review partial or final results
 
-## Export and reopen the scientific results offline
-
-From the same workspace, snapshot the run's current locally collected
-evidence. This creates a local audit in the original store. Use a separate condition label for each model and settings
-combination. The script saves the verified snapshot reference with the
-original reference and schedule in `analysis.rds`.
-
-```sh
-Rscript --vanilla export-comparative.R example-run/preparation.rds flash-lite example-analysis
-```
-
-- `occurrences.csv` preserves all planned presentations, reversal and
-  repeat lineage, scientific status, and any admitted winner and position.
-  Read IDs as character to preserve leading zeros.
-- `coverage-comparisons.csv` and `coverage-essays.csv` count planned and
-  admitted comparisons by criterion and presentation order or essay.
-  `coverage-gaps.csv` lists excluded occurrences and their scientific status.
-- `bradley-terry.csv` contains admitted rows with their selected attempt IDs.
-  A `result` of 1 means `object1` won and 0 means `object2` won, in the
-  presented order. Check coverage and subset by condition and criterion
-  before fitting.
-- `request-usage.csv` records physical attempts. The typed usage and summary
-  in `analysis.rds` distinguish reported zeros from unavailable token counts.
-  Count usage from one snapshot per run, since later snapshots can include
-  the same attempts.
-
-A settled collection pass can include failures. Check the occurrence
-statuses and coverage before analyzing the results. To reopen the same
-snapshot from a fresh R session, read the saved references with the original
-store still in place. This read-only import also works after the run advances.
+Run this after a collection pass. A snapshot can be partial; repeat after further collection to see later coverage. Save each cut if you need to reopen that exact view later. The original store must remain in place.
 
 ```r
-library(pairwiseLLM)
-saved <- readRDS("example-analysis/analysis.rds")
-results <- import_pairwise_batch_results(
-  saved$schedule, reference = saved$reference, result_cut = saved$result_cut
-)
+ref <- saved$reference
+current <- import_pairwise_batch_results(saved$schedule, ref$run_id, ref$store,
+  ref$source_manifest_sha256)
+cut <- verify_pairwise_batch_result_cut(ref, current$provenance$manifest$bundle_id)
+saveRDS(cut, file.path(study_dir, "result-cut.rds"))
+results <- import_pairwise_batch_results(saved$schedule, reference = ref, result_cut = cut)
+coverage <- pairwise_batch_coverage(saved$schedule, results, condition = "flash-lite")
+coverage$comparisons
+coverage$essays
+coverage$gaps
+results$scientific
 results$provenance$scientific_complete
+results$model                         # admitted comparisons in presented order
+build_bt_data(results$model)          # model-ready comparison rows
+usage <- pairwise_request_usage(results) # per physical attempt
+usage
+pairwise_request_usage_summary(usage)
 ```
 
-The shipped input files are invented. A separate offline execution with
-synthetic transport exercises the installed Linux workflow, including
-interrupted download recovery. The invented essays and synthetic judgments
-serve as handoff examples. Live provider behavior and scientific validity
-require separate qualification.
-
-See the [original study notes] for the #39 materials and earlier synthetic
-exports. The [Data and Prompts article] covers coverage and modeling in
-more detail.
-
-[#419]: https://github.com/shmercer/pairwiseLLM/pull/419
-[#139]: https://github.com/shmercer/rubricLLM/pull/139
-[installation and compatibility notes]: https://github.com/shmercer/pairwiseLLM/blob/02432f772688bfa36ab59c95998b9a4a1f09ed47/dev/migration/p4-gemini-native-preparation.md#configured-streamed-result-files
-[original study notes]: study-notes.md
-[Data and Prompts article]: https://shmercer.github.io/pairwiseLLM/articles/data-and-prompts.html
+For a fresh session, load `saved` as above, read `cut <- readRDS(file.path(study_dir, "result-cut.rds"))`, and rerun the import and analysis lines. Review gaps before modeling: a settled job can contain failures. Usage can be unavailable; count one snapshot per run to avoid counting an attempt twice. The writings are invented; this example does not establish scientific validity or qualify live provider behavior. See the [Data and Prompts article](https://shmercer.github.io/pairwiseLLM/articles/data-and-prompts.html) for analysis.
