@@ -60,7 +60,7 @@ For OpenAI Batch storage, output limits, and separate error files, see the
 |---|---|---|
 | OpenAI generative | `reasoning`, `include_thoughts`, endpoint sampling controls | Reasoning support depends on model and endpoint; unsupported combinations abort during request normalization. |
 | OpenAI Decisions | `decision_template`, `prompt_cache_options` | Live only; generative sampling, reasoning, storage and tier controls are rejected. |
-| TypeSafe Jev | `decision_template` | Live only; sampling, reasoning, caching, storage and tier controls are unsupported. |
+| TypeSafe Jev | Legacy: `decision_template`; native: `pairwise_spec()` | Legacy helper is live only. Native Jev supports live and independent managed bulk-live; see below. |
 | Anthropic | `reasoning = "none"` or `"enabled"`, `include_thoughts`, `thinking_budget_tokens` | Extended thinking requires `temperature = 1` and `1024 <= thinking_budget_tokens < max_tokens`. Claude 5 adaptive thinking is not implemented or advertised. |
 | Gemini Developer API | `thinking_level`, `include_thoughts`, `service_tier` | Accepted thinking levels depend on the detected model family; `service_tier` is `NULL`/`"standard"`, `"flex"`, or `"priority"`. |
 | Vertex | `thinking_level` or `thinking_budget`, `include_thoughts`, `service_tier` | Use the control supported by the selected Gemini family; Vertex batch is not implemented. |
@@ -130,7 +130,81 @@ call. Preserve the saved file, retry only `failed_pairs`, and re-bind results af
 the retry did not duplicate successful `custom_id` values. A returned HTTP success is not a valid
 judgment unless parsing also produced a winner belonging to the submitted pair.
 
-### Decision models: save, resume, and inspect
+### Native Jev 1.14.0: prepare, run, and recover
+
+The native JudgmentLLM route supports grouped ordinary live requests and
+independent managed bulk-live requests. Grouped managed bulk-live is not
+supported. Install the exact `jev_comparative_decisions_bound` JudgmentLLM
+build with its TypeSafe support, using the [compatibility record](https://github.com/shmercer/pairwiseLLM/blob/798439831086a57692900282c370201b031492ae/inst/judgmentllm-compatibility.json)
+and [installation and recovery details](https://github.com/shmercer/pairwiseLLM/blob/798439831086a57692900282c370201b031492ae/dev/migration/p3-decisions-recovery.md#prepare-recover-and-reopen-jev-choice).
+Set `TYPESAFE_API_KEY` in your environment and use the verified installed
+console path. The following invented study uses a fresh working directory;
+replace its text and criterion with your own study materials. Keep the store,
+inputs, schedule, configuration and reference together.
+
+```{r jev-native-prepare, eval=FALSE}
+library(pairwiseLLM)
+console <- "/path/to/verified/judgmentllm"
+dir.create("jev-study")
+setwd("jev-study")
+dir.create("store")
+write_pairwise_responses(data.frame(item_id = c("001", "002"),
+  text = c("Plant a tree for shade.", "Move the bench under the roof.")),
+  "responses.jsonl")
+criteria <- data.frame(trait_id = "01", name = "Practicality",
+  description = "Which proposal is more practical to carry out?")
+design <- list(schema_version = 1L, pair_presentation_version = 1L,
+  pair_id = "p", source_presentation_id = "p-1",
+  left_item_id = "001", right_item_id = "002",
+  members = list(list(schema_version = 1L, pair_uid = "criterion-01", trait_id = "01")),
+  schedule = list(schema_version = 1L, repetitions = 1L, include_reversals = TRUE))
+writeLines(jsonlite::toJSON(design, auto_unbox = TRUE), "presentations.jsonl")
+pairs <- data.frame(pair_id = "p", pair_uid = c("forward", "reverse"),
+  left_item_id = "001", right_item_id = "002", trait_id = "01",
+  source_presentation_id = "p-1", source_pair_uid = "criterion-01",
+  repetition_index = 0L, is_reversal = c(FALSE, TRUE))
+pairs$presented_order <- list(c("001", "002"), c("002", "001"))
+saved <- write_pairwise_decisions_schedule(pairs, "presentations.jsonl",
+  "store", "schedule.json")
+spec <- pairwise_spec("typesafe", "systemone", "jev-1.14.0",
+  "responses.jsonl", criteria, schema_version = 4L,
+  pair_presentations = saved$pair_presentations, capture = "full",
+  execution = pairwise_execution(mode = "live", explanations = FALSE,
+    concurrency = 1L, request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
+write_pairwise_spec(spec, "config.json")
+prepare_pairwise_decisions_run("config.json", "study-001", "store",
+  saved$schedule_file, "run.json", executable = console, provider = "typesafe")
+```
+
+Preparation is offline. Starting and recovering execution are explicit provider
+operations and may incur charges. After interruption inspect status first; recovery
+can send eligible untouched requests, while uncertain sends remain held.
+
+```{r jev-native-run, eval=FALSE}
+start_pairwise_decisions_run("run.json", executable = console) # potentially billable
+pairwise_decisions_status("run.json", executable = console)
+# If interrupted, explicitly recover the same run (potentially billable):
+start_pairwise_decisions_run("run.json", executable = console, recover = TRUE)
+# Once settled, publish and reopen a verified local result cut:
+publish_pairwise_decisions_result_cut(reference = "run.json", reference_out = "cut.json",
+  executable = console)
+cut <- import_pairwise_decisions_result_cut("cut.json", executable = console)
+cut$audit
+cut$model
+pairwise_request_usage(cut)
+```
+
+The audit preserves the supplied winner, both probabilities and independent
+confidence when reported. Scientific admission applies the package's validation;
+omitted or null confidence is retained in audit and excluded from model rows.
+Usage is reported once per physical request. For independent managed bulk-live,
+use `mode = "bulk_live"` and `request_grouping = list(mode = "single")`;
+review account limits and the linked recovery details before execution.
+
+### Historic decision helpers: save, resume, and inspect
+
+The following v1.6.0-compatible helper example is historic; Jev 1.13.0 is
+not the native 1.14.0 route above.
 
 Use `submit_llm_pairs()` with `backend = "openai", endpoint = "decisions",
 model = "gpt-6-luna"`, or `backend = "typesafe", model = "jev-1.13.0"`.
