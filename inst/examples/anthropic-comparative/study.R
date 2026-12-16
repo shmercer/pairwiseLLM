@@ -67,14 +67,14 @@ submit_study <- function() {
 collect_study <- function() {
   saved <- open_study()
   collect_pairwise_batch(saved$reference, pairs = saved$schedule,
-    credential = "ordinary", wait_seconds = 60, progress = TRUE)
+    credential = "ordinary", wait_seconds = 60)
 }
 
 # 5. Optional multi-job continuation: this can start jobs and incur charges.
 advance_study <- function() {
   saved <- open_study()
   collect_pairwise_batch(saved$reference, pairs = saved$schedule,
-    credential = "ordinary", wait_seconds = 60, progress = TRUE, advance_waves = TRUE)
+    credential = "ordinary", wait_seconds = 60, advance_waves = TRUE)
 }
 
 # 6. Snapshot locally, choose this snapshot, and save its verified reference.
