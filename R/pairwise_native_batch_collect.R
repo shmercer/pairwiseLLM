@@ -7,7 +7,8 @@
 #'   single-job OpenAI collection on the earlier pin and
 #'   `openai_comparative_original_waves` for its saved references. Use
 #'   `openai_comparative_wave_wait` for preparations made with that pin and
-#'   to enable wave advancement, or `openai_comparative_wave_retry` to also
+#'   to enable wave advancement, or `openai_comparative_wave_retry` or
+#'   `openai_comparative_partitioned_retry` to also
 #'   collect linked retries authorized by [retry_pairwise_batch()]. Use
 #'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
 #'   retry pin. Use `anthropic_comparative_original_waves` or
@@ -47,7 +48,7 @@
 #' @param advance_waves Logical. Set to `TRUE` to allow billable starts of
 #'   eligible original jobs during the wait. Requires a sealed OpenAI
 #'   Responses wave run prepared with `openai_comparative_wave_wait` or
-#'   `openai_comparative_wave_retry` and a
+#'   either OpenAI retry pin and a
 #'   verified first create receipt from [submit_pairwise_batch()], or a
 #'   sealed Anthropic Messages partition.
 #' @param gemini_retry_download Logical. When a V19 pass reports
@@ -167,7 +168,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   if (advance_waves && !anthropic_waves && !openai_role %in% pairwise_openai_wait_roles) {
     pairwise_config_error("advance_waves", paste(
       "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait or",
-      "openai_comparative_wave_retry, or an Anthropic Messages run prepared with",
+      "openai_comparative_wave_retry, or openai_comparative_partitioned_retry, or an Anthropic Messages run prepared with",
       "anthropic_comparative_original_waves, anthropic_comparative_expanded_waves or anthropic_comparative_expiration_retry"))
   }
   keyring <- identical(credential, "keyring") && !(waves || anthropic_waves)

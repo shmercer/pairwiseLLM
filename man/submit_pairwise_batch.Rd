@@ -12,7 +12,8 @@ retained outside the store with the original R schedule.}
 
 \item{executable}{Installed console from the \code{openai_comparative_ordinary},
 \code{openai_comparative_original_waves}, \code{openai_comparative_wave_wait},
-\code{openai_comparative_wave_retry}, \code{anthropic_comparative_expiration_retry},
+\code{openai_comparative_wave_retry}, \code{openai_comparative_partitioned_retry},
+\code{anthropic_comparative_expiration_retry},
 \code{anthropic_comparative_original_waves}, \code{anthropic_comparative_expanded_waves},
 \code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
 \code{gemini_comparative_batch_stream} or \code{gemini_comparative_batch_study_controls}

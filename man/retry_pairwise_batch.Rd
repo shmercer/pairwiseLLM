@@ -16,7 +16,8 @@ retry_pairwise_batch(
 }
 \arguments{
 \item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} with
-\code{backend_pin = "openai_comparative_wave_retry"} or
+\code{backend_pin = "openai_comparative_partitioned_retry"},
+\code{"openai_comparative_wave_retry"} or
 \code{"anthropic_comparative_expiration_retry"}.}
 
 \item{result_cut}{The saved original cut from \code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
@@ -50,6 +51,9 @@ result source or completion cannot be verified.
 Dispatch returns \code{reference}, \code{result_cut}, \code{retry_backend}, \code{retry_id},
 \code{exit_status}, \code{status}, \code{run_status} and the backend's \code{data}, including
 selected, retried and successful request counts and any create receipt.
+With the partitioned OpenAI pin, returns \code{next_action} and the known
+run-wide \code{unresolved_operations} count. An exit status of 3 can include
+a receipt for the latest verified acceptance while other jobs remain.
 }
 \description{
 Inspect or retry verified comparative Batch expirations
@@ -61,9 +65,13 @@ sources. After an expiration, a plain wait can stop before polling a later
 original job. Use \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} for a bounded original pass
 and collect again before publishing the settled original cut.
 
-Each original request can receive one new attempt. The selection must
-fit in one job within the sealed limits. Select fewer occurrences when
-needed. Reconcile and collect a pending retry before starting another.
+Each original request can receive one new attempt. With JudgmentLLM #263,
+the backend durably partitions the selected requests under the sealed
+limits. Each explicit call can advance one eligible job. Collect accepted
+work, then repeat the same retry call to reconcile or advance the selection.
+Ordinary collection never dispatches a retry job. The historical #251 pin
+requires the selection to fit in one job. Reconcile and collect a pending
+selection before starting a different selection.
 After interruption or uncertain acceptance, call again with the same
 original cut and selection, including omission for all eligible. The
 same arguments identify the same linked operation across fresh R sessions.

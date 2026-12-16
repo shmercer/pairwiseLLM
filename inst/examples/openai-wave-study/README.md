@@ -66,30 +66,30 @@ the existing store and reference while acceptance remains unresolved.
 
 ## Retry a verified expiration
 
-The backend supports linked retries for the partitioned workflow. A study
-with the ordinary single-job receipt has no linked retry control. For a
-partitioned run, save the settled original cut and run `inspect_retries()`.
-It uses local evidence. For this walkthrough, choose one `pair_uid` whose
-row has `eligible` and `dispatch_ready` both set to `TRUE` and represents
-one physical request. The script shows how to select the first ready ID.
-If there are none, continue with the original analysis. The one-comparison
-rule applies to this example. The backend applies its own limits to other
-retry workflows.
+Prepare new runs with the installed JudgmentLLM #263 backend. Save the
+settled original cut and run `inspect_retries()` to read local eligibility
+and reasons. The script selects all ready `pair_uid` values. You can choose a
+subset of those IDs. If there are none, continue with the original analysis.
+Historical runs prepared with the #251 wave-retry pin still use that pin and
+its one-job retry limit. The earlier ordinary single-job receipt route has
+no linked retry control in pairwiseLLM.
 
-Run `save_retry_selection(chosen)` with the selected ID, then `retry_study()`
-to authorize billable work. The saved file holds the original cut and
-occurrence ID and can be created once in the study directory. Keep it after
-an interruption, an error, or uncertain acceptance. In a fresh R session,
-source the script, set the same `study_dir`, and call `retry_study()` with
-your original credential. It reopens the same selection even if a new
-inspection would show different eligibility. If an older saved selection
-lists several IDs, this walkthrough stops before dispatch and preserves
-that file.
+Run `save_retry_selection(chosen)` with the selected IDs, then
+`retry <- retry_study()` to authorize one eligible follow-up job.
+JudgmentLLM partitions larger selections under the original limits. Keep
+the saved original cut and occurrence IDs after an interruption or uncertain
+acceptance. In a fresh R session, source the script, set the same
+`study_dir`, and call `retry_study()` with your original credential. This
+uses the same selection even if current eligibility has changed.
 
-Run `collected <- collect_study()` to collect the accepted retry. If the wait
-returns early at an original expiration, use `resume_study()` for a bounded
-pass and collect again. The original jobs have already settled at this point.
-Once both the original jobs and the retry have settled, run
+Read `retry$next_action`, `retry$unresolved_operations` and the selected,
+retried and successful counts in `retry$data`. Exit 3 can include a receipt
+for the latest accepted follow-up. Run `collected <- collect_study()` to
+read accepted jobs. Collection never dispatches a retry. If a wait returns
+early at an original expiration, use `resume_study()` for a bounded pass
+and collect again. Repeat `retry_study()` as directed to reconcile or
+advance the saved selection. After every job has been accepted and all
+results have settled, run
 `save_final_cut(collected)` and `final <- analyze_cut("final")`. The example
 keeps one active retry selection in the study directory.
 
@@ -117,15 +117,15 @@ examples.
 ## Offline verification
 
 The existing source-checkout driver uses the installed pairwiseLLM package
-and the [JudgmentLLM #251 fixture and wheel](https://github.com/shmercer/judgmentllm/pull/251).
+and the [JudgmentLLM #263 fixture and wheel](https://github.com/shmercer/judgmentllm/pull/263).
 The wheel SHA-256 is
-`d9aec65f7d3e94e5549fb7de2709fc3ba4481c16ccd032823748e0f805a62454`.
+`4b5c39b54a3829602f329f1efbc2bf0d69d7c2fbe66e8888bc504541a9b67287`.
 
 ```sh
 mkdir -p /path/to/scratch/r-library /path/to/scratch/runs
 R CMD INSTALL --install-tests --library=/path/to/scratch/r-library .
-/path/to/verified-j251/bin/python -IB scripts/check-openai-study-example.py \
-  /path/to/j251/scripts/openai_batch_fixture.py \
+/path/to/verified-j263/bin/python -IB scripts/check-openai-study-example.py \
+  /path/to/j263/scripts/openai_batch_fixture.py \
   /path/to/scratch/r-library /path/to/scratch/runs
 ```
 
@@ -134,7 +134,7 @@ R process for each step. Its test fixture reduces the partition limit to two
 members to create two original jobs. It interrupts collection after the
 synthetic wrapper starts and before the transport is reached, then reopens
 the partial cut. For the fixture, the command-line `inspect` step also saves
-the first dispatch-ready ID for the subsequent retry step. Its `final` step
+the dispatch-ready IDs for the subsequent retry step. Its `final` step
 checks that all originals have been accepted before the bounded resume and
 collection pass. The one-job fixture
 requires one upload and create and has no retry cut. The interruption check

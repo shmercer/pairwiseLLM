@@ -28,7 +28,8 @@ package compatibility record. Use \code{openai_comparative_ordinary} for
 single-job OpenAI collection on the earlier pin and
 \code{openai_comparative_original_waves} for its saved references. Use
 \code{openai_comparative_wave_wait} for preparations made with that pin and
-to enable wave advancement, or \code{openai_comparative_wave_retry} to also
+to enable wave advancement, or \code{openai_comparative_wave_retry} or
+\code{openai_comparative_partitioned_retry} to also
 collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
 \code{anthropic_comparative_expiration_retry} for an Anthropic run on the
 retry pin. Use \code{anthropic_comparative_original_waves} or
@@ -77,7 +78,7 @@ collection can recover it automatically. Omit for partitioned runs.}
 \item{advance_waves}{Logical. Set to \code{TRUE} to allow billable starts of
 eligible original jobs during the wait. Requires a sealed OpenAI
 Responses wave run prepared with \code{openai_comparative_wave_wait} or
-\code{openai_comparative_wave_retry} and a
+either OpenAI retry pin and a
 verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or a
 sealed Anthropic Messages partition.}
 

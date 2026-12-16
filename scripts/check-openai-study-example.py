@@ -43,7 +43,8 @@ def main():
            "R_LIBS_USER": os.environ.get("R_LIBS_USER", ""),
            "R_LIBS_SITE": os.environ.get("R_LIBS_SITE", "/usr/local/lib/R/site-library:/usr/lib/R/site-library"),
            "PATH": f"{bindir}:/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
-    script = repo / "inst/examples/openai-wave-study/walkthrough.R"
+    script = o.r_library / "pairwiseLLM/examples/openai-wave-study/walkthrough.R"
+    assert script.is_file()
     def call(phase, credential=True):
         e = dict(env)
         if credential: e["OPENAI_API_KEY"] = "synthetic-batch-key"

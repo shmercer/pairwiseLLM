@@ -2,7 +2,8 @@
 #'
 #' @param reference The saved reference from [prepare_pairwise_batch()] using
 #'   a sealed wave run and its `openai_comparative_original_waves` or
-#'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`, or
+#'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`,
+#'   `openai_comparative_partitioned_retry`,
 #'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`
 #'   or the JudgmentLLM #262 build of `anthropic_comparative_expiration_retry`.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
@@ -81,7 +82,8 @@ resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
        status = report$status, run_status = report$run_status, data = report$data)
 }
 
-pairwise_openai_wait_roles <- c("openai_comparative_wave_wait", "openai_comparative_wave_retry")
+pairwise_openai_retry_roles <- c("openai_comparative_wave_retry", "openai_comparative_partitioned_retry")
+pairwise_openai_wait_roles <- c("openai_comparative_wave_wait", pairwise_openai_retry_roles)
 pairwise_openai_wave_roles <- c("openai_comparative_original_waves", pairwise_openai_wait_roles)
 
 pairwise_openai_batch_role <- function(ref, pin) {

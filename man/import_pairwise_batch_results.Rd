@@ -18,7 +18,7 @@ import_pairwise_batch_results(
     "anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry",
     "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
     "openai_comparative_original_waves", "openai_comparative_wave_wait",
-    "openai_comparative_wave_retry"),
+    "openai_comparative_wave_retry", "openai_comparative_partitioned_retry"),
   reference = NULL,
   result_cut = NULL
 )
@@ -56,7 +56,8 @@ committed companion byte.}
 ordinary Batch wheel to import an earlier reference for the capped
 OpenAI Responses Luna or Terra study route.
 Use the original preparation's \code{"openai_comparative_original_waves"} or
-\code{"openai_comparative_wave_wait"} or \code{"openai_comparative_wave_retry"} pin to publish a partial or final named
+\code{"openai_comparative_wave_wait"}, \code{"openai_comparative_wave_retry"}, or
+\code{"openai_comparative_partitioned_retry"} pin to publish a partial or final named
 OpenAI audit and its crosswalk.
 Use \code{"anthropic_comparative_expiration_retry"} to publish named cuts
 for a saved Anthropic run on the retry pin and

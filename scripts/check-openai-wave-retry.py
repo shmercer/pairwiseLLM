@@ -40,6 +40,14 @@ def fixture_cli(fixture_path, root, console, args):
     fixture.main()
 
 
+def set_job_status(service, index, status):
+    with service.connect() as db:
+        job_id = f"batch_{index}"
+        job = json.loads(db.execute("SELECT body FROM jobs WHERE id=?", (job_id,)).fetchone()[0])
+        job["status"] = status
+        db.execute("UPDATE jobs SET body=? WHERE id=?", (json.dumps(job), job_id))
+
+
 def expire(service, index, keep):
     body, _ = service.file(f"file-output_{index}")
     rows = {json.loads(line)["custom_id"]: line for line in body.splitlines(keepends=True)}
@@ -52,11 +60,7 @@ def expire(service, index, keep):
     }).encode().ljust(256) + b"\n" for key in sorted(failed))
     service.file(f"file-output_{index}", body=good, declared=len(good))
     service.file(f"file-error_{index}", body=errors, declared=len(errors))
-    with service.connect() as db:
-        job_id = f"batch_{index}"
-        job = json.loads(db.execute("SELECT body FROM jobs WHERE id=?", (job_id,)).fetchone()[0])
-        job["status"] = "expired"
-        db.execute("UPDATE jobs SET body=? WHERE id=?", (json.dumps(job), job_id))
+    set_job_status(service, index, "expired")
     return failed
 
 
@@ -64,6 +68,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("fixture", "r_library", "scratch"):
         parser.add_argument(name, type=lambda path: Path(path).resolve())
+    parser.add_argument("--partitioned", action="store_true", help="use the verified #263 pin")
     options = parser.parse_args()
     script = Path(__file__).resolve()
     console = Path(sys.executable).with_name("judgmentllm")
@@ -110,7 +115,8 @@ def main():
         if checkpoint:
             (root / "checkpoint").write_text(checkpoint + "\n", encoding="utf-8")
         result = subprocess.run(
-            ["Rscript", "--vanilla", script.with_suffix(".R"), root, phase],
+            ["Rscript", "--vanilla", script.with_suffix(".R"), root, phase,
+             "partitioned" if options.partitioned else "historical"],
             env=env, cwd=home, text=True, capture_output=True, timeout=120,
         )
         (root / "checkpoint").unlink(missing_ok=True)
@@ -158,6 +164,48 @@ def main():
     run("wrong-key", REPLACEMENT)
     assert service.events() == [*events, ("LOOKUP", "openai")]
     run("ineligible")
+    if options.partitioned:
+        run("partitioned-authorize", checkpoint="after_openai_retry_attempts")
+        posts(2)
+        run("partitioned-first")
+        posts(3)
+        first = uploaded(3)
+        assert len(first) == 3
+        run("partitioned-pending")
+        posts(3)
+        set_job_status(service, 3, "completed")
+        run("partitioned-collect-first")
+        posts(3)
+        local("partitioned-reopen-partial")
+
+        service.set("initial_status", "completed")
+        service.set("lose_create_ack", True)
+        run("partitioned-lost-later")
+        posts(4)
+        service.set("lose_create_ack", False)
+        service.set("incomplete_batch_listing", True)
+        run("partitioned-uncertain-later")
+        posts(4)
+        service.set("incomplete_batch_listing", False)
+        run("partitioned-recover-later")
+        posts(4)
+        run("partitioned-final")
+        run("partitioned-repeat")
+        posts(4)
+        local("partitioned-reopen-final")
+        originals = uploaded(1) | uploaded(2)
+        retries = first | uploaded(4)
+        assert len(retries) == 4 and not originals.keys() & retries.keys()
+        lineage = json.loads((root / "lineage.json").read_text(encoding="utf-8"))
+        assert {link["pair_uid"] for link in lineage} == {"002", "003", "004", "005"}
+        for link in lineage:
+            child = link["retry"]
+            parent = keys[link["pair_uid"]]
+            assert parent == link["original"]
+            assert retries[child] == {**originals[parent], "custom_id": child}
+        print("PASS 4 uploads and 4 creates, exact linked payloads, immutable named cuts", flush=True)
+        return
+
     run("oversize")
     posts(2)
 
