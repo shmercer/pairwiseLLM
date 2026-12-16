@@ -99,8 +99,8 @@
 #'   job's acceptance and the original credential. Terminal results need
 #'   verified end-of-stream evidence and complete attributable members before
 #'   the next job can start. Progress includes local job and member counts,
-#'   including jobs waiting for capacity and uncertain creates. Multi-job
-#'   expiration retry is outside the wave pin.
+#'   including jobs waiting for capacity and uncertain creates. Use the
+#'   JudgmentLLM #262 retry build to retry expirations across originals.
 #'   With `advance_waves = TRUE`, JudgmentLLM verifies and retains the
 #'   original job's receipts and results before releasing capacity. It
 #'   starts eligible original jobs only within the remaining wait budget.
@@ -119,8 +119,9 @@
 #'   schedule to read a verified cut, including after a partial exit.
 #'   Collection can recover verified retry acceptance and read retry outputs.
 #'   Only [retry_pairwise_batch()] authorizes retry dispatch. On the
-#'   Anthropic retry pin, use the original create proof for collecting both
-#'   the original job and an accepted follow-up.
+#'   Anthropic retry pin, collect a partitioned run's accepted follow-up
+#'   with `advance_waves = FALSE` and omit `create_proof`. For single-job
+#'   runs, the same original create proof applies to both attempts.
 #' @seealso [pairwise_batch_status()], [import_pairwise_batch_results()]
 #' @family native comparative Batch
 #' @export
@@ -151,7 +152,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   max_result_rows <- pairwise_value(max_result_rows, "integer", "max_result_rows")
   pin <- read_backend_pin()
   anthropic_wave_role <- if (is.list(reference)) pairwise_anthropic_reference_wave_role(reference, pin)
-  expanded_pin <- identical(anthropic_wave_role, pairwise_anthropic_expanded_role)
+  expanded_pin <- !is.null(anthropic_wave_role) && anthropic_wave_role %in% pairwise_anthropic_expanded_roles
   if (!expanded_pin && max_result_rows > 128L) {
     pairwise_config_error("max_result_rows", "supply at most 128 result rows per pass")
   }
@@ -167,7 +168,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     pairwise_config_error("advance_waves", paste(
       "use an OpenAI Responses wave run prepared with openai_comparative_wave_wait or",
       "openai_comparative_wave_retry, or an Anthropic Messages run prepared with",
-      "anthropic_comparative_original_waves or anthropic_comparative_expanded_waves"))
+      "anthropic_comparative_original_waves, anthropic_comparative_expanded_waves or anthropic_comparative_expiration_retry"))
   }
   keyring <- identical(credential, "keyring") && !(waves || anthropic_waves)
   if ((waves || anthropic_waves) && credential_supplied && identical(credential, "keyring")) {
@@ -363,6 +364,7 @@ pairwise_native_batch_control <- function(process, command, ref, target, retry =
     pairwise_native_batch_error(paste("the original run and seal in the", command, "response"))
   }
   pairwise_verify_native_batch_status(report, target$manifest)
-  pairwise_verify_original_jobs(report, target$manifest, target$status$crosswalk, retry = retry)
+  pairwise_verify_original_jobs(report, target$manifest, target$status$crosswalk, retry = retry,
+    anthropic_retry = identical(ref$backend, read_backend_pin()[[pairwise_anthropic_wave_retry_role]]))
   report
 }

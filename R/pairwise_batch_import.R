@@ -158,7 +158,9 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                       pairwisellm_unverified_native_batch = function(e) NULL)
     }
     wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
-    if (backend_pin == "default") {
+    if (backend_pin == "default" ||
+        (identical(backend_pin, "anthropic_comparative_expiration_retry") &&
+         identical(wave_role, pairwise_anthropic_wave_retry_role))) {
       if (identical(ref$backend, pin$openai_comparative_ordinary)) {
         backend_pin <- "openai_comparative_ordinary"
       } else if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
@@ -197,6 +199,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       openai_comparative_wave_wait = ,
       openai_comparative_original_waves = ,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin, backend_pin),
+      anthropic_comparative_wave_retry = ,
       anthropic_comparative_expanded_waves = ,
       anthropic_comparative_original_waves = ,
       anthropic_comparative_expiration_retry = ,

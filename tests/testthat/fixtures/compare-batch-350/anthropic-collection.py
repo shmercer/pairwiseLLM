@@ -17,8 +17,9 @@ service = fixture["Service"](Path("service.sqlite"))
 
 if action == "events":
     print(json.dumps(service.events()))
-elif action == "body":
-    print(service.body().decode())
+elif action == "body" or action.startswith("body-"):
+    ordinal = 1 if action == "body" else int(action.removeprefix("body-"))
+    print(service.body(ordinal).decode())
 elif action in ("retry-settings", "wave-settings"):
     for name, value in json.loads(Path(f"{action}.json").read_text()).items():
         service.set(name, value)
@@ -66,7 +67,8 @@ elif action == "console":
     assert "OPENAI_API_KEY" not in os.environ
     assert "DBUS_SESSION_BUS_ADDRESS" not in os.environ
     assert not any("synthetic-anthropic" in arg or "--anthropic-study-seal" in arg for arg in arguments)
-    if command == ["batch", "retry"] or command == ["batch", "collect"] and remote and not waves:
+    if retry or (not waves and (command == ["batch", "retry"] or
+                               command == ["batch", "collect"] and remote)):
         assert any(arg.startswith("--expected-create-proof-sha256=") for arg in arguments)
     mode = {
         None: "closed",
