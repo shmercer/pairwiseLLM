@@ -45,7 +45,8 @@ optional \code{format} and \code{allow_empty_text}.}
 \item{pairs, pair_presentations}{Path to scheduled pair rows, or for V4
 a path to the backend's explicit presentation sources. Supply exactly one.}
 
-\item{schema_version}{\code{3} for generative comparisons or \code{4} for Decisions.}
+\item{schema_version}{\code{3} for generative comparisons or \code{4} for Decisions.
+When omitted, supplying \code{pair_presentations} selects Decisions.}
 
 \item{prompt, generation, execution}{Controls from \code{\link[=pairwise_prompt]{pairwise_prompt()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}} and \code{\link[=pairwise_execution]{pairwise_execution()}}. V3 requires a prompt
