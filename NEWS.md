@@ -1,5 +1,9 @@
 # pairwiseLLM (development version)
 
+* On Linux, `retry_pairwise_batch(wait_seconds = ...)` can collect and
+  advance an already registered multi-job OpenAI Responses retry prepared
+  with the reviewed JudgmentLLM #272 wheel (#352).
+
 * On Pop!_OS, the shared JudgmentLLM #271 wheel can verify and reopen named V3
   Sonnet comparative Messages Batch cuts from partitioned #264 runs (#397).
   Verify the named bundle with #271 to save its reader reference. Retry still

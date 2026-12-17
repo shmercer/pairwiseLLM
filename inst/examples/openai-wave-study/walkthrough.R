@@ -64,7 +64,7 @@ save_study_file <- function(object, name) {
   if (!file.rename(temporary, path)) stop("Could not save ", path)
 }
 
-prepare_study <- function() {
+prepare_study <- function(backend_pin = "openai_comparative_partitioned_retry") {
   root <- path.expand(study_dir)
   if (!dir.exists(root)) dir.create(root, recursive = TRUE, mode = "0700")
   root <- normalizePath(root, mustWork = TRUE)
@@ -98,7 +98,7 @@ prepare_study <- function() {
                                    explanations = FALSE, cache_policy = "off"),
     capture = "full", allow_ties = FALSE, base_dir = root)
   prepared <- prepare_pairwise_batch(spec, schedule, "invented-bus-stop", f("store"),
-                                    backend_pin = "openai_comparative_partitioned_retry")
+                                    backend_pin = backend_pin)
   save_study_file(list(reference = prepared$reference, schedule = schedule), "preparation.rds")
   study_status()
 }
@@ -228,7 +228,7 @@ save_retry_selection <- function(pair_uids) {
   invisible(selection)
 }
 
-retry_study <- function() {
+retry_study <- function(wait_seconds = NULL) {
   active <- study_file("retry-selection.rds")
   if (!file.exists(active)) {
     message("No saved retry selection. No retry was submitted.")
@@ -239,7 +239,7 @@ retry_study <- function() {
   # can change after an earlier call registered or accepted this same retry.
   retry_selection_rows(selection$pair_uids, inspect_retries(selection$original_cut))
   outcome <- retry_pairwise_batch(open_study()$reference, selection$original_cut,
-                                  pair_uids = selection$pair_uids)
+                                  pair_uids = selection$pair_uids, wait_seconds = wait_seconds)
   save_study_file(outcome, "retry-outcome.rds")
   if (!is.null(outcome$next_action)) message(outcome$next_action)
   outcome

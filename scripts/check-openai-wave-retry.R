@@ -1,8 +1,7 @@
 args <- commandArgs(trailingOnly = TRUE)
 root <- args[[1L]]
 phase <- args[[2L]]
-partitioned <- args[[3L]] %in% c("partitioned", "portable")
-portable <- identical(args[[3L]], "portable")
+timed <- identical(args[[3L]], "timed")
 library(pairwiseLLM)
 
 file <- function(name) file.path(root, name)
@@ -30,7 +29,8 @@ if (phase == "prepare") {
     ), generation = pairwise_generation(max_output_tokens = 2048L), execution = pairwise_execution(
       mode = "batch_native", grouping = "independent", explanations = FALSE, cache_policy = "off"
     ), capture = "full", allow_ties = FALSE, base_dir = root)
-  pin <- switch(args[[3L]], portable = "openai_comparative_portable_retry",
+  pin <- switch(args[[3L]], timed = "openai_comparative_retry_wait",
+                portable = "openai_comparative_portable_retry",
                 partitioned = "openai_comparative_partitioned_retry", "openai_comparative_wave_retry")
   prepared <- prepare_pairwise_batch(spec, pairs, "pairwise-wave-retry", file("store"), backend_pin = pin)
   stopifnot(prepared$data$batch$jobs == 2L, prepared$data$batch$accepted_jobs == 0L,
@@ -138,13 +138,16 @@ reopen <- function(names) {
   }
 }
 
-partitioned_retry <- function() {
+partitioned_retry <- function(wait_seconds = NULL) {
   uids <- load("selection")
-  result <- retry(pair_uids = uids)
+  result <- retry(pair_uids = uids, wait_seconds = wait_seconds)
   stopifnot(identical(result$reference, ref), identical(result$result_cut, load("original")),
     identical(result$retry_id, load("partitioned-id")), identical(result$data$selected_requests, 4L),
     length(result$data$retry_shard_ids) == 2L, !anyDuplicated(result$data$retry_shard_ids),
     is.character(result$next_action), is.integer(result$unresolved_operations))
+  if (file.exists(file("retry-shards.rds"))) {
+    stopifnot(identical(result$data$retry_shard_ids, load("retry-shards")))
+  } else save(result$data$retry_shard_ids, "retry-shards")
   result
 }
 
@@ -177,6 +180,39 @@ if (phase == "submit") {
   cut <- publish("original")
   check(cut, original_status, 6L, 6L, 2L)
   save(cut, "original-import")
+} else if (phase == "wait-unregistered") {
+  for (duration in list(0, -1, NA_real_, Inf, 86401, "1", c(1, 2))) {
+    refused(retry(wait_seconds = duration), "positive wait", "pairwisellm_invalid_spec")
+  }
+  refused(retry(inspect = TRUE, wait_seconds = 1), "omit for offline", "pairwisellm_invalid_spec")
+  if (timed) {
+    refused(retry(pair_uids = c("002", "003", "004", "005"), wait_seconds = 1),
+      "registered multi-job selection")
+  } else {
+    refused(retry(wait_seconds = 1), "JudgmentLLM #272", "pairwisellm_invalid_spec")
+  }
+} else if (phase == "wait-replacement") {
+  refused(retry(pair_uids = "005", wait_seconds = 1), "registered multi-job selection")
+} else if (phase == "wait-omitted-selection") {
+  refused(retry(wait_seconds = 1), "registered multi-job selection")
+} else if (phase == "plain-collect") {
+  collect(wait_seconds = NULL)
+} else if (phase == "wait-wrong-key") {
+  refused(partitioned_retry(wait_seconds = 1), "original OPENAI_API_KEY")
+} else if (phase %in% c("wait-first", "wait-uncertain", "wait-all-accepted", "wait-settled")) {
+  reply <- partitioned_retry(wait_seconds = if (phase == "wait-uncertain") 20 else 1)
+  settled <- phase == "wait-settled"
+  first <- phase == "wait-first"
+  all_accepted <- phase %in% c("wait-all-accepted", "wait-settled")
+  stopifnot(identical(reply$exit_status, if (settled) 0L else 3L),
+    identical(reply$status, if (settled) "ok" else "partial"),
+    identical(reply$data$retried_requests, if (all_accepted) 4L else 3L),
+    identical(reply$data$successful_requests, if (first) 0L else 3L),
+    identical(reply$data$remaining_failed_requests, if (first) 4L else 1L),
+    identical(reply$data$create_receipt$remote_id, if (all_accepted) "batch_4" else "batch_3"),
+    identical(reply$unresolved_operations > 0L, phase == "wait-uncertain"),
+    grepl(if (settled) "Collection for this selection settled" else "with wait_seconds",
+          reply$next_action, fixed = TRUE))
 } else if (phase == "settled-inspect") {
   x <- retry(inspect = TRUE)
   stopifnot(setequal(x$pair_uid[x$eligible], c("002", "003", "004", "005")),
@@ -237,11 +273,16 @@ if (phase == "submit") {
 } else if (phase == "partitioned-final") {
   settle()
   cut <- publish("final")
-  usage <- check(cut, rep("accepted", 6L), 10L, 10L, 6L)
+  final_status <- rep("accepted", 6L)
+  if (timed) {
+    partial <- load("retry-partial-import")
+    final_status <- partial$scientific$status
+  }
+  usage <- check(cut, final_status, 10L, 10L, if (timed) 5L else 6L)
   original_success <- c(1L, 6L)
   stopifnot(identical(cut$scientific$attempt_id[original_success],
     load("original-import")$scientific$attempt_id[original_success]),
-    sum(cut$audit$results$disposition == "errored") == 4L,
+    sum(cut$audit$results$disposition == "errored") == (if (timed) 5L else 4L),
     length(unique(usage$submission_id)) == 4L)
   check_lineage(cut)
   save(cut, "final-import")

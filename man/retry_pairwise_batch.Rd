@@ -11,13 +11,15 @@ retry_pairwise_batch(
   inspect = FALSE,
   executable = NULL,
   timeout = 60,
-  create_proof = NULL
+  create_proof = NULL,
+  wait_seconds = NULL
 )
 }
 \arguments{
 \item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} with
 \code{backend_pin = "openai_comparative_partitioned_retry"},
 \code{"openai_comparative_portable_retry"}, \code{"openai_comparative_wave_retry"},
+\code{"openai_comparative_retry_wait"},
 \code{"anthropic_comparative_partitioned_retry"}, \code{"anthropic_comparative_portable_retry"},
 \code{"anthropic_comparative_wave_wait"}, or \code{"anthropic_comparative_expiration_retry"}.}
 
@@ -28,7 +30,7 @@ cut saved after all original jobs settle. Use this same cut for recovery.}
 \item{pair_uids}{Optional distinct occurrence IDs from the original schedule
 (\code{pairs$pair_uid}). Omit to retry all currently eligible original requests.
 Supply only eligible occurrences for a selected retry. Omit for inspection.
-With a JudgmentLLM #265 or #266 portable retry pin, an explicit selection can
+With a JudgmentLLM #265, #266, or #272 portable retry pin, an explicit selection can
 contain up to 16,384 occurrences, subject to the run's sealed limits.}
 
 \item{inspect}{Set to \code{TRUE} for credential-free, read-only inspection.}
@@ -36,12 +38,18 @@ contain up to 16,384 occurrences, subject to the run's sealed limits.}
 \item{executable}{Installed JudgmentLLM console for the saved pin in the compatibility
 record. With \code{NULL}, use discovery in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
-\item{timeout}{Positive dispatch subprocess timeout in seconds.}
+\item{timeout}{Positive retry subprocess timeout in seconds. The default
+allows at least 30 seconds beyond a requested backend wait.}
 
 \item{create_proof}{Optional saved original Anthropic proof from submission
 or \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}} for a single-job run. If omitted,
 recover it locally. For a partitioned Anthropic run, omit this argument.
 JudgmentLLM verifies the original receipts and supplies their joint proof.}
+
+\item{wait_seconds}{Optional positive overall wait of at most 86,400
+seconds. Use the reviewed JudgmentLLM #272 pin to continue an already
+registered multi-job OpenAI Responses retry. Omit for offline inspection
+or to register and start a selection.}
 }
 \value{
 Inspection returns one row per original occurrence with the criterion,
@@ -59,6 +67,9 @@ run-wide \code{unresolved_operations} count. An exit status of 3 can include
 a receipt for the latest verified acceptance while other jobs remain.
 When the selection spans several jobs, \code{data$retry_shard_ids} lists them
 in order and the accepted and successful request counts are cumulative.
+With \code{wait_seconds}, \code{status = "ok"} means the selection has verified
+terminal collection. A partial response can include all create receipts
+while results are still pending. Terminal collection can include failures.
 }
 \description{
 Inspect or retry verified comparative Batch expirations
@@ -82,6 +93,15 @@ original cut and selection, including omission for all eligible. The
 same arguments identify the same linked operation across fresh R sessions.
 JudgmentLLM recovers its journal and receipts and never forwards an
 accepted or uncertain operation again.
+
+To wait for a registered multi-job retry on the #272 pin, repeat the
+original retry call with \code{wait_seconds} and the original account. Use the
+same cut and occurrence IDs, or omit \code{pair_uids} again if you omitted it
+initially. JudgmentLLM collects accepted jobs and advances the saved
+selection when the preceding jobs have verified results. A deadline or
+unresolved acceptance can leave a partial result. Repeat the same timed
+call to continue. If the first call stopped before registration, repeat
+it without \code{wait_seconds} to register the selection.
 
 Use \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} to read accepted work, then publish a
 combined cut with the coordinate form of \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}.
