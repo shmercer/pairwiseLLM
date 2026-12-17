@@ -100,7 +100,7 @@ unique(registry[c(
 - `failed_pairs`: source pairs that did not produce a valid judgment;
 - `failed_attempts`: retry- or attempt-level HTTP, timeout, parse, refusal, and validation details.
 
-```{r live-shape, eval=FALSE, purl=TRUE}
+```{r live-shape, eval=FALSE, purl=FALSE}
 # Live API example; requires the selected provider credential and may incur cost.
 library(pairwiseLLM)
 data("example_writing_samples", package = "pairwiseLLM")
@@ -132,74 +132,119 @@ judgment unless parsing also produced a winner belonging to the submitted pair.
 
 ### Native Jev 1.14.0: prepare, run, and recover
 
-The native JudgmentLLM route supports grouped ordinary live requests and
-independent managed bulk-live requests. Grouped managed bulk-live is not
-supported. Install the exact `jev_comparative_decisions_bound` JudgmentLLM
-build with its TypeSafe support, using the [compatibility record](https://github.com/shmercer/pairwiseLLM/blob/798439831086a57692900282c370201b031492ae/inst/judgmentllm-compatibility.json)
+On Linux, install the exact `jev_comparative_decisions_bound` JudgmentLLM build
+with its TypeSafe support, and install the optional R package `filelock`. See the
+[compatibility record](https://github.com/shmercer/pairwiseLLM/blob/798439831086a57692900282c370201b031492ae/inst/judgmentllm-compatibility.json)
 and [installation and recovery details](https://github.com/shmercer/pairwiseLLM/blob/798439831086a57692900282c370201b031492ae/dev/migration/p3-decisions-recovery.md#prepare-recover-and-reopen-jev-choice).
-Set `TYPESAFE_API_KEY` in your environment and use the verified installed
-console path. The following invented study uses a fresh working directory;
-replace its text and criterion with your own study materials. Keep the store,
-inputs, schedule, configuration and reference together.
 
-```{r jev-native-prepare, eval=FALSE}
+#### Prepare the study offline
+
+Replace the console path and edit the invented essays, criteria, and pair rows.
+Use character IDs to keep leading zeros. The base presentation shows `ID1`
+first. Each repetition presents the base order and then the reverse, with
+criteria in data-frame order. Keep the study directory and its store, inputs,
+schedule, configuration, and reference together.
+
+```{r jev-native-prepare, eval=FALSE, purl=FALSE}
 library(pairwiseLLM)
 console <- "/path/to/verified/judgmentllm"
-dir.create("jev-study")
-setwd("jev-study")
-dir.create("store")
-write_pairwise_responses(data.frame(item_id = c("001", "002"),
-  text = c("Plant a tree for shade.", "Move the bench under the roof.")),
-  "responses.jsonl")
-criteria <- data.frame(trait_id = "01", name = "Practicality",
-  description = "Which proposal is more practical to carry out?")
-design <- list(schema_version = 1L, pair_presentation_version = 1L,
-  pair_id = "p", source_presentation_id = "p-1",
-  left_item_id = "001", right_item_id = "002",
-  members = list(list(schema_version = 1L, pair_uid = "criterion-01", trait_id = "01")),
-  schedule = list(schema_version = 1L, repetitions = 1L, include_reversals = TRUE))
-writeLines(jsonlite::toJSON(design, auto_unbox = TRUE), "presentations.jsonl")
-pairs <- data.frame(pair_id = "p", pair_uid = c("forward", "reverse"),
-  left_item_id = "001", right_item_id = "002", trait_id = "01",
-  source_presentation_id = "p-1", source_pair_uid = "criterion-01",
-  repetition_index = 0L, is_reversal = c(FALSE, TRUE))
-pairs$presented_order <- list(c("001", "002"), c("002", "001"))
-saved <- write_pairwise_decisions_schedule(pairs, "presentations.jsonl",
-  "store", "schedule.json")
-spec <- pairwise_spec("typesafe", "systemone", "jev-1.14.0",
-  "responses.jsonl", criteria, schema_version = 4L,
-  pair_presentations = saved$pair_presentations, capture = "full",
-  execution = pairwise_execution(mode = "live", explanations = FALSE,
-    concurrency = 1L, request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
-write_pairwise_spec(spec, "config.json")
-prepare_pairwise_decisions_run("config.json", "study-001", "store",
-  saved$schedule_file, "run.json", executable = console, provider = "typesafe")
+
+essays <- data.frame(
+  item_id = c("010", "001"),
+  text = c(
+    "Plant a tree by the playground. Its canopy will shade the benches as it grows.",
+    "Move the benches under the pavilion. The existing roof already provides shade."
+  )
+)
+criteria <- data.frame(
+  trait_id = c("support", "clarity"),
+  name = c("Support", "Clarity"),
+  description = c("Which proposal gives better reasons for its plan?",
+                  "Which proposal explains its plan more clearly?")
+)
+pairs <- data.frame(ID1 = "010", ID2 = "001")
+
+study <- tempfile("jev-study-", tmpdir = getwd())
+store <- file.path(study, "store")
+dir.create(store, recursive = TRUE)
+responses <- write_pairwise_responses(essays, file.path(study, "responses.jsonl"))
+saved <- write_pairwise_decisions_schedule(
+  pairs, store = store, path = file.path(study, "schedule.json"),
+  criteria = criteria, repetitions = 2L, include_reversals = TRUE
+)
+spec <- pairwise_spec(
+  "typesafe", "systemone", "jev-1.14.0", responses, criteria,
+  schema_version = 4L, pair_presentations = saved$pair_presentations, capture = "full",
+  execution = pairwise_execution(
+    mode = "live", explanations = FALSE, concurrency = 1L,
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L)
+  )
+)
+config <- write_pairwise_spec(spec, file.path(study, "config.json"))
+reference <- file.path(study, "run.json")
+prepare_pairwise_decisions_run(
+  config, "study-001", store, saved$schedule_file, reference,
+  executable = console, provider = "typesafe"
+)
 ```
 
-Preparation is offline. Starting and recovering execution are explicit provider
-operations and may incur charges. After interruption inspect status first; recovery
-can send eligible untouched requests, while uncertain sends remain held.
+#### Reopen the prepared schedule offline
 
-```{r jev-native-run, eval=FALSE}
-start_pairwise_decisions_run("run.json", executable = console) # potentially billable
-pairwise_decisions_status("run.json", executable = console)
-# If interrupted, explicitly recover the same run (potentially billable):
-start_pairwise_decisions_run("run.json", executable = console, recover = TRUE)
-# Once settled, publish and reopen a verified local result cut:
-publish_pairwise_decisions_result_cut(reference = "run.json", reference_out = "cut.json",
-  executable = console)
-cut <- import_pairwise_decisions_result_cut("cut.json", executable = console)
-cut$audit
+In a fresh session, load `pairwiseLLM` and point `reference` and `console` to
+the saved run reference and the same verified installation. The example plans
+eight judgments (one pair, two criteria, two repetitions, both orders) in four
+grouped live requests. The start flag is false and the result count is zero.
+
+```{r jev-native-inspect, eval=FALSE, purl=FALSE}
+prepared <- recover_pairwise_decisions_run(reference, executable = console)
+nrow(prepared$pairs)                             # 8
+prepared$pairs[c("trait_id", "presented_order", "is_reversal")]
+prepared$status$data$decisions$physical_requests # 4 planned requests
+prepared$status$start_requested                  # FALSE
+prepared$status$data$results                     # 0
+```
+
+#### Optional live execution
+
+To send requests, set `TYPESAFE_API_KEY` in your environment and run the start
+call manually. It may incur charges. The example groups two questions in each
+ordinary live request. For independent live or independent managed bulk-live,
+prepare a fresh run with `request_grouping = list(mode = "single")` and
+`mode = "live"` or `mode = "bulk_live"`, respectively.
+
+```{r jev-native-start, eval=FALSE, purl=FALSE}
+start_pairwise_decisions_run(reference, executable = console)
+```
+
+After an interruption, inspect `pairwise_decisions_status(reference,
+executable = console)` first. Explicitly starting the same reference with
+`recover = TRUE` can send eligible untouched requests and incur charges.
+Uncertain sends remain held.
+
+#### Read a settled result cut
+
+The offline preparation ends with the planned schedule. Once you have a settled
+run with retained outcomes, publish its cut locally and reopen it with the
+original store and schedule available.
+
+```{r jev-native-results, eval=FALSE, purl=FALSE}
+cut_reference <- file.path(dirname(reference), "cut.json")
+publish_pairwise_decisions_result_cut(
+  reference = reference, reference_out = cut_reference, executable = console
+)
+cut <- import_pairwise_decisions_result_cut(cut_reference, executable = console)
+cut$audit$questions
+cut$scientific[c("status", "p_first", "p_second", "p_left", "p_right", "confidence")]
 cut$model
 pairwise_request_usage(cut)
 ```
 
-The audit preserves the supplied winner, both probabilities and independent
-confidence when reported. Scientific admission applies the package's validation;
-omitted or null confidence is retained in audit and excluded from model rows.
-Usage is reported once per physical request. For independent managed bulk-live,
-use `mode = "bulk_live"` and `request_grouping = list(mode = "single")`;
-review account limits and the linked recovery details before execution.
+Use `cut$model` for analysis of admitted judgments. The audit preserves the
+supplied winner, both choice probabilities, and the separately reported
+confidence. A reported confidence of zero can be admitted. Omitted and null
+confidence are recorded separately in the audit and excluded from model rows.
+Use `p_left` and `p_right` to compare probabilities for the same essays across
+reversals. Usage is reported once per physical request.
 
 ### Historic decision helpers: save, resume, and inspect
 
@@ -213,11 +258,24 @@ precedence. Omit generative prompts and controls, including explicit `NULL`
 settings for unsupported options. See the [prompts guide](data-and-prompts.html#decision-instructions-and-probabilities)
 for custom traits and decision instructions.
 
-```{r decision-resume, eval=FALSE}
+The resume example below uses its own essay text and trait. Keep these inputs
+and the same save path when resuming this historical run.
+
+```{r decision-resume, eval=FALSE, purl=FALSE}
+library(pairwiseLLM)
+
+legacy_pairs <- data.frame(
+  ID1 = "essay-a",
+  text1 = "Add a marked crossing near the library so students can cross safely.",
+  ID2 = "essay-b",
+  text2 = "Students need a safer route to the library. A marked crossing would help."
+)
+legacy_trait <- trait_description("organization")
+
 # Requires TYPESAFE_API_KEY and incurs charges for unresolved work.
 result <- submit_llm_pairs(
-  pairs, backend = "typesafe", model = "jev-1.13.0",
-  trait_name = trait$name, trait_description = trait$description,
+  legacy_pairs, backend = "typesafe", model = "jev-1.13.0",
+  trait_name = legacy_trait$name, trait_description = legacy_trait$description,
   save_path = "jev-decisions.csv", parallel = FALSE,
   execution_control = list(requests_per_minute = 30, retry_ambiguous = FALSE)
 )
@@ -287,7 +345,7 @@ Install Ollama separately, start its server, and pull a model before calling the
 local and environment-dependent. Large models and context windows can exhaust accelerator or system
 memory; reduce `num_ctx`, concurrency, or model size when requests are evicted or time out.
 
-```{r ollama, eval=FALSE, purl=TRUE}
+```{r ollama, eval=FALSE, purl=FALSE}
 # Local-system example; requires the Ollama CLI/server and a previously pulled tag.
 options(pairwiseLLM.ollama_host = "http://127.0.0.1:11434")
 ensure_only_ollama_model_loaded("qwen3:32b")
@@ -322,7 +380,7 @@ The output includes both:
 
 If you are running a discounted batch workflow, set `mode = "batch"` and supply a `batch_discount` multiplier.
 
-```{r cost-pilot, eval=FALSE}
+```{r cost-pilot, eval=FALSE, purl=FALSE}
 library(pairwiseLLM)
 data("example_writing_samples", package = "pairwiseLLM")
 
@@ -379,7 +437,7 @@ included in the pilot (`remaining_pairs`). Use `remaining_pairs` to submit only
 the remaining work after you are satisfied with the estimate. Pilot judgments
 are not automatically merged into the later submission result:
 
-```{r, eval=FALSE}
+```{r, eval=FALSE, purl=FALSE}
 remaining_pairs <- est$remaining_pairs
 
 # Example: submit only the remaining pairs as a batch
