@@ -1,5 +1,6 @@
 """Drive the verified JudgmentLLM #210 synthetic service from installed R tests."""
 
+import hashlib
 import json
 import os
 import re
@@ -18,6 +19,13 @@ service = fixture["Service"](Path("service.sqlite"))
 
 if action == "events":
     print(json.dumps(service.events()))
+elif action == "original-post-summary":
+    bodies = [service.body(ordinal) for ordinal in (1, 2)]
+    print(json.dumps([
+        {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest(),
+         "custom_ids": [request["custom_id"] for request in json.loads(body)["requests"]]}
+        for body in bodies
+    ]))
 elif action == "body" or action.startswith("body-"):
     ordinal = 1 if action == "body" else int(action.removeprefix("body-"))
     print(service.body(ordinal).decode())

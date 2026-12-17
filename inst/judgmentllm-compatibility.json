@@ -210,6 +210,20 @@
     "named_batch_audit_verification_version": 1,
     "result_cut_version": 1
   },
+  "anthropic_comparative_large_input_waves": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "b617887df89a93b5f81f376447a946a5f1020c03",
+    "tree": "dffac1a0b10bcbcc6a85eb21642a599248e3578b",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "cc3674325cdab73cbaf6b373579c3705c8dc6fdde3df3b66715f7868c9e18a4d",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "75895e35c86a92053d973cfc7ae87085b5f40812eea6dca0bfc912cff32a8280",
+    "create_proof_version": 1,
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "anthropic_comparative_expiration_retry": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

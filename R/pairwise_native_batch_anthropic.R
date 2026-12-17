@@ -1,3 +1,4 @@
+pairwise_anthropic_large_input_role <- "anthropic_comparative_large_input_waves"
 pairwise_anthropic_expanded_role <- "anthropic_comparative_expanded_waves"
 pairwise_anthropic_wave_retry_role <- "anthropic_comparative_wave_retry"
 pairwise_anthropic_verified_wave_wait_roles <- c("anthropic_comparative_wave_wait",
@@ -10,9 +11,12 @@ pairwise_anthropic_wave_retry_roles <- c(pairwise_anthropic_wave_retry_role,
                                         pairwise_anthropic_partitioned_retry_roles)
 pairwise_anthropic_retry_roles <- c("anthropic_comparative_expiration_retry",
                                    pairwise_anthropic_wave_retry_roles)
-pairwise_anthropic_expanded_roles <- c(pairwise_anthropic_expanded_role, pairwise_anthropic_wave_retry_roles)
+pairwise_anthropic_expanded_roles <- c(pairwise_anthropic_expanded_role,
+                                     pairwise_anthropic_large_input_role,
+                                     pairwise_anthropic_wave_retry_roles)
 pairwise_anthropic_wave_requests <- c(anthropic_comparative_original_waves = 27L,
                                       anthropic_comparative_expanded_waves = 512L,
+                                      anthropic_comparative_large_input_waves = 512L,
                                       anthropic_comparative_wave_retry = 512L,
                                       anthropic_comparative_partitioned_retry = 512L,
                                       anthropic_comparative_portable_retry = 512L,
@@ -160,7 +164,9 @@ pairwise_verify_anthropic_batch_scope <- function(manifest, wave_role = NULL) {
     fields <- c("schema_version", "max_requests", "max_input_bytes",
                 if (expanded) "max_result_source_bytes")
     min_jobs <- if (expanded) 1L else 2L
-    max_input <- if (expanded) 4194304L else 100000L
+    max_input <- if (identical(wave_role, pairwise_anthropic_large_input_role)) {
+      33554432L
+    } else if (expanded) 4194304L else 100000L
     fail <- function() pairwise_native_batch_error("the sealed ordinary Anthropic job partition")
     if (is.null(wave_role) || !backend_json_object(partition) ||
         !setequal(names(partition), fields) || !identical(partition$schema_version, 1L) ||
@@ -179,6 +185,41 @@ pairwise_verify_anthropic_batch_scope <- function(manifest, wave_role = NULL) {
   if (!identical(manifest$batch_shard_count, 1L) ||
       manifest$batch_member_count < 1L || manifest$batch_member_count > 27L) {
     pairwise_config_error("reference", "use one original Anthropic Messages shard with 1 to 27 comparisons")
+  }
+}
+
+# Resolve the public run-relative manifest without trusting the R receipt
+# to identify the provider or envelope and without opening the backend registry.
+pairwise_batch_preverify_source <- function(store, run_id, seal, pin, ref = NULL) {
+  run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(run_id))))
+  directory <- paste0(sub("/$", "", store), "/runs/", run_key)
+  manifest <- pairwise_batch_source_manifest(directory, run_id, seal)$manifest
+  partition <- manifest[["ordinary_partition"]]
+  bound <- if (backend_json_object(partition)) partition[["max_input_bytes"]]
+  large_input <- (identical(manifest[["generation"]][["provider"]], "anthropic") &&
+                    pairwise_batch_count(bound) && bound > 4194304L) ||
+    identical(ref[["backend"]], pin[[pairwise_anthropic_large_input_role]])
+  if (large_input) {
+    if (!pairwise_is_anthropic_batch(ref) ||
+        !identical(ref[["backend"]], pin[[pairwise_anthropic_large_input_role]]) ||
+        !identical(ref[["run_id"]], run_id) || !identical(ref[["source_manifest_sha256"]], seal)) {
+      pairwise_native_batch_error("the saved JudgmentLLM #276 original-wave reference")
+    }
+    pairwise_verify_native_batch_manifest(manifest, ref$kind)
+    pairwise_verify_anthropic_batch_scope(manifest, pairwise_anthropic_large_input_role)
+  }
+  list(run_directory = directory, manifest = manifest, large_input = large_input)
+}
+
+# A verified V3 audit includes every prepared job and member visible at its cut.
+pairwise_verify_anthropic_original_cut <- function(audit, manifest) {
+  files <- c("jobs.jsonl", "members.jsonl")
+  counts <- c(manifest$batch_shard_count, manifest$batch_member_count)
+  for (i in seq_along(files)) {
+    entries <- Filter(function(x) identical(x[["name"]], files[[i]]), audit$files)
+    if (length(entries) != 1L || !isTRUE(entries[[1L]][["rows"]] == counts[[i]])) {
+      pairwise_batch_import_error("original Anthropic jobs and members")
+    }
   }
 }
 

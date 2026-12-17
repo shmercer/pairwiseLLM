@@ -271,7 +271,35 @@ and rubricLLM [#62](https://github.com/shmercer/rubricLLM/issues/62) and
 
 ## Original Messages Batch waves
 
-Use the installed shared JudgmentLLM [#259](https://github.com/shmercer/judgmentLLM/pull/259)
+For [JudgmentLLM #276](https://github.com/shmercer/judgmentLLM/pull/276),
+install the wheel recorded under `anthropic_comparative_large_input_waves`.
+Preparation recognizes the installed identity or accepts the role explicitly.
+Each original job has a 32 MiB encoded create-input ceiling and the existing
+512-request ceiling. Original receipt recovery and named V3 result cuts use
+the same wheel. In a fresh R session, reopen either a partial or settled cut
+with the saved reference and schedule. Use `pairwise_batch_coverage()` and
+`pairwise_request_usage()` on the verified import. The #276 role is scoped to
+original waves and original cuts. Retry and combined reporting use their
+recorded pins and supported preparations.
+
+Pass the saved preparation reference to publish the current original cut
+with `import_pairwise_batch_results()`. R verifies the sealed preparation,
+then checks local original-job status and the crosswalk before asking
+`results provenance` to publish the current audit. The backend command
+does not submit or collect. R checks the returned V3 audit's original job
+and member counts before requesting its cut crosswalk. It verifies the
+original attempts in that crosswalk before admitting results. The status
+and publication calls do not form a single atomic operation.
+
+For a research export, first verify the named cut and then import with both
+`reference` and `result_cut`. R checks the public audit manifest's original
+job and member counts before launching `batch result-cut` with its digest.
+The pinned console authenticates that manifest and its existing crosswalk
+offline. A bundle ID alone carries no scope information, and local audit
+metadata cannot establish registration. The backend has no public
+original-only publication switch for comparative cuts.
+
+For the earlier 4 MiB envelope, use the installed shared JudgmentLLM [#259](https://github.com/shmercer/judgmentLLM/pull/259)
 wheel identified by `anthropic_comparative_expanded_waves` in the compatibility
 record. Use full capture on the same independent native forced-choice Haiku
 or Sonnet route. JudgmentLLM partitions the original schedule in order at

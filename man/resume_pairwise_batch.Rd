@@ -12,6 +12,7 @@ a sealed wave run and its \code{openai_comparative_original_waves} or
 \code{openai_comparative_wave_wait}, \code{openai_comparative_wave_retry},
 \code{openai_comparative_partitioned_retry}, \code{openai_comparative_portable_retry},
 \code{openai_comparative_retry_wait}, \code{anthropic_comparative_original_waves}, \code{anthropic_comparative_expanded_waves},
+\code{anthropic_comparative_large_input_waves},
 \code{anthropic_comparative_partitioned_retry}, \code{anthropic_comparative_portable_retry},
 \code{anthropic_comparative_wave_wait}, \code{anthropic_comparative_retry_wait},
 the JudgmentLLM #274 pins \code{openai_comparative_expanded_waves} or
