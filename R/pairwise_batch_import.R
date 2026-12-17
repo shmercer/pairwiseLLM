@@ -69,6 +69,12 @@
 #'   On Pop!_OS, the `anthropic_comparative_haiku_reader` wheel can verify and
 #'   import a saved V3 audit for Haiku runs prepared with the #219 lifecycle
 #'   wheel. Pass the original schedule and both saved references to import.
+#'   On Pop!_OS, the `anthropic_comparative_partitioned_result_reader` #271
+#'   wheel can read named V3 Sonnet cuts from partitioned #264 runs. With the
+#'   original preparation reference and published bundle ID, call
+#'   `verify_pairwise_batch_result_cut()` using #271 and save the returned
+#'   reader-bound reference for import. References verified with #264 still
+#'   use #264. Use the original execution console for retry.
 #'
 #'   The coordinate form publishes an immutable Batch provenance export and
 #'   verifies the file-backed crosswalk for that audit cut. The recorded seal authenticates the preparation
@@ -145,7 +151,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   }
   if (saved) {
     opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
-                                             result_cut$crosswalk_store, saved = result_cut)
+                                             result_cut$crosswalk_store, saved = result_cut,
+                                             allow_partitioned_reader = TRUE)
     bundle <- opened$bundle
     backend <- opened$backend
     waves <- pairwise_openai_waves_reference(ref, pin)

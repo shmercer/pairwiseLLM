@@ -411,6 +411,15 @@ test_that("setup distinguishes a wrong version from missing or unrecognized iden
   version <- expected$version
   expect_identical(check_setup(quiet = TRUE, details = TRUE)$build$roles,
                    "openai_comparative_ordinary")
+  payload <- "dca5a62ee8ce3c7a302a3a6489a594dae42a76529a9ba4ab1e8b478b0994d791"
+  shared <- check_setup(quiet = TRUE, details = TRUE)
+  expect_identical(shared$build$status, "verified")
+  expect_identical(shared$build$roles, "anthropic_comparative_partitioned_result_reader")
+  expect_error(
+    pairwise_check_batch_backend_identity(NULL, pin, "anthropic_comparative_partitioned_retry",
+                                         "comparative Batch result cuts"),
+    class = "pairwisellm_batch_backend_build_mismatch"
+  )
   payload <- strrep("0", 64L)
   report <- check_setup(quiet = TRUE)
   expect_identical(report$backend$status, "available")

@@ -13,6 +13,43 @@ test_that("saved result-cut import refuses mixed or incomplete identities before
                "original preparation reference", class = "pairwisellm_unverified_native_batch")
 })
 
+test_that("the #271 alternate reader is confined to offline #264 result cuts", {
+  pin <- read_backend_pin()
+  reader <- pin$anthropic_comparative_partitioned_result_reader
+  identity <- list(installed_identity_version = 1L, package_version = reader$version,
+    package_payload_sha256 = reader$package_payload_sha256,
+    named_batch_audit_verification = list(schema_version = 1L, audit_schema_versions = list(3L)))
+  ref <- list(kind = pairwise_native_batch_routes$anthropic$kind,
+              backend = pin$anthropic_comparative_partitioned_retry,
+              run_id = "001", store = withr::local_tempdir(), source_manifest_sha256 = strrep("b", 64L))
+  id <- strrep("a", 64L)
+  cut <- list(kind = "pairwise_batch_result_cut", schema_version = 1L, run_id = ref$run_id,
+              store = ref$store, source_manifest_sha256 = ref$source_manifest_sha256, bundle_id = id,
+              audit_manifest_sha256 = strrep("c", 64L), reader = identity, crosswalk_store = NULL)
+  local_mocked_bindings(
+    check_installed_backend = function(executable, pin) list(executable = executable, version = reader$version),
+    probe_backend_identity = function(...) list(status = "ok", data = identity),
+    pairwise_verify_native_batch_reference = function(reference) reference,
+    pairwise_batch_query = function(backend, command, args, ...) {
+      expect_identical(command, c("batch", "result-cut"))
+      expect_true(paste0("--reader-sha256=", identity$package_payload_sha256) %in% args)
+      stop(errorCondition("Reached the offline reader.", class = "test_result_cut_reader"))
+    },
+    .package = "pairwiseLLM"
+  )
+  mismatch <- "pairwisellm_batch_backend_build_mismatch"
+  expect_error(verify_pairwise_batch_result_cut(ref, id), class = "test_result_cut_reader")
+  expect_error(retry_pairwise_batch(ref, cut, inspect = TRUE), class = mismatch)
+  expect_error(retry_pairwise_batch(ref, cut, pair_uids = "001"), class = mismatch)
+  other <- ref
+  other$backend <- pin$anthropic_comparative_portable_retry
+  expect_error(verify_pairwise_batch_result_cut(other, id), class = mismatch)
+  identity$package_payload_sha256 <- strrep("0", 64L)
+  expect_error(verify_pairwise_batch_result_cut(ref, id), class = mismatch)
+  identity$package_payload_sha256 <- ref$backend$package_payload_sha256
+  expect_error(verify_pairwise_batch_result_cut(ref, id), class = "test_result_cut_reader")
+})
+
 test_that("attempt acceptance preserves the explicit winner, confidence and orientation", {
   input <- p2_synthetic_mapping()
   map <- pairwiseLLM:::pairwise_batch_map

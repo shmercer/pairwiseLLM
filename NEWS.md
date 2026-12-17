@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* On Pop!_OS, the shared JudgmentLLM #271 wheel can verify and reopen named V3
+  Sonnet comparative Messages Batch cuts from partitioned #264 runs (#397).
+  Verify the named bundle with #271 to save its reader reference. Retry still
+  uses the original execution console.
+
 * `retry_pairwise_batch()` can submit one bounded selection of verified
   expirations across settled Anthropic Messages original jobs with the
   reviewed JudgmentLLM #262 wheel (#352, JudgmentLLM #134). The existing
