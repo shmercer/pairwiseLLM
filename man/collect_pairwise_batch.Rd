@@ -24,7 +24,9 @@ collect_pairwise_batch(
 retained outside the store with the original R schedule.}
 
 \item{executable}{Path to the installed JudgmentLLM console from the
-package compatibility record. Use \code{openai_comparative_ordinary} for
+package compatibility record. For a JudgmentLLM #274 reference, use
+its \code{openai_comparative_expanded_waves} or
+\code{anthropic_comparative_retry_wait_274} pin. Use \code{openai_comparative_ordinary} for
 single-job OpenAI collection on the earlier pin and
 \code{openai_comparative_original_waves} for its saved references. Use
 \code{openai_comparative_wave_wait} for preparations made with that pin and
@@ -60,7 +62,9 @@ overall wait. JudgmentLLM uses a minimum interval of 30 seconds.}
 maximum are 128 for earlier routes and unpartitioned Anthropic runs.
 For an expanded Anthropic partition, omission uses JudgmentLLM's sealed
 default. The maximum is 128 or the sealed requests per job plus one,
-whichever is larger.}
+whichever is larger. OpenAI Responses envelope version 2 also uses the
+sealed default when omitted, with a maximum of 128 or the sealed
+requests per job, whichever is larger.}
 
 \item{credential}{Use \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.
 The original-waves reference selects \code{"ordinary"} by default.

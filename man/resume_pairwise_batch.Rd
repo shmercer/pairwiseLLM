@@ -14,7 +14,8 @@ a sealed wave run and its \code{openai_comparative_original_waves} or
 \code{openai_comparative_retry_wait}, \code{anthropic_comparative_original_waves}, \code{anthropic_comparative_expanded_waves},
 \code{anthropic_comparative_partitioned_retry}, \code{anthropic_comparative_portable_retry},
 \code{anthropic_comparative_wave_wait}, \code{anthropic_comparative_retry_wait},
-or the JudgmentLLM #262 build of
+the JudgmentLLM #274 pins \code{openai_comparative_expanded_waves} or
+\code{anthropic_comparative_retry_wait_274}, or the JudgmentLLM #262 build of
 \code{anthropic_comparative_expiration_retry}.}
 
 \item{executable}{Installed JudgmentLLM console for the saved pin. With \code{NULL},
