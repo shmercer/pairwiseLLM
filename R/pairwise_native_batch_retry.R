@@ -3,17 +3,17 @@
 #' @param reference The saved reference from [prepare_pairwise_batch()] with
 #'   `backend_pin = "openai_comparative_partitioned_retry"`,
 #'   `"openai_comparative_portable_retry"`, `"openai_comparative_wave_retry"`,
-#'   `"openai_comparative_retry_wait"`,
+#'   `"openai_comparative_retry_wait"`, `"openai_comparative_expanded_waves"`,
 #'   `"anthropic_comparative_partitioned_retry"`, `"anthropic_comparative_portable_retry"`,
-#'   `"anthropic_comparative_wave_wait"`, `"anthropic_comparative_retry_wait"`, or
-#'   `"anthropic_comparative_expiration_retry"`.
+#'   `"anthropic_comparative_wave_wait"`, `"anthropic_comparative_retry_wait"`,
+#'   `"anthropic_comparative_retry_wait_274"` or `"anthropic_comparative_expiration_retry"`.
 #' @param result_cut The saved original cut from [verify_pairwise_batch_result_cut()].
 #'   Inspection can use an original partial cut. Dispatch requires an original
 #'   cut saved after all original jobs settle. Use this same cut for recovery.
 #' @param pair_uids Optional distinct occurrence IDs from the original schedule
 #'   (`pairs$pair_uid`). Omit to retry all currently eligible original requests.
 #'   Supply only eligible occurrences for a selected retry. Omit for inspection.
-#'   With a JudgmentLLM #265, #266, #272 or #273 portable retry pin, an explicit selection can
+#'   With a JudgmentLLM #265, #266, #272, #273 or #274 portable retry pin, an explicit selection can
 #'   contain up to 16,384 occurrences, subject to the run's sealed limits.
 #' @param inspect Set to `TRUE` for credential-free, read-only inspection.
 #' @param executable Installed JudgmentLLM console for the saved pin in the compatibility
@@ -26,8 +26,8 @@
 #'   JudgmentLLM verifies the original receipts and supplies their joint proof.
 #' @param wait_seconds Optional positive overall wait of at most 86,400
 #'   seconds. Continue a registered multi-job OpenAI Responses retry with
-#'   JudgmentLLM #272 or a registered multi-job Anthropic Messages retry on
-#'   Pop!_OS with JudgmentLLM #273. Omit for inspection and for the first call
+#'   JudgmentLLM #272 or #274, or a registered multi-job Anthropic Messages retry
+#'   on Pop!_OS with JudgmentLLM #273 or #274. Omit for inspection and for the first call
 #'   that registers the selection.
 #' @return Inspection returns one row per original occurrence with the criterion,
 #'   original job and attempt identities, and the backend eligibility reason.

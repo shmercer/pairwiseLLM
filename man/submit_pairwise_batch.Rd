@@ -22,7 +22,9 @@ retained outside the store with the original R schedule.}
 \code{gemini_comparative_batch_stream} or \code{gemini_comparative_batch_study_controls}
 wheel in the package compatibility record. With \code{NULL}, use the discovery
 order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.
-Verify the wheel digest at installation.}
+Verify the wheel digest at installation.
+Use the JudgmentLLM #274 pin \code{openai_comparative_expanded_waves} or
+\code{anthropic_comparative_retry_wait_274} for references prepared with that build.}
 
 \item{pairs}{The original scientific schedule, required for Anthropic
 Messages and configured Gemini Developer. Its row order, occurrence IDs, presentation and lineage must

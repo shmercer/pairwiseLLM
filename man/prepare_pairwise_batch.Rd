@@ -16,10 +16,12 @@ prepare_pairwise_batch(
     "openai_comparative_original_waves", "openai_comparative_wave_wait",
     "openai_comparative_wave_retry", "openai_comparative_partitioned_retry",
     "openai_comparative_portable_retry", "openai_comparative_retry_wait",
-    "anthropic_comparative_expiration_retry", "anthropic_comparative_original_waves",
-    "anthropic_comparative_expanded_waves", "anthropic_comparative_partitioned_retry",
+    "openai_comparative_expanded_waves", "anthropic_comparative_expiration_retry",
+    "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
+    "anthropic_comparative_partitioned_retry",
     "anthropic_comparative_portable_retry", "anthropic_comparative_wave_wait",
-    "anthropic_comparative_retry_wait", "gemini_comparative_batch_stream")
+    "anthropic_comparative_retry_wait", "anthropic_comparative_retry_wait_274",
+    "gemini_comparative_batch_stream")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -76,6 +78,11 @@ document, and the \code{"pairwise_forced_choice"} preset or a template file.
 JudgmentLLM seals one or more original jobs from the scheduled requests.
 Use \code{"openai_comparative_wave_wait"} for the same preparation with
 optional advancement during a bounded wait in \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}.
+Use \code{"openai_comparative_expanded_waves"} with JudgmentLLM #274 for the
+bounded OpenAI Responses envelope on Linux. JudgmentLLM partitions the
+original requests into jobs of up to 512 requests or 32 MiB each.
+Use \code{"anthropic_comparative_retry_wait_274"} to use the same wheel for
+the Anthropic Messages timed retry workflow on Linux.
 Use \code{"openai_comparative_retry_wait"} with JudgmentLLM #272 on Linux
 to wait for an already registered multi-job OpenAI Responses retry.
 Use \code{"openai_comparative_portable_retry"} with JudgmentLLM #265 for

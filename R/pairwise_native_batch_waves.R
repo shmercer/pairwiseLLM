@@ -7,7 +7,8 @@
 #'   `openai_comparative_retry_wait`, `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
 #'   `anthropic_comparative_partitioned_retry`, `anthropic_comparative_portable_retry`,
 #'   `anthropic_comparative_wave_wait`, `anthropic_comparative_retry_wait`,
-#'   or the JudgmentLLM #262 build of
+#'   the JudgmentLLM #274 pins `openai_comparative_expanded_waves` or
+#'   `anthropic_comparative_retry_wait_274`, or the JudgmentLLM #262 build of
 #'   `anthropic_comparative_expiration_retry`.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
@@ -87,7 +88,8 @@ resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
 
 pairwise_openai_partitioned_retry_roles <- c("openai_comparative_partitioned_retry",
                                            "openai_comparative_portable_retry",
-                                           "openai_comparative_retry_wait")
+                                           "openai_comparative_retry_wait",
+                                           "openai_comparative_expanded_waves")
 pairwise_openai_retry_roles <- c("openai_comparative_wave_retry", pairwise_openai_partitioned_retry_roles)
 pairwise_openai_wait_roles <- c("openai_comparative_wave_wait", pairwise_openai_retry_roles)
 pairwise_openai_wave_roles <- c("openai_comparative_original_waves", pairwise_openai_wait_roles)

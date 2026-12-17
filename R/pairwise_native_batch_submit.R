@@ -15,6 +15,8 @@
 #'   wheel in the package compatibility record. With `NULL`, use the discovery
 #'   order in [pairwisellm_backend()].
 #'   Verify the wheel digest at installation.
+#'   Use the JudgmentLLM #274 pin `openai_comparative_expanded_waves` or
+#'   `anthropic_comparative_retry_wait_274` for references prepared with that build.
 #' @param pairs The original scientific schedule, required for Anthropic
 #'   Messages and configured Gemini Developer. Its row order, occurrence IDs, presentation and lineage must
 #'   match the saved preparation.

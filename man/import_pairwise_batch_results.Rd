@@ -19,9 +19,10 @@ import_pairwise_batch_results(
     "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
     "anthropic_comparative_partitioned_retry", "anthropic_comparative_portable_retry",
     "anthropic_comparative_wave_wait", "anthropic_comparative_retry_wait",
-    "openai_comparative_original_waves", "openai_comparative_wave_wait",
-    "openai_comparative_wave_retry", "openai_comparative_partitioned_retry",
-    "openai_comparative_portable_retry", "openai_comparative_retry_wait"),
+    "anthropic_comparative_retry_wait_274", "openai_comparative_original_waves",
+    "openai_comparative_wave_wait", "openai_comparative_wave_retry",
+    "openai_comparative_partitioned_retry", "openai_comparative_portable_retry",
+    "openai_comparative_retry_wait", "openai_comparative_expanded_waves"),
   reference = NULL,
   result_cut = NULL
 )
@@ -61,11 +62,12 @@ OpenAI Responses Luna or Terra study route.
 Use the original preparation's \code{"openai_comparative_original_waves"} or
 \code{"openai_comparative_wave_wait"}, \code{"openai_comparative_wave_retry"}, or
 \code{"openai_comparative_partitioned_retry"}, \code{"openai_comparative_portable_retry"} or
-\code{"openai_comparative_retry_wait"}
+\code{"openai_comparative_retry_wait"} or \code{"openai_comparative_expanded_waves"}
 pin to publish a partial or final named OpenAI audit and its crosswalk.
 Use \code{"anthropic_comparative_wave_wait"} or
-\code{"anthropic_comparative_retry_wait"} to publish a named cut
-for a run prepared with JudgmentLLM #266 or #273, respectively.
+\code{"anthropic_comparative_retry_wait"} or \code{"anthropic_comparative_retry_wait_274"}
+to publish a named cut
+for a run prepared with JudgmentLLM #266, #273 or #274, respectively.
 Use \code{"anthropic_comparative_partitioned_retry"} or
 \code{"anthropic_comparative_portable_retry"} to publish a named cut
 for an Anthropic run prepared with JudgmentLLM #264 or #265, respectively.
@@ -85,8 +87,9 @@ Other coordinate imports use the main backend by default. Omit
 \item{result_cut}{The separate saved result-cut reference returned by
 \code{verify_pairwise_batch_result_cut()}. Supply both references by name with
 the original R schedule to reopen an exact cut. For an Anthropic run on
-an original-wave pin, omit \code{result_cut} to publish and import the current
-partial or final audit with the original reference and schedule.}
+an original-wave pin or an OpenAI run on \code{openai_comparative_expanded_waves},
+omit \code{result_cut} to publish and import the current partial or final audit
+with the original reference and schedule.}
 
 \item{bundle_id}{The ID from an already published native Batch audit
 manifest. An earlier and a later cut of the same run have separate IDs.}

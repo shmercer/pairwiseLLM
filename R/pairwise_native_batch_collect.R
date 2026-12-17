@@ -3,7 +3,9 @@
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   retained outside the store with the original R schedule.
 #' @param executable Path to the installed JudgmentLLM console from the
-#'   package compatibility record. Use `openai_comparative_ordinary` for
+#'   package compatibility record. For a JudgmentLLM #274 reference, use
+#'   its `openai_comparative_expanded_waves` or
+#'   `anthropic_comparative_retry_wait_274` pin. Use `openai_comparative_ordinary` for
 #'   single-job OpenAI collection on the earlier pin and
 #'   `openai_comparative_original_waves` for its saved references. Use
 #'   `openai_comparative_wave_wait` for preparations made with that pin and
@@ -35,7 +37,9 @@
 #'   maximum are 128 for earlier routes and unpartitioned Anthropic runs.
 #'   For an expanded Anthropic partition, omission uses JudgmentLLM's sealed
 #'   default. The maximum is 128 or the sealed requests per job plus one,
-#'   whichever is larger.
+#'   whichever is larger. OpenAI Responses envelope version 2 also uses the
+#'   sealed default when omitted, with a maximum of 128 or the sealed
+#'   requests per job, whichever is larger.
 #' @param credential Use `"ordinary"` for jobs from [submit_pairwise_batch()].
 #'   The original-waves reference selects `"ordinary"` by default.
 #'   Historical sealed jobs default to `"keyring"`.
@@ -160,8 +164,11 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   max_result_rows <- pairwise_value(max_result_rows, "integer", "max_result_rows")
   pin <- read_backend_pin()
   anthropic_wave_role <- if (is.list(reference)) pairwise_anthropic_reference_wave_role(reference, pin)
-  expanded_pin <- !is.null(anthropic_wave_role) && anthropic_wave_role %in% pairwise_anthropic_expanded_roles
-  if (!expanded_pin && max_result_rows > 128L) {
+  openai_expanded_pin <- is.list(reference) && identical(pairwise_openai_batch_role(reference, pin),
+                                   "openai_comparative_expanded_waves")
+  anthropic_expanded_pin <- !is.null(anthropic_wave_role) &&
+    anthropic_wave_role %in% pairwise_anthropic_expanded_roles
+  if (!openai_expanded_pin && !anthropic_expanded_pin && max_result_rows > 128L) {
     pairwise_config_error("max_result_rows", "supply at most 128 result rows per pass")
   }
   ref <- pairwise_verify_native_batch_reference(reference)
@@ -218,9 +225,13 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   expected <- NULL
   partition <- target$manifest[["ordinary_partition"]]
   partitioned <- !is.null(partition)
-  expanded <- expanded_pin && partitioned
-  if (expanded_pin) {
-    max_rows <- if (expanded) max(128L, partition$max_requests + 1L) else 128L
+  expanded_anthropic <- anthropic_expanded_pin && partitioned
+  expanded_openai <- openai_expanded_pin && identical(partition$envelope_version, 2L)
+  expanded <- expanded_anthropic || expanded_openai
+  if (anthropic_expanded_pin || openai_expanded_pin) {
+    max_rows <- 128L
+    if (expanded_openai) max_rows <- max(max_rows, partition$max_requests)
+    if (expanded_anthropic) max_rows <- max(max_rows, partition$max_requests + 1L)
     if (max_result_rows > max_rows) {
       pairwise_config_error("max_result_rows", sprintf("supply at most %d result rows per pass", max_rows))
     }

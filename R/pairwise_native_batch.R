@@ -48,6 +48,11 @@
 #'   JudgmentLLM seals one or more original jobs from the scheduled requests.
 #'   Use `"openai_comparative_wave_wait"` for the same preparation with
 #'   optional advancement during a bounded wait in [collect_pairwise_batch()].
+#'   Use `"openai_comparative_expanded_waves"` with JudgmentLLM #274 for the
+#'   bounded OpenAI Responses envelope on Linux. JudgmentLLM partitions the
+#'   original requests into jobs of up to 512 requests or 32 MiB each.
+#'   Use `"anthropic_comparative_retry_wait_274"` to use the same wheel for
+#'   the Anthropic Messages timed retry workflow on Linux.
 #'   Use `"openai_comparative_retry_wait"` with JudgmentLLM #272 on Linux
 #'   to wait for an already registered multi-job OpenAI Responses retry.
 #'   Use `"openai_comparative_portable_retry"` with JudgmentLLM #265 for
@@ -135,6 +140,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "openai_comparative_original_waves", "openai_comparative_wave_wait",
                                                    "openai_comparative_wave_retry", "openai_comparative_partitioned_retry",
                                                    "openai_comparative_portable_retry", "openai_comparative_retry_wait",
+                                                   "openai_comparative_expanded_waves",
                                                    "anthropic_comparative_expiration_retry",
                                                    "anthropic_comparative_original_waves",
                                                    "anthropic_comparative_expanded_waves",
@@ -142,6 +148,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "anthropic_comparative_portable_retry",
                                                    "anthropic_comparative_wave_wait",
                                                    "anthropic_comparative_retry_wait",
+                                                   "anthropic_comparative_retry_wait_274",
                                                    "gemini_comparative_batch_stream")) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
