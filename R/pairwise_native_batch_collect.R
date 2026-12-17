@@ -14,8 +14,9 @@
 #'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
 #'   retry pin. Use `anthropic_comparative_original_waves` or
 #'   `anthropic_comparative_expanded_waves` for the corresponding wave runs.
-#'   Use `anthropic_comparative_wave_wait` for verified wave advancement
-#'   on preparations made with JudgmentLLM #266.
+#'   Use `anthropic_comparative_wave_wait` or `anthropic_comparative_retry_wait`
+#'   for verified original wave advancement
+#'   on preparations made with JudgmentLLM #266 or #273, respectively.
 #'   Use `anthropic_comparative_lifecycle` for earlier Anthropic
 #'   collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_stream` for configured V19,
@@ -53,7 +54,7 @@
 #'   Responses wave run prepared with `openai_comparative_wave_wait` or
 #'   either OpenAI retry pin and a
 #'   verified first create receipt from [submit_pairwise_batch()], or a
-#'   sealed Anthropic Messages partition. On the #266 pin, submit first
+#'   sealed Anthropic Messages partition. On the #266 and #273 pins, submit first
 #'   and retain or recover the first original create receipt.
 #' @param gemini_retry_download Logical. When a V19 pass reports
 #'   `"collection_retry_download_required"` in `data$collection$codes`, set
@@ -248,7 +249,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     if (!anthropic_waves && is.null(target$status$data$original_jobs[[1L]][["acceptance"]])) {
       pairwise_config_error("advance_waves", "submit the original run first and verify its first create receipt with pairwise_batch_status()")
     }
-    if (identical(anthropic_wave_role, pairwise_anthropic_wave_wait_role) &&
+    if (isTRUE(anthropic_wave_role %in% pairwise_anthropic_verified_wave_wait_roles) &&
         is.null(target$status$data$original_jobs[[1L]][["acceptance"]])) {
       # An interrupted submit can retain the receipt before projecting the job.
       first <- pairwise_anthropic_batch_proof(backend, ref, chosen$create_proof_version,

@@ -6,7 +6,8 @@
 #'   `openai_comparative_partitioned_retry`, `openai_comparative_portable_retry`,
 #'   `openai_comparative_retry_wait`, `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
 #'   `anthropic_comparative_partitioned_retry`, `anthropic_comparative_portable_retry`,
-#'   `anthropic_comparative_wave_wait`, or the JudgmentLLM #262 build of
+#'   `anthropic_comparative_wave_wait`, `anthropic_comparative_retry_wait`,
+#'   or the JudgmentLLM #262 build of
 #'   `anthropic_comparative_expiration_retry`.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].

@@ -1,18 +1,26 @@
-p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
+p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE, timed = FALSE) {
   folder <- withr::local_tempdir(pattern = "Anthropic partitioned retry ")
   portable_console <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PORTABLE_RETRY")
-  portable <- nzchar(portable_console)
-  pin <- if (portable) "anthropic_comparative_portable_retry" else "anthropic_comparative_partitioned_retry"
+  portable <- !timed && nzchar(portable_console)
+  pin <- if (timed) "anthropic_comparative_retry_wait" else if (portable) {
+    "anthropic_comparative_portable_retry"
+  } else "anthropic_comparative_partitioned_retry"
+  env <- if (timed) "PAIRWISELLM_TEST_ANTHROPIC_RETRY_WAIT" else if (portable) {
+    "PAIRWISELLM_TEST_ANTHROPIC_PORTABLE_RETRY"
+  } else "PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY"
   fixture <- p4_anthropic_fixture(folder, "claude-sonnet-5-5",
-    console = if (portable) portable_console else Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY"),
-    source = Sys.getenv(if (portable) "PAIRWISELLM_TEST_ANTHROPIC_PORTABLE_RETRY_SOURCE"
-                       else "PAIRWISELLM_TEST_ANTHROPIC_PARTITIONED_RETRY_SOURCE"),
+    console = Sys.getenv(env), source = Sys.getenv(paste0(env, "_SOURCE")),
     occurrences = 9L)
-  if (portable) file.create(file.path(folder, "portable-retry"))
+  if (portable || timed) file.create(file.path(folder, "portable-retry"))
   settings <- list(original_wave_requests = 3L,
     expire_positions_by_job = list("1" = c(1L, 2L), "2" = c(0L, 2L), "3" = c(0L, 1L, 2L)))
-  jsonlite::write_json(settings, file.path(folder, "wave-settings.json"), auto_unbox = TRUE)
-  fixture$drive("wave-settings")
+  set_status <- function(status_by_job) {
+    if (is.null(status_by_job)) status_by_job <- list("6" = "ended")
+    settings$status_by_job <- status_by_job
+    jsonlite::write_json(settings, file.path(folder, "wave-settings.json"), auto_unbox = TRUE)
+    fixture$drive("wave-settings")
+  }
+  set_status(NULL)
 
   saved <- file.path(folder, "saved.rds")
   answer <- file.path(folder, "answer.rds")
@@ -34,9 +42,10 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
   collect <- function(advance = FALSE) fresh(paste0(
     "collect_pairwise_batch(s$ref, console, pairs = s$pairs, progress = FALSE, ",
     "wait_seconds = ", if (advance) 20L else 5L, ", advance_waves = ", advance, ")"), key)
-  retry <- function(selection = "s$selection", credential = key, allow_error = FALSE) fresh(paste0(
-    "retry_pairwise_batch(s$ref, s$original, pair_uids = ", selection, ", executable = console)"),
-    credential, allow_error)
+  retry <- function(selection = "s$selection", credential = key, allow_error = FALSE,
+                    wait = FALSE) fresh(paste0(
+    "retry_pairwise_batch(s$ref, s$original, pair_uids = ", selection, ", executable = console",
+    if (wait) ", wait_seconds = 5", ")"), credential, allow_error)
   publish <- function() fresh(paste(
     "cut <- import_pairwise_batch_results(s$pairs, s$ref$run_id, s$ref$store,",
     "  s$ref$source_manifest_sha256, executable = console,",
@@ -63,17 +72,47 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
   expect_match(conditionMessage(denied), "original ANTHROPIC_API_KEY")
   expect_length(posts(), 3L)
 
-  first <- retry()
+  timed_first <- retry(wait = TRUE, allow_error = TRUE)
+  expect_match(conditionMessage(timed_first), if (timed) "requires the registered multi-job selection"
+               else "retry wait pin")
+  expect_length(posts(), 3L)
+  if (timed) {
+    writeLines("after_ordinary_create_binding", fixture$fault)
+    interrupted <- retry(allow_error = TRUE)
+    unlink(fixture$fault)
+    expect_s3_class(interrupted, "pairwisellm_batch_retry_response_lost")
+    expect_length(posts(), 4L)
+    denied <- retry("s$selection[-1L]", wait = TRUE, allow_error = TRUE)
+    expect_match(conditionMessage(denied), "slot already belongs to a different retry command")
+    omit <- file.path(folder, "omit-retry-selector")
+    file.create(omit)
+    denied <- retry("NULL", wait = TRUE, allow_error = TRUE)
+    unlink(omit)
+    expect_match(conditionMessage(denied), "slot already belongs to a different retry command")
+    transport <- function() Filter(function(row) row[1L] %in% c("POST", "GET"), fixture$events())
+    events <- transport()
+    denied <- retry(credential = c(ANTHROPIC_API_KEY = "synthetic-anthropic-replaced-key"),
+                    wait = TRUE, allow_error = TRUE)
+    expect_match(conditionMessage(denied), "original ANTHROPIC_API_KEY")
+    expect_identical(transport(), events)
+    set_status(list("4" = "in_progress"))
+    first <- retry(wait = TRUE)
+    expect_identical(first$retry_id, interrupted$retry_id)
+    expect_match(first$next_action, "wait_seconds")
+  } else {
+    first <- retry()
+    expect_match(first$next_action, "same original cut and selection")
+  }
   expect_identical(first$exit_status, 3L)
   expect_length(first$data$retry_shard_ids, 3L)
   expect_identical(first$data$retried_requests, 3L)
   expect_identical(first$data$create_receipt$remote_id, "msgbatch_4")
-  expect_match(first$next_action, "same original cut and selection")
   expect_length(posts(), 4L)
-  pending <- retry("rev(s$selection)")
+  pending <- retry("rev(s$selection)", wait = timed)
   expect_identical(pending$retry_id, first$retry_id)
   expect_identical(pending$data$create_receipt, first$data$create_receipt)
   expect_length(posts(), 4L)
+  if (timed) set_status(list("5" = "in_progress", "6" = "in_progress"))
   collect()
   state$partial <- publish()
   partial <- reopen("partial")
@@ -84,9 +123,15 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
   expect_true(all(is.na(partial_usage$input_tokens[!observed_attempts])))
   expect_length(posts(), 4L)
 
-  writeLines(if (lost_ack) "lost_ack" else "after_ordinary_create_binding", fixture$fault)
-  later <- retry(allow_error = TRUE)
-  unlink(fixture$fault)
+  if (lost_ack || !timed) {
+    writeLines(if (lost_ack) "lost_ack" else "after_ordinary_create_binding", fixture$fault)
+    later <- retry(allow_error = TRUE)
+    unlink(fixture$fault)
+  } else {
+    later <- retry(wait = TRUE)
+    expect_identical(later$exit_status, 3L)
+    expect_identical(later$data$retried_requests, 6L)
+  }
   expect_length(posts(), 5L)
   changed <- retry("s$selection[-1L]", allow_error = TRUE)
   expect_match(conditionMessage(changed), "slot already belongs to a different retry command")
@@ -98,7 +143,10 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
     expect_gt(later$unresolved_operations, 0L)
     expect_match(later$next_action, "unresolved operations")
     expect_identical(collect()$data$batch$accepted_jobs, 4L)
-    expect_identical(retry()$data$retry_shard_ids, first$data$retry_shard_ids)
+    held <- retry(wait = timed)
+    expect_identical(held$data$retry_shard_ids, first$data$retry_shard_ids)
+    expect_identical(held$exit_status, 3L)
+    expect_gt(held$unresolved_operations, 0L)
     status <- fresh("pairwise_batch_status(s$ref, console)")
     expect_identical(status$data$batch$jobs, 6L)
     expect_identical(status$data$batch$accepted_jobs, 4L)
@@ -108,11 +156,24 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
     return(invisible(NULL))
   }
 
-  expect_s3_class(later, "pairwisellm_batch_retry_response_lost")
-  expect_identical(later$retry_id, first$retry_id)
-  expect_identical(collect()$data$batch$accepted_jobs, 5L)
-  expect_length(posts(), 5L)
-  final <- retry()
+  if (timed) {
+    set_status(list("6" = "in_progress"))
+    expect_identical(collect()$data$batch$accepted_jobs, 5L)
+    expect_length(posts(), 5L)
+    pending <- retry(wait = TRUE)
+    expect_identical(pending$data$retried_requests, 7L)
+    expect_identical(pending$data$successful_requests, 6L)
+    expect_identical(pending$status, "partial")
+    expect_identical(pending$exit_status, 3L)
+    expect_length(posts(), 6L)
+    set_status(NULL)
+  } else {
+    expect_s3_class(later, "pairwisellm_batch_retry_response_lost")
+    expect_identical(later$retry_id, first$retry_id)
+    expect_identical(collect()$data$batch$accepted_jobs, 5L)
+    expect_length(posts(), 5L)
+  }
+  final <- retry(wait = timed)
   expect_identical(final$retry_id, first$retry_id)
   expect_identical(final$data$retry_shard_ids, first$data$retry_shard_ids)
   expect_identical(final$exit_status, 0L)
@@ -120,7 +181,7 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
   expect_identical(final$data$retried_requests, 7L)
   expect_length(posts(), 6L)
   collect()
-  expect_identical(retry()$data$successful_requests, 7L)
+  expect_identical(retry(wait = timed)$data$successful_requests, 7L)
   state$cumulative <- publish()
   cumulative <- reopen("cumulative")
   expect_identical(reopen("original"), original)
@@ -128,6 +189,14 @@ p4_anthropic_partitioned_retry_case <- function(lost_ack = FALSE) {
   expect_length(posts(), 6L)
   expect_true(cumulative$provenance$scientific_complete)
   expect_equal(nrow(build_bt_data(cumulative$model)), 9L)
+  for (cut in list(original, partial, cumulative)) {
+    coverage <- pairwise_batch_coverage(state$pairs, cut)
+    expect_equal(sum(coverage$comparisons$planned), 9L)
+    expect_equal(sum(coverage$comparisons$admitted), nrow(cut$model))
+    expect_equal(nrow(coverage$gaps), 9L - nrow(cut$model))
+  }
+  expect_equal(nrow(original$model), 2L)
+  expect_equal(nrow(partial$model), 5L)
 
   uid <- function(rows) vapply(rows, `[[`, "", "pair_uid")
   children <- Filter(function(link) link$attempt_number == 2L, cumulative$crosswalk)
@@ -172,6 +241,14 @@ test_that("Anthropic collects and reopens a partitioned retry with one saved sel
 
 test_that("Anthropic holds the next retry partition after a later lost acknowledgment", {
   p4_anthropic_partitioned_retry_case(lost_ack = TRUE)
+})
+
+test_that("Anthropic timed retry reopens a registered selection and waits through terminal collection", {
+  p4_anthropic_partitioned_retry_case(timed = TRUE)
+})
+
+test_that("Anthropic timed retry holds an uncertain create without another send", {
+  p4_anthropic_partitioned_retry_case(lost_ack = TRUE, timed = TRUE)
 })
 
 test_that("the installed Anthropic study saves a selection before restarting a retry", {

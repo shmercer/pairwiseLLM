@@ -18,7 +18,7 @@ prompt <- c("Compare proposals for extending library hours.", "{{ criterion }}",
             "{{ output_instructions }}", "{{ first_response }}", "{{ second_response }}")
 
 # 1. Prepare locally. Run once for a new study directory.
-prepare_study <- function(...) {
+prepare_study <- function(..., backend_pin = "anthropic_comparative_partitioned_retry") {
   if (!dir.create(study_dir, mode = "0700", showWarnings = FALSE))
     stop("Choose a new study directory in an existing private workspace.")
   folder <- normalizePath(study_dir)
@@ -48,7 +48,7 @@ prepare_study <- function(...) {
   saveRDS(preview, file.path(folder, "preview.rds"))
   prepared <- prepare_pairwise_batch(spec, schedule, "comparative-study",
                                      file.path(folder, "store"),
-                                     backend_pin = "anthropic_comparative_partitioned_retry", ...)
+                                     backend_pin = backend_pin, ...)
   original_job_count <- prepared$data$batch$jobs
   if (!is.vector(original_job_count, mode = "numeric") || length(original_job_count) != 1L ||
       !is.finite(original_job_count) || original_job_count < 1L ||
@@ -180,7 +180,7 @@ save_retry_selection <- function(pair_uids) {
 
 # This is the only retry step that can start billable work. Each call uses the
 # saved cut and exact IDs, even after the backend has registered the selection.
-retry_study <- function() {
+retry_study <- function(wait_seconds = NULL) {
   file <- study_file("retry-selection.rds")
   if (!file.exists(file)) {
     message("No saved retry selection. No retry was submitted.")
@@ -200,11 +200,14 @@ retry_study <- function() {
   }
   on.exit(unlink(lock, recursive = TRUE))
   accepted <- study_file("retry-accepted.rds")
-  if (file.exists(accepted)) return(readRDS(accepted))
+  already_accepted <- file.exists(accepted)
+  if (already_accepted && is.null(wait_seconds)) return(readRDS(accepted))
 
   outcome <- retry_pairwise_batch(open_study()$reference, selection$original_cut,
-                                  pair_uids = selection$pair_uids)
-  if (identical(outcome$exit_status, 0L)) save_study_file(outcome, "retry-accepted.rds")
+                                  pair_uids = selection$pair_uids, wait_seconds = wait_seconds)
+  if (!already_accepted && identical(outcome$exit_status, 0L)) {
+    save_study_file(outcome, "retry-accepted.rds")
+  }
   if (!is.null(outcome$next_action)) message(outcome$next_action)
   outcome
 }

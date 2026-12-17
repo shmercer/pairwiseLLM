@@ -178,6 +178,11 @@ console and merged source archive. The same socket filter isolates the
 synthetic provider while fresh R sessions exercise three original jobs and
 three follow-up partitions.
 
+On Pop!_OS, set `PAIRWISELLM_TEST_ANTHROPIC_RETRY_WAIT` and
+`PAIRWISELLM_TEST_ANTHROPIC_RETRY_WAIT_SOURCE` to the installed #273 console
+and its exact extracted merge source to run the timed cases in test 0085.
+Supply the #264 inputs too to check the earlier untimed workflow.
+
 ## Offline preparation
 
 [pairwiseLLM #352](https://github.com/shmercer/pairwiseLLM/issues/352) uses

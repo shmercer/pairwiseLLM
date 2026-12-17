@@ -22,8 +22,9 @@
 #'   `"openai_comparative_partitioned_retry"`, `"openai_comparative_portable_retry"` or
 #'   `"openai_comparative_retry_wait"`
 #'   pin to publish a partial or final named OpenAI audit and its crosswalk.
-#'   Use `"anthropic_comparative_wave_wait"` to publish a named cut
-#'   for a run prepared with JudgmentLLM #266.
+#'   Use `"anthropic_comparative_wave_wait"` or
+#'   `"anthropic_comparative_retry_wait"` to publish a named cut
+#'   for a run prepared with JudgmentLLM #266 or #273, respectively.
 #'   Use `"anthropic_comparative_partitioned_retry"` or
 #'   `"anthropic_comparative_portable_retry"` to publish a named cut
 #'   for an Anthropic run prepared with JudgmentLLM #264 or #265, respectively.
@@ -110,6 +111,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                                           "anthropic_comparative_partitioned_retry",
                                                           "anthropic_comparative_portable_retry",
                                                           "anthropic_comparative_wave_wait",
+                                                          "anthropic_comparative_retry_wait",
                                                           "openai_comparative_original_waves",
                                                           "openai_comparative_wave_wait",
                                                           "openai_comparative_wave_retry",
@@ -222,6 +224,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       openai_comparative_wave_wait = ,
       openai_comparative_original_waves = ,
       openai_comparative_ordinary = pairwise_check_ordinary_batch_backend(executable, pin, backend_pin),
+      anthropic_comparative_retry_wait = ,
       anthropic_comparative_wave_wait = ,
       anthropic_comparative_portable_retry = ,
       anthropic_comparative_partitioned_retry = ,
