@@ -193,7 +193,8 @@ pairwise_verify_anthropic_batch_scope <- function(manifest, wave_role = NULL) {
 pairwise_batch_preverify_source <- function(store, run_id, seal, pin, ref = NULL) {
   run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(run_id))))
   directory <- paste0(sub("/$", "", store), "/runs/", run_key)
-  manifest <- pairwise_batch_source_manifest(directory, run_id, seal)$manifest
+  manifest <- pairwise_batch_source_manifest(directory, run_id, seal,
+    seal_mismatch = function() pairwise_batch_import_error("audit cut and preparation seal"))$manifest
   partition <- manifest[["ordinary_partition"]]
   bound <- if (backend_json_object(partition)) partition[["max_input_bytes"]]
   large_input <- (identical(manifest[["generation"]][["provider"]], "anthropic") &&

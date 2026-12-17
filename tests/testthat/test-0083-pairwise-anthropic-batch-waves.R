@@ -562,6 +562,16 @@ test_that("the sealed Anthropic envelope wins over missing and substituted R rec
   expect_error(retry_pairwise_batch(ref, cut, executable = current), "original waves only")
   expect_error(import_pairwise_batch_results(pairs, executable = current, reference = ref,
                research_dir = destination), "verified named JudgmentLLM #276 original cut")
+
+  # Lower the on-disk envelope without replacing the original seal. A forged
+  # smaller limit must not let even the coordinate reader select another pin.
+  preparation$ordinary_partition$max_input_bytes <- 4194304L
+  jsonlite::write_json(preparation, file.path(directory, "manifest.json"), auto_unbox = TRUE)
+  expect_error(import_pairwise_batch_results(pairs, executable = current, reference = ref),
+               "audit cut and preparation seal", class = "pairwisellm_unverified_batch_import")
+  unlink(receipt_path)
+  expect_error(coordinate(), "audit cut and preparation seal",
+               class = "pairwisellm_unverified_batch_import")
   expect_false(dir.exists(destination))
   expect_false(file.exists(log))
   expect_length(fixture$events(), 0L)

@@ -126,7 +126,9 @@ p2_research_fixture <- function(dir, empty = FALSE, edit = identity, input = p2_
   dir.create(store)
   # The CLI reports paths under the resolved store.
   reported_store <- normalizePath(store, winslash = "/", mustWork = TRUE)
-  run_dir <- file.path(reported_store, "runs", strrep("a", 64L))
+  # The coordinate reader also locates the sealed source before asking the CLI.
+  run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(input$run_id))))
+  run_dir <- file.path(reported_store, "runs", run_key)
   dir.create(file.path(run_dir, "batch", "audits"), recursive = TRUE)
   pair_path <- file.path(dir, "pairs.jsonl")
   write_pairwise_pairs(input$pairs, pair_path)

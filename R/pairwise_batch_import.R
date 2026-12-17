@@ -512,14 +512,18 @@ pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal, mode = "
   pairwise_batch_verify_schedule(source$manifest, schedule, mode)
 }
 
-pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, mode = "batch_native") {
+pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, mode = "batch_native",
+                                           seal_mismatch = NULL) {
   live <- mode != "batch_native"
   fail <- function() pairwise_batch_schedule_error(mode)
   limit <- pairwise_batch_manifest_limit
   bytes <- pairwise_batch_read_bytes(paste0(run_directory, "/manifest.json"), limit, archive = FALSE)
   if (!length(bytes) || length(bytes) > limit || any(bytes == as.raw(0L))) fail()
   digest <- paste0(openssl::sha256(bytes))
-  if (!is.null(seal) && !identical(digest, seal)) fail()
+  if (!is.null(seal) && !identical(digest, seal)) {
+    if (!is.null(seal_mismatch)) seal_mismatch()
+    fail()
+  }
   text <- rawToChar(bytes)
   Encoding(text) <- "UTF-8"
   if (!validUTF8(text)) fail()
