@@ -4,7 +4,7 @@ editor_options:
   chunk_output_type: console
 ---
 
-<!-- README-source-md5: fef1ecaa73610579b65902d6b819a87f -->
+<!-- README-source-md5: fa1372c131cf8e0bbb1bdb3ec0ba693e -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -40,53 +40,36 @@ comparisons into relative writing-quality scores. You choose the aspect of
 writing to assess (the **trait**); a large language model (LLM) judges each pair.
 You can also explore the analysis with the package's bundled example results.
 
-**New here?** Try the offline example below, then follow
-[Getting Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
-for a step-by-step walkthrough using your own data.
+## Choose your starting point
 
-**Install [v1.6.0](https://github.com/shmercer/pairwiseLLM/releases/tag/v1.6.0)
-for research and routine use until the migration is complete.** The development
-branch is preparing to move LLM provider execution to JudgmentLLM and may
-contain transitional or incompatible functionality. The [published documentation](https://shmercer.github.io/pairwiseLLM/)
+**Stable v1.6.0 for routine use.** Install the
+[published release](https://github.com/shmercer/pairwiseLLM/releases/tag/v1.6.0)
+using the [installation commands](#installation) and try the
+[offline example](#try-an-offline-example). Then follow
+[Getting Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
+to work with your own data. The [published documentation](https://shmercer.github.io/pairwiseLLM/)
 covers v1.6.0.
 
-The development function `collect_pairwise_batch()` shows local collection
-progress in interactive POSIX R sessions with the reviewed JudgmentLLM console.
-Use `progress = TRUE` in scripts or `progress = FALSE` for quiet collection.
+**Coordinated study build.** Use the development versions agreed for your study
+and record the exact package commits and reviewed JudgmentLLM build. This
+workflow is still in development and has no frozen release. Start with the
+[shared setup guide for R and RStudio](https://github.com/shmercer/judgmentLLM/blob/d7e320f/docs/r-interoperability.md#shared-setup-for-r-and-rstudio)
+to select and check the backend required by your workflow.
 
-For ordinary Haiku and Sonnet native comparative Batch, see the development
-[Anthropic submission, recovery and collection workflow](dev/migration/p4-anthropic-native-preparation.md#ordinary-submit-recover-and-collect).
+| I want to… | Start here in the development checkout |
+| --- | --- |
+| Prepare a Gemini Batch comparison and inspect the request offline | [Gemini writing comparison walkthrough](inst/examples/study-handoff/README.md) |
+| Prepare and recover a native Jev study with an authored presentation schedule | [Native Jev walkthrough](vignettes/provider-controls-and-recovery.Rmd#native-jev-1140-prepare-run-and-recover) |
+| Run and review an Anthropic comparative Batch study | [Anthropic comparative study walkthrough](inst/examples/anthropic-comparative/README.md) |
+| Run OpenAI comparative Batch in waves and export results | [OpenAI wave study walkthrough](inst/examples/openai-wave-study/README.md) |
 
-For ordinary Gemini Developer native comparative Batch, the reviewed
-JudgmentLLM #256 wheel supports opt-in streamed File collection. Follow the
-[configured Gemini Batch workflow](dev/migration/p4-gemini-native-preparation.md#configured-streamed-result-files)
-to collect and reopen a saved run.
-
-For development comparisons with Gemini Developer Decisions,
-`prepare_pairwise_decisions_run()` accepts an explicit grouped schedule for
-ordinary live execution. See the
-[Gemini preparation and recovery workflow](dev/migration/p3-decisions-recovery.md#prepare-start-and-recover-the-original-gemini-schedule).
-
-For development research exports, `publish_pairwise_decisions_result_cut()`
-saves a grouped OpenAI or Gemini comparative Decisions cut and a reference
-for exact offline reopening. Follow the
-[separate research cut workflow](dev/migration/p3-decisions-recovery.md#publish-a-separate-research-cut)
-for the verified JudgmentLLM wheel and source and destination requirements.
-
-For a verified comparative cut already imported into R, summarize usage
-before joining to scientific rows. Grouped traits can share one physical
-attempt.
-
-```{r request-usage, eval=FALSE}
-# cut is the result of import_pairwise_batch_results() or
-# import_pairwise_decisions_result_cut() on your original run.
-usage <- pairwise_request_usage(cut)
-pairwise_request_usage_summary(usage)
-```
-
-The summary shows known token sums and how many attempts lack each counter.
-It preserves reported zeroes and counts charges by exact amount and currency,
-with separate tables for reported and estimated charges.
+In an installed development package, locate the bundled guides with
+`system.file("examples", package = "pairwiseLLM")`. If the installation includes
+vignettes, open *Provider Controls and Recovery* from the package vignette
+index for the Jev walkthrough. Start with offline preparation. Only run
+submission or live execution when you intend to send study data and incur
+provider charges. See [developer installation and migration](#developer-installation-and-migration)
+for development installs and technical references.
 
 ## Installation
 
@@ -107,14 +90,6 @@ differ from the GitHub release described here.
 
 ```{r install-cran, eval=FALSE}
 install.packages("pairwiseLLM", repos = "https://cloud.r-project.org")
-```
-
-**GitHub development.** Use `master` to work on or test the migration. For a
-repeatable development install, replace `master` with the full commit SHA.
-
-```{r install-development, eval=FALSE}
-# install.packages("pak")
-pak::pak("shmercer/pairwiseLLM@master")
 ```
 
 For reproducible analyses, record the tag and resolved commit (or the exact CRAN
@@ -210,13 +185,6 @@ server and model installation. Model availability and supported controls can
 change; see [Backends and Tested Model Configurations](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html)
 for dated evidence and official catalogs. The package does not maintain an
 exhaustive model allowlist or a current pricing catalog.
-
-If you use a development workflow that calls JudgmentLLM, run
-`pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)` with your
-provider ID. It reports console discovery, version and reviewed build identity
-offline. It checks for nonblank API-key variables in your R session.
-Provider authentication and route access remain unknown. Use
-`?pairwiseLLM::check_setup` for options and diagnostic meanings.
 
 ### Decision models: a winner and two probabilities
 
@@ -330,6 +298,61 @@ assigned by human raters. See the [rubric calibration guide](https://shmercer.gi
 for the findings and their practical implications.
 
 ---
+
+## Developer installation and migration
+
+For a coordinated development install, use the full commit SHA selected for
+your study. Use `master` when testing the current migration branch.
+
+```{r install-development, eval=FALSE}
+# install.packages("pak")
+pak::pak("shmercer/pairwiseLLM@master")
+```
+
+If you use a development workflow that calls JudgmentLLM, run
+`pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)` with your
+provider ID. It reports console discovery, version and reviewed build identity
+offline. It checks for nonblank API-key variables in your R session.
+Provider authentication and route access remain unknown. Use
+`?pairwiseLLM::check_setup` for options and diagnostic meanings.
+
+The development function `collect_pairwise_batch()` shows local collection
+progress in interactive POSIX R sessions with the reviewed JudgmentLLM console.
+Use `progress = TRUE` in scripts or `progress = FALSE` for quiet collection.
+
+For ordinary Haiku and Sonnet native comparative Batch, see the development
+[Anthropic submission, recovery and collection workflow](dev/migration/p4-anthropic-native-preparation.md#ordinary-submit-recover-and-collect).
+
+For ordinary Gemini Developer native comparative Batch, the reviewed
+JudgmentLLM #256 wheel supports opt-in streamed File collection. Follow the
+[configured Gemini Batch workflow](dev/migration/p4-gemini-native-preparation.md#configured-streamed-result-files)
+to collect and reopen a saved run.
+
+For development comparisons with Gemini Developer Decisions,
+`prepare_pairwise_decisions_run()` accepts an explicit grouped schedule for
+ordinary live execution. See the
+[Gemini preparation and recovery workflow](dev/migration/p3-decisions-recovery.md#prepare-start-and-recover-the-original-gemini-schedule).
+
+For development research exports, `publish_pairwise_decisions_result_cut()`
+saves a grouped OpenAI or Gemini comparative Decisions cut and a reference
+for exact offline reopening. Follow the
+[separate research cut workflow](dev/migration/p3-decisions-recovery.md#publish-a-separate-research-cut)
+for the verified JudgmentLLM wheel and source and destination requirements.
+
+For a verified comparative cut already imported into R, summarize usage
+before joining to scientific rows. Grouped traits can share one physical
+attempt.
+
+```{r request-usage, eval=FALSE}
+# cut is the result of import_pairwise_batch_results() or
+# import_pairwise_decisions_result_cut() on your original run.
+usage <- pairwise_request_usage(cut)
+pairwise_request_usage_summary(usage)
+```
+
+The summary shows known token sums and how many attempts lack each counter.
+It preserves reported zeroes and counts charges by exact amount and currency,
+with separate tables for reported and estimated charges.
 
 ## Contributing
 
