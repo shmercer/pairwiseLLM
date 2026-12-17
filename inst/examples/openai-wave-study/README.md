@@ -64,6 +64,79 @@ has no separate public R control to force a same-job re-download. Uncertain
 upload or create acceptance can hold capacity. Check `study_status()` and keep
 the existing store and reference while acceptance remains unresolved.
 
+## Follow one saved run across two jobs in RStudio
+
+### Read a provisioned export offline
+
+Start with a trusted `analysis.rds` exported from a verified saved cut in
+section 6. The data in that file come from one snapshot. This path opens
+the provisioned export with base R and writes local CSV files. It cannot
+dispatch a job or contact OpenAI and incurs no charges.
+
+In a fresh R or RStudio session, edit the two paths below. Use a new output
+directory under an existing private directory.
+
+```r
+analysis <- readRDS("/path/to/verified/analysis.rds")
+analysis$coverage$comparisons
+head(analysis$coverage$gaps)
+analysis$usage_summary$tokens
+
+out <- "/path/to/private-project/offline-export"
+stopifnot(dir.create(out, mode = "0700"))
+write.csv(analysis$coverage$comparisons, file.path(out, "coverage.csv"), row.names = FALSE)
+write.csv(analysis$judgments, file.path(out, "bradley-terry.csv"), row.names = FALSE)
+write.csv(analysis$usage, file.path(out, "request-usage.csv"), row.names = FALSE, na = "")
+```
+
+Keep the original RDS for typed IDs and the reference that identifies the
+cut. If you have no provisioned export, use the retained synthetic
+results as a worked example. The maintainer-only #441 fixture proof ran
+with its original socket-isolated harness and reviewed JudgmentLLM #274
+backend. It sealed two jobs with 512 and 1 invented comparisons. After
+interruption and reopening, ordinary collection admitted 512 of 513
+planned comparisons and left the second job waiting. Explicit advancement
+started it. The settled cut admitted all 513 comparisons and contained
+513 distinct physical attempts, with 10,260 known input tokens and 5,130
+known output tokens.
+
+### Run an authorized paid study
+
+Copy [`multi-job.R`](multi-job.R) into your private project. Find the
+installed copy with `system.file("examples", "openai-wave-study",
+"multi-job.R", package = "pairwiseLLM")`. Edit the two paths in section 1.
+Select the lines inside each numbered section as needed. Sourcing the
+file or rendering this guide leaves the transport steps inactive.
+
+For this Linux OpenAI Responses route, prepare with
+`backend_pin = "openai_comparative_expanded_waves"` and save a
+`preparation.rds` list with the original `reference` and `schedule`.
+Inspect the job count before submission. The current backend envelope
+allows up to 512 requests or 32 MiB per job. The synthetic proof covers
+two jobs with small inputs. Qualify a full study with its own materials,
+model, account capacity and budget. Use the original configured account
+for provider reads and sends.
+
+1. Open the saved preparation and inspect the counts and job states. Run
+   section 2 only when authorized to submit the first billable job.
+2. Collect with progress in section 3. It reads accepted jobs and never
+   submits a job. Waiting jobs remain queued. If you interrupt the local
+   wait, accepted provider jobs continue running. Restart R, rerun
+   section 1, and collect again from the original reference. Exit 3 can
+   persist while the next job waits.
+3. After collecting the first job's results, separately authorize and run
+   section 4 to allow submission of the next billable job. Inspect status
+   after an interrupted advance. If the new job is already accepted,
+   continue with ordinary collection. If acceptance is uncertain, retain
+   the saved store and reference and check status before any further send.
+4. Repeat the collect-only lines in section 5 until settlement, then save
+   the verified cut. Section 5 never submits a job. Settlement can include
+   terminal failures. Check coverage before fitting a model.
+5. Run sections 1 and 6 in a fresh R session to reopen the exact cut locally
+   and produce `analysis.rds`. Both sections work without a provider key.
+   The Bradley–Terry data and request usage come from that same cut. Use
+   one cut per run when totaling usage.
+
 ## Retry a verified expiration
 
 Prepare new runs with the installed JudgmentLLM #263 backend. Save the
