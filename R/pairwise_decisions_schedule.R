@@ -1,25 +1,74 @@
 #' Save the scientific schedule for grouped comparative Decisions
 #'
-#' @param pairs Expanded `pair_presentations` schedule in source presentation,
-#'   repetition, base then reversal, and declared member order. Use the columns
-#'   of [write_pairwise_pairs()] and also supply character
+#' @param pairs For a fixed design, a data frame with character `ID1` and
+#'   `ID2` columns in original order, such as a selection from [make_pairs()].
+#'   Optional `text1` and `text2` columns are ignored. Responses are supplied
+#'   separately to [pairwise_spec()].
+#'   With `pair_presentations`, supply an expanded schedule in source,
+#'   repetition, base then reversal, and member order. Use the columns of
+#'   [write_pairwise_pairs()] and also supply character
 #'   `source_presentation_id`, character `source_pair_uid`, zero-based
 #'   `repetition_index` and logical `is_reversal` for every row. `pair_uid`
 #'   is the original R occurrence ID. Optional `reversal_group` is the R ID.
-#' @param pair_presentations Original JudgmentLLM pair presentation JSONL or CSV.
+#' @param pair_presentations Original JudgmentLLM pair presentation JSONL or CSV
+#'   for an expanded schedule. Omit for a fixed design.
 #' @param store Existing local directory that will hold the JudgmentLLM run.
 #' @param path New destination for the R schedule file in an existing directory.
+#' @param criteria For a fixed design, the same criterion data frame supplied to
+#'   [pairwise_spec()], with character `trait_id`, `name` and `description`.
+#' @param repetitions Positive whole number of repetitions per fixed pair.
+#' @param include_reversals Add a reversed presentation after each fixed base
+#'   presentation.
 #' @return The schedule and bound presentation paths, invisibly, as
 #'   `schedule_file` and `pair_presentations`.
-#' @details Save before dispatch and use the returned presentation path in
-#'   [pairwise_spec()]. Its filename carries the schedule hash and its contents
-#'   are an exact copy of the original presentation file. JudgmentLLM seals
-#'   both the source location and the source bytes. Keep the schedule file and
-#'   record the exact run ID and executable manifest SHA-256 for import.
+#' @details A fixed design uses pair rows in supplied order, then repetitions,
+#'   base before reversal, and criteria in their data-frame order within each
+#'   presentation. Each row defines a separate source even if its item IDs
+#'   repeat. The base presents `ID1` before `ID2`. Reversing swaps only the
+#'   presented order. The function generates the source and occurrence IDs.
+#'
+#'   Save before dispatch and use the returned presentation path in
+#'   [pairwise_spec()]. Its filename carries the schedule hash. For an expanded
+#'   schedule it contains an exact copy of the original presentation file.
+#'   JudgmentLLM seals both the source location and the source bytes. Keep the
+#'   schedule file and record the exact run ID and executable manifest SHA-256
+#'   for import.
+#' @examples
+#' folder <- tempfile("fixed-decisions-")
+#' dir.create(folder)
+#' criteria <- data.frame(trait_id = c("support", "clarity"),
+#'   name = c("Support", "Clarity"),
+#'   description = c("Compare the evidence.", "Compare the explanations."))
+#' saved <- write_pairwise_decisions_schedule(
+#'   data.frame(ID1 = "010", ID2 = "001"), store = folder,
+#'   path = file.path(folder, "schedule.json"), criteria = criteria,
+#'   repetitions = 2L, include_reversals = TRUE)
+#' responses <- write_pairwise_responses(
+#'   data.frame(item_id = c("010", "001"), text = c("First essay.", "Second essay.")),
+#'   file.path(folder, "responses.jsonl"))
+#' spec <- pairwise_spec("typesafe", "systemone", "jev-1.14.0", responses, criteria,
+#'   pair_presentations = saved$pair_presentations, strict_capabilities = FALSE,
+#'   execution = pairwise_execution(mode = "live", explanations = FALSE,
+#'     request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
+#' config <- write_pairwise_spec(spec, file.path(folder, "config.json"))
+#' # With the compatible installed backend, prepare locally as follows.
+#' # prepare_pairwise_decisions_run(config, "study-01", folder, saved$schedule_file,
+#' #   file.path(folder, "run.json"), provider = "typesafe")
 #' @seealso [import_pairwise_decisions_results()]
 #' @family installed backend
 #' @export
-write_pairwise_decisions_schedule <- function(pairs, pair_presentations, store, path) {
+write_pairwise_decisions_schedule <- function(pairs, pair_presentations = NULL, store, path,
+                                              criteria = NULL, repetitions = 1L,
+                                              include_reversals = FALSE) {
+  if (is.null(pair_presentations)) {
+    fixed <- pairwise_fixed_decisions(pairs, criteria, repetitions, include_reversals)
+    schedule <- pairwise_grouped_decisions_schedule(fixed$pairs)
+    source <- charToRaw(paste0(vapply(fixed$presentations, pairwise_jsonl_line, ""), collapse = ""))
+    return(pairwise_write_bound_decisions(schedule, store, path, source, "jsonl"))
+  }
+  if (!missing(criteria) || !missing(repetitions) || !missing(include_reversals)) {
+    pairwise_config_error("pair_presentations", "use fixed design controls with authored pairs")
+  }
   schedule <- pairwise_grouped_decisions_schedule(pairs)
   store <- pairwise_base_dir(store)
   input <- pairwise_os_path(pairwise_path(pair_presentations, "pair_presentations"))
@@ -32,6 +81,14 @@ write_pairwise_decisions_schedule <- function(pairs, pair_presentations, store, 
   source <- pairwise_batch_read_bytes(input, size, archive = FALSE)
   if (length(source) != size) {
     pairwise_config_error("pair_presentations", "could not read the complete presentation source")
+  }
+  pairwise_write_bound_decisions(schedule, store, path, source, format)
+}
+
+pairwise_write_bound_decisions <- function(schedule, store, path, source, format) {
+  size <- length(source)
+  if (size == 0 || size >= .Machine$integer.max) {
+    pairwise_config_error("pair_presentations", "supply a nonempty presentation source below the file size limit")
   }
   digest <- paste0(openssl::sha256(source))
   bytes <- pairwise_decisions_schedule_bytes(schedule, store, digest, size, format)
@@ -51,6 +108,54 @@ write_pairwise_decisions_schedule <- function(pairs, pair_presentations, store, 
       })
   })
   invisible(list(schedule_file = path, pair_presentations = bound))
+}
+
+pairwise_fixed_decisions <- function(pairs, criteria, repetitions, include_reversals) {
+  field <- "fixed pairs"
+  if (!is.data.frame(pairs) || !nrow(pairs)) {
+    pairwise_config_error(field, "supply a nonempty data frame")
+  }
+  pairwise_object(as.list(pairs), field, c("ID1", "ID2"), c("text1", "text2"))
+  items <- lapply(pairs[c("ID1", "ID2")], function(ids) {
+    if (is.null(enc2utf8_checked(ids))) pairwise_config_error(field, "supply character item IDs")
+    vapply(ids, pairwise_value, "", rule = "id", field = field, USE.NAMES = FALSE)
+  })
+  if (any(items$ID1 == items$ID2)) pairwise_config_error(field, "each pair needs two distinct items")
+  traits <- vapply(pairwise_criteria_wire(criteria), `[[`, "", "trait_id")
+  repetitions <- pairwise_value(repetitions, "integer", "repetitions")
+  include_reversals <- pairwise_value(include_reversals, "logical", "include_reversals")
+  include_reversals <- as.logical(unclass(include_reversals))
+  reversals <- if (include_reversals) c(FALSE, TRUE) else FALSE
+  count <- as.double(nrow(pairs)) * length(traits) * repetitions * length(reversals)
+  if (count >= .Machine$integer.max) pairwise_config_error(field, "supply fewer scheduled occurrences")
+
+  sources <- seq_len(nrow(pairs))
+  grid <- expand.grid(member = seq_along(traits), reversal = reversals,
+                      repetition = seq_len(repetitions) - 1L, source = sources,
+                      KEEP.OUT.ATTRS = FALSE)
+  source_ids <- paste0("comparison-", sources)
+  member_id <- function(source, member) paste("member", source, member, sep = "-")
+  original <- Map(c, items$ID1, items$ID2)
+  rows <- tibble::tibble(
+    pair_uid = paste0("occurrence-", seq_len(nrow(grid))),
+    pair_id = source_ids[grid$source], source_presentation_id = source_ids[grid$source],
+    source_pair_uid = member_id(grid$source, grid$member),
+    trait_id = traits[grid$member],
+    left_item_id = items$ID1[grid$source], right_item_id = items$ID2[grid$source],
+    original_order = original[grid$source],
+    presented_order = Map(function(order, reversal) if (reversal) rev(order) else order,
+                          original_order, grid$reversal),
+    repetition_index = grid$repetition, is_reversal = grid$reversal,
+    reversal_group = paste("reversal", grid$source, grid$repetition, sep = "-")
+  )
+  presentations <- lapply(sources, function(i) {
+    list(source_presentation_id = source_ids[[i]], pair_id = source_ids[[i]],
+         left_item_id = items$ID1[[i]], right_item_id = items$ID2[[i]],
+         members = unname(Map(function(uid, trait) list(pair_uid = uid, trait_id = trait),
+                              member_id(i, seq_along(traits)), traits)),
+         schedule = list(repetitions = repetitions, include_reversals = include_reversals))
+  })
+  list(pairs = rows, presentations = presentations)
 }
 
 pairwise_grouped_decisions_schedule <- function(pairs) {

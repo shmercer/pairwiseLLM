@@ -4,21 +4,42 @@
 \alias{write_pairwise_decisions_schedule}
 \title{Save the scientific schedule for grouped comparative Decisions}
 \usage{
-write_pairwise_decisions_schedule(pairs, pair_presentations, store, path)
+write_pairwise_decisions_schedule(
+  pairs,
+  pair_presentations = NULL,
+  store,
+  path,
+  criteria = NULL,
+  repetitions = 1L,
+  include_reversals = FALSE
+)
 }
 \arguments{
-\item{pairs}{Expanded \code{pair_presentations} schedule in source presentation,
-repetition, base then reversal, and declared member order. Use the columns
-of \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} and also supply character
+\item{pairs}{For a fixed design, a data frame with character \code{ID1} and
+\code{ID2} columns in original order, such as a selection from \code{\link[=make_pairs]{make_pairs()}}.
+Optional \code{text1} and \code{text2} columns are ignored. Responses are supplied
+separately to \code{\link[=pairwise_spec]{pairwise_spec()}}.
+With \code{pair_presentations}, supply an expanded schedule in source,
+repetition, base then reversal, and member order. Use the columns of
+\code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} and also supply character
 \code{source_presentation_id}, character \code{source_pair_uid}, zero-based
 \code{repetition_index} and logical \code{is_reversal} for every row. \code{pair_uid}
 is the original R occurrence ID. Optional \code{reversal_group} is the R ID.}
 
-\item{pair_presentations}{Original JudgmentLLM pair presentation JSONL or CSV.}
+\item{pair_presentations}{Original JudgmentLLM pair presentation JSONL or CSV
+for an expanded schedule. Omit for a fixed design.}
 
 \item{store}{Existing local directory that will hold the JudgmentLLM run.}
 
 \item{path}{New destination for the R schedule file in an existing directory.}
+
+\item{criteria}{For a fixed design, the same criterion data frame supplied to
+\code{\link[=pairwise_spec]{pairwise_spec()}}, with character \code{trait_id}, \code{name} and \code{description}.}
+
+\item{repetitions}{Positive whole number of repetitions per fixed pair.}
+
+\item{include_reversals}{Add a reversed presentation after each fixed base
+presentation.}
 }
 \value{
 The schedule and bound presentation paths, invisibly, as
@@ -28,11 +49,40 @@ The schedule and bound presentation paths, invisibly, as
 Save the scientific schedule for grouped comparative Decisions
 }
 \details{
+A fixed design uses pair rows in supplied order, then repetitions,
+base before reversal, and criteria in their data-frame order within each
+presentation. Each row defines a separate source even if its item IDs
+repeat. The base presents \code{ID1} before \code{ID2}. Reversing swaps only the
+presented order. The function generates the source and occurrence IDs.
+
 Save before dispatch and use the returned presentation path in
-\code{\link[=pairwise_spec]{pairwise_spec()}}. Its filename carries the schedule hash and its contents
-are an exact copy of the original presentation file. JudgmentLLM seals
-both the source location and the source bytes. Keep the schedule file and
-record the exact run ID and executable manifest SHA-256 for import.
+\code{\link[=pairwise_spec]{pairwise_spec()}}. Its filename carries the schedule hash. For an expanded
+schedule it contains an exact copy of the original presentation file.
+JudgmentLLM seals both the source location and the source bytes. Keep the
+schedule file and record the exact run ID and executable manifest SHA-256
+for import.
+}
+\examples{
+folder <- tempfile("fixed-decisions-")
+dir.create(folder)
+criteria <- data.frame(trait_id = c("support", "clarity"),
+  name = c("Support", "Clarity"),
+  description = c("Compare the evidence.", "Compare the explanations."))
+saved <- write_pairwise_decisions_schedule(
+  data.frame(ID1 = "010", ID2 = "001"), store = folder,
+  path = file.path(folder, "schedule.json"), criteria = criteria,
+  repetitions = 2L, include_reversals = TRUE)
+responses <- write_pairwise_responses(
+  data.frame(item_id = c("010", "001"), text = c("First essay.", "Second essay.")),
+  file.path(folder, "responses.jsonl"))
+spec <- pairwise_spec("typesafe", "systemone", "jev-1.14.0", responses, criteria,
+  pair_presentations = saved$pair_presentations, strict_capabilities = FALSE,
+  execution = pairwise_execution(mode = "live", explanations = FALSE,
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
+config <- write_pairwise_spec(spec, file.path(folder, "config.json"))
+# With the compatible installed backend, prepare locally as follows.
+# prepare_pairwise_decisions_run(config, "study-01", folder, saved$schedule_file,
+#   file.path(folder, "run.json"), provider = "typesafe")
 }
 \seealso{
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}

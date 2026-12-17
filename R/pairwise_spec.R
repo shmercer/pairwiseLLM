@@ -8,6 +8,7 @@
 #' @param pairs,pair_presentations Path to scheduled pair rows, or for V4
 #'   a path to the backend's explicit presentation sources. Supply exactly one.
 #' @param schema_version `3` for generative comparisons or `4` for Decisions.
+#'   When omitted, supplying `pair_presentations` selects Decisions.
 #' @param prompt,generation,execution Controls from [pairwise_prompt()],
 #'   [pairwise_generation()] and [pairwise_execution()]. V3 requires a prompt
 #'   with a structured-output policy or a native mechanism.
@@ -47,6 +48,7 @@ pairwise_spec <- function(provider, endpoint, model, input, criteria, pairs = NU
                           capture = NULL, account_scope = NULL, seed = NULL, strict_capabilities = NULL,
                           allow_ties = NULL, probability_sum_tolerance = NULL,
                           output_path = NULL, base_dir = getwd()) {
+  if (missing(schema_version) && !is.null(pair_presentations)) schema_version <- 4L
   fields <- as.list(environment())
   fields$base_dir <- pairwise_base_dir(base_dir)
   spec <- structure(fields, class = "pairwise_spec")
