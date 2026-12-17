@@ -4,7 +4,7 @@
 #'   a sealed wave run and its `openai_comparative_original_waves` or
 #'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`,
 #'   `openai_comparative_partitioned_retry`, `openai_comparative_portable_retry`,
-#'   `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
+#'   `openai_comparative_retry_wait`, `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
 #'   `anthropic_comparative_partitioned_retry`, `anthropic_comparative_portable_retry`,
 #'   `anthropic_comparative_wave_wait`, or the JudgmentLLM #262 build of
 #'   `anthropic_comparative_expiration_retry`.
@@ -85,7 +85,8 @@ resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
 }
 
 pairwise_openai_partitioned_retry_roles <- c("openai_comparative_partitioned_retry",
-                                              "openai_comparative_portable_retry")
+                                           "openai_comparative_portable_retry",
+                                           "openai_comparative_retry_wait")
 pairwise_openai_retry_roles <- c("openai_comparative_wave_retry", pairwise_openai_partitioned_retry_roles)
 pairwise_openai_wait_roles <- c("openai_comparative_wave_wait", pairwise_openai_retry_roles)
 pairwise_openai_wave_roles <- c("openai_comparative_original_waves", pairwise_openai_wait_roles)

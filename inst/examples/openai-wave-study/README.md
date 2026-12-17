@@ -93,6 +93,28 @@ results have settled, run
 `save_final_cut(collected)` and `final <- analyze_cut("final")`. The example
 keeps one active retry selection in the study directory.
 
+### Wait for a registered retry selection
+
+For a new run on Linux with the reviewed JudgmentLLM #272 console, start
+with `prepare_study(backend_pin = "openai_comparative_retry_wait")`. Follow
+the steps above to settle the original jobs and save your selection. The
+three-presentation schedule fits in one retry job at normal limits. In a
+study with enough verified expirations to span multiple retry jobs, run
+these steps with your saved selection.
+
+```r
+retry <- retry_study()                    # Register and start the selection.
+retry <- retry_study(wait_seconds = 600) # Continue it using the original account.
+retry$next_action
+```
+
+In a fresh R session, source the script and set the same `study_dir` before
+calling the timed step again. Exit 3 means the selection is still pending,
+even if all follow-up jobs have been accepted. If the first call stopped
+before registration, repeat that call to register the selection. Exit 0
+means the selection's results have settled, including any failures. Then
+collect and save the combined cut with `save_final_cut(collect_study())`.
+
 ## Read the analysis and usage
 
 The analysis RDS includes the scientific dispositions, fit-ready
@@ -176,6 +198,16 @@ requires one upload and create and has no retry cut. The interruption check
 covers the pre-transport collection boundary. See the
 [separate retry and recovery evidence][openai-setup] for acceptance and retry
 boundaries.
+
+The separate timed retry driver uses the [JudgmentLLM #272 fixture and
+wheel](https://github.com/shmercer/judgmentllm/pull/272). With that reviewed
+wheel installed, run it in the same scratch library and runs directory.
+
+```sh
+/path/to/verified-j272/bin/python -IB scripts/check-openai-wave-retry.py \
+  --timed /path/to/j272/scripts/openai_batch_fixture.py \
+  /path/to/scratch/r-library /path/to/scratch/runs
+```
 
 [openai-setup]: https://github.com/shmercer/pairwiseLLM/blob/master/dev/migration/p4-openai-ordinary-batch.md
 [data-guide]: https://github.com/shmercer/pairwiseLLM/blob/master/vignettes/data-and-prompts.Rmd

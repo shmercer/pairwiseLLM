@@ -98,6 +98,22 @@
     "retry_capability": "openai-responses-wave-retry-v1",
     "retry_selector_capability": "batch-retry-request-uid-file-v1"
   },
+  "openai_comparative_retry_wait": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "16bae0e824c670d38ddfffba14ae4bde0bb60b4e",
+    "tree": "8788d501bed0ae2bcfec5ca8b8401df48066c626",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "3ce28108700162250c80f6a8745b5770df62fe660f0825c1279b779066f8efa0",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "359d4b5557a0a19dbe0f618c7b7807c2ac5e9e07092480c55974ff58e42e65e7",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1,
+    "retry_capability": "openai-responses-wave-retry-v1",
+    "retry_selector_capability": "batch-retry-request-uid-file-v1",
+    "retry_wait_capability": "openai-responses-wave-retry-wait-v1"
+  },
   "openai_comparative_ordinary_previous": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

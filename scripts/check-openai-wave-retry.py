@@ -22,7 +22,9 @@ def fixture_cli(fixture_path, root, console, args):
 
     if args[:2] == ["batch", "retry"]:
         selected = [arg for arg in args if arg.startswith("--request-uid=")]
-        if (Path(root) / "portable-retry").exists() and "--inspect" not in args:
+        portable = (Path(root) / "portable-retry").exists()
+        omitted = os.environ.get("JUDGMENTLLM_TEST_OPENAI_CUT") == "without-retry-selector"
+        if portable and "--inspect" not in args and not omitted:
             assert not selected and args.count("--request-uid-file") == 1
             selector = Path(args[args.index("--request-uid-file") + 1])
             assert selector.is_absolute() and " " in str(selector)
@@ -31,6 +33,8 @@ def fixture_cli(fixture_path, root, console, args):
             assert re.fullmatch(rb"(request-[0-9a-f]{64}\n)+", selector.read_bytes())
         else:
             assert "--request-uid-file" not in args
+            if omitted:
+                assert not selected
 
     spec = importlib.util.spec_from_file_location("openai_batch_fixture", fixture_path)
     fixture = importlib.util.module_from_spec(spec)
@@ -84,6 +88,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--partitioned", action="store_true", help="use the verified #263 pin")
     mode.add_argument("--portable", action="store_true", help="use the verified #265 pin")
+    mode.add_argument("--timed", action="store_true", help="use the verified #272 retry wait pin")
     options = parser.parse_args()
     script = Path(__file__).resolve()
     console = Path(sys.executable).with_name("judgmentllm")
@@ -94,7 +99,7 @@ def main():
     home, bin_dir = root / "home", root / "bin"
     home.mkdir()
     bin_dir.mkdir()
-    if options.portable:
+    if options.portable or options.timed:
         (root / "portable-retry").touch()
     service = Service(root / "service.sqlite")
     service.set("original_wave_members", 3)
@@ -122,6 +127,9 @@ def main():
     )
     wrapper.chmod(0o700)
 
+    lane = ("timed" if options.timed else "portable" if options.portable
+            else "partitioned" if options.partitioned else "historical")
+
     def run(phase, key=KEY, checkpoint=None):
         env = {"HOME": str(home), "TMPDIR": str(home), "R_LIBS": str(options.r_library),
                "R_LIBS_USER": os.environ.get("R_LIBS_USER", ""),
@@ -132,8 +140,7 @@ def main():
         if checkpoint:
             (root / "checkpoint").write_text(checkpoint + "\n", encoding="utf-8")
         result = subprocess.run(
-            ["Rscript", "--vanilla", script.with_suffix(".R"), root, phase,
-             "portable" if options.portable else "partitioned" if options.partitioned else "historical"],
+            ["Rscript", "--vanilla", script.with_suffix(".R"), root, phase, lane],
             env=env, cwd=home, text=True, capture_output=True, timeout=120,
         )
         (root / "checkpoint").unlink(missing_ok=True)
@@ -181,33 +188,66 @@ def main():
     run("wrong-key", REPLACEMENT)
     assert service.events() == [*events, ("LOOKUP", "openai")]
     run("ineligible")
-    if options.partitioned or options.portable:
+    if options.partitioned or options.portable or options.timed:
+        events = service.events()
+        run("wait-unregistered", checkpoint="retry_wait_clock")
+        assert service.events() == events
+        saved_cut = (root / "original.rds").read_bytes()
         run("partitioned-authorize", checkpoint="after_openai_retry_attempts")
+        saved_selection = (root / "selection.rds").read_bytes()
         posts(2)
-        run("partitioned-first")
+        if options.timed:
+            events = service.events()
+            run("wait-replacement", checkpoint="retry_wait_clock")
+            run("wait-omitted-selection", checkpoint="without-retry-selector")
+            assert service.events() == events
+            run("plain-collect")
+            posts(2)
+            run("wait-first", checkpoint="retry_wait_clock")
+        else:
+            run("partitioned-first")
         posts(3)
         first = uploaded(3)
         assert len(first) == 3
-        run("partitioned-pending")
+        run("plain-collect" if options.timed else "partitioned-pending")
         posts(3)
         set_job_status(service, 3, "completed")
         run("partitioned-collect-first")
         posts(3)
         local("partitioned-reopen-partial")
+        if options.timed:
+            run("plain-collect")
+            posts(3)
 
-        service.set("initial_status", "completed")
+        service.set("initial_status", "in_progress" if options.timed else "completed")
         service.set("lose_create_ack", True)
-        run("partitioned-lost-later")
+        run("wait-uncertain" if options.timed else "partitioned-lost-later",
+            checkpoint="retry_wait_clock" if options.timed else None)
         posts(4)
         service.set("lose_create_ack", False)
         service.set("incomplete_batch_listing", True)
-        run("partitioned-uncertain-later")
+        run("wait-uncertain" if options.timed else "partitioned-uncertain-later",
+            checkpoint="retry_wait_clock" if options.timed else None)
         posts(4)
+        if options.timed:
+            events = len(service.events())
+            run("wait-wrong-key", REPLACEMENT, checkpoint="retry_wait_clock")
+            assert all(method == "LOOKUP" for method, _ in service.events()[events:])
+            run("plain-collect")
+            posts(4)
         service.set("incomplete_batch_listing", False)
-        run("partitioned-recover-later")
+        if options.timed:
+            run("wait-all-accepted", checkpoint="retry_wait_clock")
+            assert expire(service, 4, set()) == uploaded(4).keys()
+            run("wait-settled", checkpoint="retry_wait_clock")
+        else:
+            run("partitioned-recover-later")
         posts(4)
         run("partitioned-final")
-        run("partitioned-repeat")
+        if options.timed:
+            run("wait-settled", checkpoint="retry_wait_clock")
+        else:
+            run("partitioned-repeat")
         posts(4)
         local("partitioned-reopen-final")
         originals = uploaded(1) | uploaded(2)
@@ -220,6 +260,8 @@ def main():
             parent = keys[link["pair_uid"]]
             assert parent == link["original"]
             assert retries[child] == {**originals[parent], "custom_id": child}
+        assert saved_cut == (root / "original.rds").read_bytes()
+        assert saved_selection == (root / "selection.rds").read_bytes()
         print("PASS 4 uploads and 4 creates, exact linked payloads, immutable named cuts", flush=True)
         return
 

@@ -8,7 +8,8 @@
 #'   `openai_comparative_original_waves` for its saved references. Use
 #'   `openai_comparative_wave_wait` for preparations made with that pin and
 #'   to enable wave advancement, or `openai_comparative_wave_retry` or
-#'   `openai_comparative_partitioned_retry` or `openai_comparative_portable_retry` to also
+#'   `openai_comparative_partitioned_retry`, `openai_comparative_portable_retry`, or
+#'   `openai_comparative_retry_wait` to also
 #'   collect linked retries authorized by [retry_pairwise_batch()]. Use
 #'   `anthropic_comparative_expiration_retry` for an Anthropic run on the
 #'   retry pin. Use `anthropic_comparative_original_waves` or
