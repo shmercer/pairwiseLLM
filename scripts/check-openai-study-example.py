@@ -1,5 +1,6 @@
 """Offline synthetic transport for the installed public-R study example."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,48 @@ import time
 
 repo = Path(__file__).resolve().parent.parent
 helper = runpy.run_path(str(repo / "scripts/check-openai-wave-retry.py"))
+
+
+def check_legacy_export_reservation(exporter, preparation, store, scratch, env):
+    """Observe whether the exporter launches a backend before reserving output."""
+    probe_bin = scratch / "export-probe-bin"
+    probe_bin.mkdir()
+    trace = scratch / "export-backend-invoked"
+    destination = scratch / "reserved-export"
+    backend = probe_bin / "judgmentllm"
+    backend.write_text(
+        '#!/bin/sh\n'
+        f'if [ -d {shlex.quote(str(destination))} ]; then echo reserved; else echo missing; fi '
+        f'>> {shlex.quote(str(trace))}\n'
+        'exit 97\n'
+    )
+    backend.chmod(0o700)
+
+    def snapshot():
+        return {p.relative_to(store): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in store.rglob("*") if p.is_file()}
+
+    def export(destination):
+        return subprocess.run(
+            ["Rscript", "--vanilla", str(exporter), str(preparation), "luna", str(destination)],
+            env=dict(env, PATH=f"{probe_bin}:{env['PATH']}"),
+            cwd=scratch, text=True, capture_output=True, timeout=120,
+        )
+
+    # On Linux the parent exists and is writable, but the component cannot be created.
+    # Even a privileged test runner cannot reserve an overlong filename.
+    before = snapshot()
+    invalid = export(scratch / ("x" * (os.pathconf(scratch, "PC_NAME_MAX") + 1)))
+    assert invalid.returncode and "Choose a new writable export directory" in invalid.stderr, invalid
+    assert not trace.exists()
+    assert snapshot() == before
+
+    probe = export(destination)
+    assert probe.returncode and trace.is_file() and trace.read_text().splitlines() == ["reserved"], probe
+    assert not destination.exists()
+    assert snapshot() == before
+    print("PASS legacy output reserved before backend launch, invalid output leaves audit unchanged",
+          flush=True)
 
 
 def main():
@@ -138,6 +181,9 @@ def main():
     verify("analyze-original", 3, False)
     assert posts() == expected
     print("PASS one job, no partial or retry cut, one upload and create", flush=True)
+    exporter = o.r_library / "pairwiseLLM/examples/study-handoff/export-comparative.R"
+    check_legacy_export_reservation(exporter, root / "preparation.rds", root / "store", root, env)
+    assert posts() == expected
     print("Single-job evidence directory:", root, flush=True)
 
 
