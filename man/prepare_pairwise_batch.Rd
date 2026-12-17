@@ -19,7 +19,7 @@ prepare_pairwise_batch(
     "anthropic_comparative_expiration_retry", "anthropic_comparative_original_waves",
     "anthropic_comparative_expanded_waves", "anthropic_comparative_partitioned_retry",
     "anthropic_comparative_portable_retry", "anthropic_comparative_wave_wait",
-    "gemini_comparative_batch_stream")
+    "anthropic_comparative_retry_wait", "gemini_comparative_batch_stream")
 )
 
 pairwise_batch_status(reference, executable = NULL)
@@ -88,6 +88,9 @@ wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwi
 explicit retry across settled Anthropic Messages original jobs. It uses
 the expanded original-wave envelope and the single-job proof for pilot
 runs. The #255 wheel remains supported for single-job expiration retry.
+On Pop!_OS, use \code{"anthropic_comparative_retry_wait"} with JudgmentLLM
+#273 to continue a registered multi-job retry with
+\code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} and \code{wait_seconds}.
 Use \code{"anthropic_comparative_wave_wait"} with JudgmentLLM #266 for
 verified original-wave advancement after submission in
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}. It also supports portable partitioned retries.

@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* On Pop!_OS, `retry_pairwise_batch(wait_seconds = ...)` can collect and
+  advance a registered multi-job Anthropic Messages retry with the reviewed
+  JudgmentLLM #273 wheel. The Anthropic study guide shows how to reopen the
+  same saved selection and verify the combined results (#352, #396).
+
 * On Linux, `retry_pairwise_batch(wait_seconds = ...)` can collect and
   advance an already registered multi-job OpenAI Responses retry prepared
   with the reviewed JudgmentLLM #272 wheel (#352).

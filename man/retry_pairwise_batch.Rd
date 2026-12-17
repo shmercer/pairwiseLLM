@@ -21,7 +21,8 @@ retry_pairwise_batch(
 \code{"openai_comparative_portable_retry"}, \code{"openai_comparative_wave_retry"},
 \code{"openai_comparative_retry_wait"},
 \code{"anthropic_comparative_partitioned_retry"}, \code{"anthropic_comparative_portable_retry"},
-\code{"anthropic_comparative_wave_wait"}, or \code{"anthropic_comparative_expiration_retry"}.}
+\code{"anthropic_comparative_wave_wait"}, \code{"anthropic_comparative_retry_wait"}, or
+\code{"anthropic_comparative_expiration_retry"}.}
 
 \item{result_cut}{The saved original cut from \code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
 Inspection can use an original partial cut. Dispatch requires an original
@@ -30,7 +31,7 @@ cut saved after all original jobs settle. Use this same cut for recovery.}
 \item{pair_uids}{Optional distinct occurrence IDs from the original schedule
 (\code{pairs$pair_uid}). Omit to retry all currently eligible original requests.
 Supply only eligible occurrences for a selected retry. Omit for inspection.
-With a JudgmentLLM #265, #266, or #272 portable retry pin, an explicit selection can
+With a JudgmentLLM #265, #266, #272 or #273 portable retry pin, an explicit selection can
 contain up to 16,384 occurrences, subject to the run's sealed limits.}
 
 \item{inspect}{Set to \code{TRUE} for credential-free, read-only inspection.}
@@ -47,9 +48,10 @@ recover it locally. For a partitioned Anthropic run, omit this argument.
 JudgmentLLM verifies the original receipts and supplies their joint proof.}
 
 \item{wait_seconds}{Optional positive overall wait of at most 86,400
-seconds. Use the reviewed JudgmentLLM #272 pin to continue an already
-registered multi-job OpenAI Responses retry. Omit for offline inspection
-or to register and start a selection.}
+seconds. Continue a registered multi-job OpenAI Responses retry with
+JudgmentLLM #272 or a registered multi-job Anthropic Messages retry on
+Pop!_OS with JudgmentLLM #273. Omit for inspection and for the first call
+that registers the selection.}
 }
 \value{
 Inspection returns one row per original occurrence with the criterion,
@@ -118,7 +120,10 @@ explicit call reconciles acceptance or advances up to one job. Collect
 the preceding job through verified result completion before calling
 again with the same original cut and selection. An unresolved create
 blocks further dispatch. JudgmentLLM #262 allows one follow-up job
-within the sealed limits.
+within the sealed limits. On the #273 pin, use the same timed workflow
+described above once the multi-job selection is registered, with the
+original Anthropic credential. For a selection that fits one job, use
+the untimed retry and collect the accepted job.
 Collect accepted retries with the original reference and schedule.
 Supply the original create proof for single-job collection and omit
 \code{advance_waves} when collecting follow-ups for a partitioned run.

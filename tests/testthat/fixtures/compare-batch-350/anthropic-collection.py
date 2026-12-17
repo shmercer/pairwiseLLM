@@ -54,7 +54,10 @@ elif action == "console":
         Path("forbidden-io").touch()
         raise AssertionError("Unexpected command during local receipt recovery")
     retry = command == ["batch", "retry"] and "--inspect" not in arguments
-    if retry and Path("portable-retry").is_file():
+    if retry and Path("omit-retry-selector").is_file():
+        assert "--request-uid-file" not in arguments
+        assert not any(arg.startswith("--request-uid=") for arg in arguments)
+    elif retry and Path("portable-retry").is_file():
         assert arguments.count("--request-uid-file") == 1
         assert not any(arg.startswith("--request-uid=") for arg in arguments)
         selector = Path(arguments[arguments.index("--request-uid-file") + 1])

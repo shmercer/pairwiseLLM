@@ -5,14 +5,15 @@
 #'   `"openai_comparative_portable_retry"`, `"openai_comparative_wave_retry"`,
 #'   `"openai_comparative_retry_wait"`,
 #'   `"anthropic_comparative_partitioned_retry"`, `"anthropic_comparative_portable_retry"`,
-#'   `"anthropic_comparative_wave_wait"`, or `"anthropic_comparative_expiration_retry"`.
+#'   `"anthropic_comparative_wave_wait"`, `"anthropic_comparative_retry_wait"`, or
+#'   `"anthropic_comparative_expiration_retry"`.
 #' @param result_cut The saved original cut from [verify_pairwise_batch_result_cut()].
 #'   Inspection can use an original partial cut. Dispatch requires an original
 #'   cut saved after all original jobs settle. Use this same cut for recovery.
 #' @param pair_uids Optional distinct occurrence IDs from the original schedule
 #'   (`pairs$pair_uid`). Omit to retry all currently eligible original requests.
 #'   Supply only eligible occurrences for a selected retry. Omit for inspection.
-#'   With a JudgmentLLM #265, #266, or #272 portable retry pin, an explicit selection can
+#'   With a JudgmentLLM #265, #266, #272 or #273 portable retry pin, an explicit selection can
 #'   contain up to 16,384 occurrences, subject to the run's sealed limits.
 #' @param inspect Set to `TRUE` for credential-free, read-only inspection.
 #' @param executable Installed JudgmentLLM console for the saved pin in the compatibility
@@ -24,9 +25,10 @@
 #'   recover it locally. For a partitioned Anthropic run, omit this argument.
 #'   JudgmentLLM verifies the original receipts and supplies their joint proof.
 #' @param wait_seconds Optional positive overall wait of at most 86,400
-#'   seconds. Use the reviewed JudgmentLLM #272 pin to continue an already
-#'   registered multi-job OpenAI Responses retry. Omit for offline inspection
-#'   or to register and start a selection.
+#'   seconds. Continue a registered multi-job OpenAI Responses retry with
+#'   JudgmentLLM #272 or a registered multi-job Anthropic Messages retry on
+#'   Pop!_OS with JudgmentLLM #273. Omit for inspection and for the first call
+#'   that registers the selection.
 #' @return Inspection returns one row per original occurrence with the criterion,
 #'   original job and attempt identities, and the backend eligibility reason.
 #'   `dispatch_ready` marks eligible rows in a cut with complete original job,
@@ -88,7 +90,10 @@
 #'   the preceding job through verified result completion before calling
 #'   again with the same original cut and selection. An unresolved create
 #'   blocks further dispatch. JudgmentLLM #262 allows one follow-up job
-#'   within the sealed limits.
+#'   within the sealed limits. On the #273 pin, use the same timed workflow
+#'   described above once the multi-job selection is registered, with the
+#'   original Anthropic credential. For a selection that fits one job, use
+#'   the untimed retry and collect the accepted job.
 #'   Collect accepted retries with the original reference and schedule.
 #'   Supply the original create proof for single-job collection and omit
 #'   `advance_waves` when collecting follow-ups for a partitioned run.
@@ -119,9 +124,10 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   anthropic <- pairwise_is_anthropic_retry_batch(ref, pin)
   wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
   role <- if (anthropic) wave_role %||% "anthropic_comparative_expiration_retry" else pairwise_openai_batch_role(ref, pin)
-  if (waiting && !identical(role, "openai_comparative_retry_wait")) {
-    pairwise_config_error("wait_seconds",
-      "use an ordinary OpenAI Responses wave run prepared with the JudgmentLLM #272 retry wait pin")
+  if (waiting && is.null(pin[[role]]$retry_wait_capability)) {
+    pairwise_config_error("wait_seconds", paste(
+      "use an ordinary OpenAI Responses wave run prepared with the JudgmentLLM #272 retry wait pin",
+      "or an Anthropic Messages wave run prepared with the JudgmentLLM #273 retry wait pin"))
   }
   if (!anthropic && !role %in% pairwise_openai_retry_roles) {
     pairwise_config_error("reference",
@@ -145,7 +151,7 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     pairwise_native_batch_error("the installed Batch expiration retry capability")
   }
   if (waiting && !pin[[role]]$retry_wait_capability %in% advertised) {
-    pairwise_native_batch_error("the installed OpenAI Batch retry wait capability")
+    pairwise_native_batch_error("the installed Batch retry wait capability")
   }
   selector_capability <- "batch-retry-request-uid-file-v1"
   portable <- selector_capability %in% advertised

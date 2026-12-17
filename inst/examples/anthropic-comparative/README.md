@@ -7,8 +7,8 @@ ID consistent with the schedule. For a different design, give each presentation
 a distinct character `pair_uid` and preserve the source and order of reversals
 and repeats. See `?write_pairwise_pairs`.
 
-Use pairwiseLLM with the verified JudgmentLLM #264 installation for the
-`anthropic_comparative_partitioned_retry` pin. Copy both example files to a
+For a new study on Pop!_OS, install the verified JudgmentLLM #273 wheel to
+use the timed retry workflow below. Copy both example files to a
 private working directory on a local filesystem that supports hard links. Set
 R's working directory to the copy and choose a new study directory in
 `study.R`. Keep that directory at the same path for the life of the study.
@@ -18,7 +18,7 @@ retry inspection and selection, and reporting from saved results run offline.
 ```r
 system.file("examples", "anthropic-comparative", package = "pairwiseLLM")
 source("study.R")
-preview <- prepare_study()
+preview <- prepare_study(backend_pin = "anthropic_comparative_retry_wait")
 preview
 study_status()$batch
 ```
@@ -106,10 +106,27 @@ if (!is.null(retry)) {
 }
 ```
 
+On a #273 run, when `length(retry$data$retry_shard_ids) > 1L`, the
+selection is registered across several jobs. Continue it in one bounded wait
+that can collect accepted jobs and start additional jobs as they become ready.
+
+```r
+retry <- retry_study(wait_seconds = 600)
+retry$status
+retry$next_action
+```
+
+A timed `"ok"` means verified terminal collection, which can include failed
+comparisons. A `"partial"` response can include every create receipt while
+results are still pending. Repeat the same timed call to continue. For a
+single retry job or a saved #264 study, use the untimed call and collection
+above.
+
 After restarting R, source `study.R` in the same working directory. Check
-`study_status()`, restore the original account credential, and use the same
-`retry_study()` call to reconcile acceptance or advance the saved selection.
-The backend holds further starts while a create remains unresolved. Keep
+`study_status()`, restore the original account credential, and repeat the
+retry using the saved selection. If the first call stopped before
+registration, repeat it without `wait_seconds`. The backend holds further
+starts while a create remains unresolved. Keep
 `preparation.rds`, the inputs, the store, the snapshots, and the selection
 file together. If an interrupted session left `retry.lock`, confirm the old
 session and its retry process have ended before removing that empty
@@ -124,6 +141,7 @@ includes the linked follow-ups. The original and partial snapshots remain
 available for comparison.
 
 ```r
+collected <- collect_study()
 snapshot_study("final", collected)
 result <- report_study("final")
 result$scientific_complete
