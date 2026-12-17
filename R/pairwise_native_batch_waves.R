@@ -5,6 +5,7 @@
 #'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`,
 #'   `openai_comparative_partitioned_retry`, `openai_comparative_portable_retry`,
 #'   `openai_comparative_retry_wait`, `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
+#'   `anthropic_comparative_large_input_waves`,
 #'   `anthropic_comparative_partitioned_retry`, `anthropic_comparative_portable_retry`,
 #'   `anthropic_comparative_wave_wait`, `anthropic_comparative_retry_wait`,
 #'   the JudgmentLLM #274 pins `openai_comparative_expanded_waves` or

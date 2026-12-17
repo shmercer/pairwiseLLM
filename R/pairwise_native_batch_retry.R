@@ -121,6 +121,10 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   }
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
+  source <- pairwise_batch_preverify_source(ref$store, ref$run_id, ref$source_manifest_sha256, pin, ref)
+  if (source$large_input) {
+    pairwise_config_error("reference", "JudgmentLLM #276 supports original waves only. Use a supported expiration retry pin")
+  }
   anthropic <- pairwise_is_anthropic_retry_batch(ref, pin)
   wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
   role <- if (anthropic) wave_role %||% "anthropic_comparative_expiration_retry" else pairwise_openai_batch_role(ref, pin)

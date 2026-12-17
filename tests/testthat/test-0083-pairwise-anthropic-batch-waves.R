@@ -335,3 +335,296 @@ test_that("expanded Anthropic one-job cuts reopen with original occurrences and 
   expect_identical(fixture$events(), before)
   expect_false(file.exists(file.path(folder, "forbidden-io")))
 })
+
+test_that("the large-input role preserves the request cap and rejects combined audit counts", {
+  verify <- pairwiseLLM:::pairwise_verify_anthropic_batch_scope
+  verify_cut <- pairwiseLLM:::pairwise_verify_anthropic_original_cut
+  role <- "anthropic_comparative_large_input_waves"
+  seal <- list(capture = "full", batch_shard_count = 1L, batch_member_count = 512L,
+    ordinary_partition = list(schema_version = 1L, max_requests = 512L, max_input_bytes = 33554432L,
+                              max_result_source_bytes = 33554432L))
+  expect_invisible(verify(seal, role))
+  expect_error(verify(seal, "anthropic_comparative_expanded_waves"), "sealed ordinary Anthropic")
+  for (limits in list(list(max_requests = 513L), list(max_input_bytes = 33554433L))) {
+    expect_error(verify(utils::modifyList(seal, list(ordinary_partition = limits)), role),
+                 "sealed ordinary Anthropic")
+  }
+  audit <- list(files = list(list(name = "jobs.jsonl", rows = 1L),
+                             list(name = "members.jsonl", rows = 512L)))
+  expect_invisible(verify_cut(audit, seal))
+  audit$files[[1L]]$rows <- 2L
+  expect_error(verify_cut(audit, seal), "original Anthropic jobs and members")
+  audit$files[[1L]]$rows <- 1L
+  audit$files[[2L]]$rows <- 513L
+  expect_error(verify_cut(audit, seal), "original Anthropic jobs and members")
+})
+
+test_that("32 MiB Anthropic original cuts reopen above the historical POST limit", {
+  folder <- withr::local_tempdir(pattern = "Anthropic large input originals ")
+  study <- p4_study_spec(folder, "claude-haiku-5-5")
+  text <- strrep('Synthetic café "quoted". ', 50000L)
+  unlink(study$spec$input)
+  write_pairwise_responses(data.frame(item_id = c("001", "002"), text = c(text, paste0(text, "End."))),
+                           study$spec$input)
+  fixture <- p4_anthropic_fixture(folder, "claude-haiku-5-5", study = study,
+    occurrences = 4L, console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LARGE_INPUT"),
+    source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LARGE_INPUT_SOURCE"))
+  withr::local_envvar(c(ANTHROPIC_API_KEY = NA_character_, PAIRWISELLM_BACKEND = fixture$console))
+  jsonlite::write_json(list(original_wave_requests = 2L, first_result = "errored"),
+    file.path(folder, "wave-settings.json"), auto_unbox = TRUE)
+  fixture$drive("wave-settings")
+  pairs <- fixture$pairs
+  prepared <- prepare_pairwise_batch(study$spec, pairs, "001", file.path(folder, "store"))
+  ref <- prepared$reference
+  pin <- pairwiseLLM:::read_backend_pin()
+  expect_identical(ref$backend, pin$anthropic_comparative_large_input_waves)
+  expect_length(ref$original_shards, 2L)
+  expect_length(fixture$events(), 0L)
+
+  saved <- file.path(folder, "saved.rds")
+  answer <- file.path(folder, "answer.rds")
+  state <- list(ref = ref, pairs = pairs)
+  empty_home <- file.path(folder, "empty-home")
+  dir.create(empty_home)
+  fresh_env <- fixture$env
+  fresh_env[["HOME"]] <- empty_home
+  fresh <- function(code, key = NULL) {
+    saveRDS(state, saved)
+    processx::run(file.path(R.home("bin"), "Rscript"),
+      c("--vanilla", "-e", paste(
+        "library(pairwiseLLM); a <- commandArgs(TRUE); s <- readRDS(a[1L]);",
+        "options(pairwisellm.backend = a[2L]); saveRDS({", code, "}, a[3L])"),
+        saved, fixture$console, answer),
+      env = c(fresh_env, if (!is.null(key)) c(ANTHROPIC_API_KEY = key)),
+      timeout = 90000L)
+    readRDS(answer)
+  }
+  posts <- function() Filter(function(row) row[1L] == "POST", fixture$events())
+  key <- "synthetic-anthropic-carrier-alpha-key"
+  writeLines("after_ordinary_create_binding", fixture$fault)
+  lost <- fresh("tryCatch(submit_pairwise_batch(s$ref, pairs = s$pairs), error = identity)", key)
+  unlink(fixture$fault)
+  expect_s3_class(lost, "pairwisellm_batch_submit_response_lost")
+  expect_length(posts(), 1L)
+  before <- fixture$events()
+  recovered <- fresh("stopifnot(!nzchar(Sys.getenv('ANTHROPIC_API_KEY')));
+                      recover_pairwise_batch_receipt(s$ref)")
+  expect_identical(recovered$reference, ref)
+  expect_identical(recovered$create_proofs[[1L]]$acceptance$create_receipt$remote_id, "msgbatch_1")
+  expect_identical(fixture$events(), before)
+
+  collect <- function(advance) fresh(sprintf(
+    "collect_pairwise_batch(s$ref, pairs = s$pairs, wait_seconds = %d, advance_waves = %s)",
+    if (advance) 20L else 3L, advance), key)
+  expect_identical(collect(FALSE)$exit_status, 3L)
+  expect_length(posts(), 1L)
+  named <- function() {
+    x <- import_pairwise_batch_results(pairs, reference = ref)
+    verify_pairwise_batch_result_cut(ref, x$provenance$manifest$bundle_id)
+  }
+  state$partial <- named()
+  expect_error(retry_pairwise_batch(ref, state$partial), "expiration retry")
+  expect_identical(collect(TRUE)$exit_status, 0L)
+  expect_length(posts(), 2L)
+  state$settled <- named()
+  expect_false(identical(state$partial$bundle_id, state$settled$bundle_id))
+  ledger <- jsonlite::fromJSON(fixture$drive("original-post-summary"), simplifyVector = FALSE)
+  expect_true(all(vapply(ledger, function(x) x$bytes > 4194304L && x$bytes <= 33554432L, FALSE)))
+  request_ids <- unlist(lapply(ledger, `[[`, "custom_ids"))
+  expect_length(request_ids, 4L)
+  expect_identical(anyDuplicated(request_ids), 0L)
+  message("Synthetic original POST evidence ", jsonlite::toJSON(ledger, auto_unbox = TRUE))
+  message("Run ", ref$run_id, " seal ", ref$source_manifest_sha256,
+          " cuts ", state$partial$bundle_id, " ", state$settled$bundle_id)
+
+  before <- fixture$events()
+  cuts <- fresh("
+    stopifnot(!nzchar(Sys.getenv('ANTHROPIC_API_KEY')), !nzchar(Sys.getenv('OPENAI_API_KEY')));
+    lapply(list(s$partial, s$settled), function(cut) {
+      x <- import_pairwise_batch_results(s$pairs, reference = s$ref, result_cut = cut);
+      list(scientific = x$scientific, coverage = pairwise_batch_coverage(s$pairs, x),
+           usage = pairwise_request_usage(x))
+    })")
+  expect_identical(fixture$events(), before)
+  expect_false(file.exists(file.path(folder, "forbidden-io")))
+  for (i in seq_along(cuts)) {
+    x <- cuts[[i]]
+    expect_identical(x$scientific[names(pairs)], tibble::as_tibble(pairs))
+    expect_equal(sum(x$coverage$comparisons$planned), 4)
+    expect_equal(sum(x$coverage$comparisons$admitted), c(1, 3)[[i]])
+    observed <- stats::na.omit(x$usage$observation_id)
+    expect_length(observed, c(2L, 4L)[[i]])
+    expect_identical(anyDuplicated(observed), 0L)
+    usage <- pairwise_request_usage_summary(x$usage)
+    expect_equal(usage$n_attempts, 4)
+    input <- usage$tokens[usage$tokens$counter == "input_tokens", ]
+    expect_equal(input$known_total, c(7, 21)[[i]])
+    expect_equal(input$n_attempts_reporting, c(1, 3)[[i]])
+  }
+  expect_identical(cuts[[2L]]$scientific$status, c("errored", rep("accepted", 3L)))
+  expect_identical(cuts[[2L]]$scientific$winner_id, c(NA_character_, "002", "001", "001"))
+  expect_identical(cuts[[2L]]$scientific$winner_pos, c(NA_integer_, rep(1L, 3L)))
+  expect_identical(cuts[[1L]]$coverage$comparisons$presentation,
+                   rep(c("original", "reversed"), 2L))
+  expect_equal(cuts[[1L]]$coverage$comparisons$admitted, c(0, 1, 0, 0))
+  expect_equal(cuts[[2L]]$coverage$comparisons$admitted, c(1, 1, 1, 0))
+  expect_true(all(stats::na.omit(cuts[[1L]]$usage$observation_id) %in% cuts[[2L]]$usage$observation_id))
+  expect_identical(cuts[[2L]]$coverage$gaps$pair_uid, pairs$pair_uid[1L])
+
+  directory <- file.path(ref$store, "runs", paste0(openssl::sha256(charToRaw(ref$run_id))))
+  audits <- file.path(directory, "batch", "audits")
+  original <- jsonlite::read_json(file.path(audits, paste0(state$settled$bundle_id, ".json")))
+  combined <- original
+  combined$bundle_id <- strrep("c", 64L)
+  job_file <- which(vapply(combined$files, function(x) identical(x$name, "jobs.jsonl"), FALSE))
+  combined$files[[job_file]]$rows <- 3L
+  jsonlite::write_json(combined, file.path(audits, paste0(combined$bundle_id, ".json")),
+                       auto_unbox = TRUE, null = "null")
+  # The elevated job count is enough to reject this candidate locally. The
+  # unrelated ID gives no assurance that an audit was ever registered.
+  expect_error(verify_pairwise_batch_result_cut(ref, combined$bundle_id,
+               executable = file.path(folder, "unused-console")), "original Anthropic jobs and members")
+  expect_identical(fixture$events(), before)
+})
+
+test_that("the sealed Anthropic envelope wins over missing and substituted R receipts", {
+  previous <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_PREVIOUS")
+  skip_if(!nzchar(previous), "Supply the reviewed #274 console for command interception.")
+  folder <- withr::local_tempdir(pattern = "Anthropic reader preflight ")
+  fixture <- p4_anthropic_fixture(folder, "claude-haiku-5-5",
+    console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LARGE_INPUT"),
+    source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LARGE_INPUT_SOURCE"))
+  jsonlite::write_json(list(original_wave_requests = 2L),
+    file.path(folder, "wave-settings.json"), auto_unbox = TRUE)
+  fixture$drive("wave-settings")
+  pairs <- fixture$pairs
+  ref <- prepare_pairwise_batch(fixture$spec, pairs, "001", file.path(folder, "store"),
+                                fixture$console)$reference
+  receipt_path <- file.path(ref$store, "pairwise-batch.json")
+  pin <- pairwiseLLM:::read_backend_pin()
+  expect_identical(ref$backend, pin$anthropic_comparative_large_input_waves)
+  directory <- file.path(ref$store, "runs", paste0(openssl::sha256(charToRaw(ref$run_id))))
+  preparation <- jsonlite::read_json(file.path(directory, "manifest.json"))
+  expect_identical(preparation$ordinary_partition$max_input_bytes, 33554432L)
+
+  log <- file.path(folder, "commands")
+  interceptor <- function(console, name) {
+    path <- file.path(folder, name)
+    writeLines(c("#!/bin/sh",
+      sprintf("printf '%%s\\n' \"$*\" >> %s", shQuote(log)),
+      sprintf('case "$1" in --version|installed-identity) exec %s "$@";; esac', shQuote(console)),
+      "exit 97"), path)
+    Sys.chmod(path, "0700")
+    path
+  }
+  old <- interceptor(previous, "previous-console")
+  current <- interceptor(fixture$console, "current-console")
+  coordinate <- function(...) import_pairwise_batch_results(pairs, ref$run_id, ref$store,
+    ref$source_manifest_sha256, executable = old, ...)
+  write_ref <- function(x) jsonlite::write_json(x, receipt_path, auto_unbox = TRUE, null = "null")
+  unlink(receipt_path)
+  expect_error(coordinate(), "saved JudgmentLLM #276 original-wave reference")
+
+  openai <- ref
+  openai$kind <- pairwiseLLM:::pairwise_native_batch_routes$openai$kind
+  openai$backend <- pin$openai_comparative_expanded_waves
+  openai$original_shards <- NULL
+  write_ref(openai)
+  expect_error(coordinate(backend_pin = "openai_comparative_expanded_waves"),
+               "saved JudgmentLLM #276 original-wave reference")
+
+  anthro <- ref
+  anthro$backend <- pin$anthropic_comparative_retry_wait_274
+  write_ref(anthro)
+  expect_error(coordinate(backend_pin = "anthropic_comparative_retry_wait_274"),
+               "saved JudgmentLLM #276 original-wave reference")
+  bundle_id <- strrep("a", 64L)
+  cut <- list(kind = "pairwise_batch_result_cut", schema_version = 1L, run_id = ref$run_id,
+              store = ref$store, source_manifest_sha256 = ref$source_manifest_sha256,
+              bundle_id = bundle_id, audit_manifest_sha256 = strrep("b", 64L),
+              reader = pairwiseLLM:::probe_backend_identity(previous)$data,
+              crosswalk_store = NULL)
+  expect_error(verify_pairwise_batch_result_cut(anthro, bundle_id, old),
+               "saved JudgmentLLM #276 original-wave reference")
+  destination <- file.path(folder, "research")
+  expect_error(import_pairwise_batch_results(pairs, executable = old, reference = anthro, result_cut = cut),
+               "saved JudgmentLLM #276 original-wave reference")
+  expect_error(import_pairwise_batch_results(pairs, executable = old, reference = anthro,
+               result_cut = cut, research_dir = destination), "saved JudgmentLLM #276 original-wave reference")
+  expect_error(retry_pairwise_batch(anthro, cut, inspect = TRUE, executable = old),
+               "saved JudgmentLLM #276 original-wave reference")
+  expect_error(retry_pairwise_batch(anthro, cut, executable = old),
+               "saved JudgmentLLM #276 original-wave reference")
+
+  write_ref(ref)
+  expect_error(coordinate(), "saved JudgmentLLM #276 original-wave reference")
+  expect_error(retry_pairwise_batch(ref, cut, inspect = TRUE, executable = current), "original waves only")
+  expect_error(retry_pairwise_batch(ref, cut, executable = current), "original waves only")
+  expect_error(import_pairwise_batch_results(pairs, executable = current, reference = ref,
+               research_dir = destination), "verified named JudgmentLLM #276 original cut")
+
+  # Lower the on-disk envelope without replacing the original seal. A forged
+  # smaller limit must not let even the coordinate reader select another pin.
+  preparation$ordinary_partition$max_input_bytes <- 4194304L
+  jsonlite::write_json(preparation, file.path(directory, "manifest.json"), auto_unbox = TRUE)
+  expect_error(import_pairwise_batch_results(pairs, executable = current, reference = ref),
+               "audit cut and preparation seal", class = "pairwisellm_unverified_batch_import")
+  unlink(receipt_path)
+  expect_error(coordinate(), "audit cut and preparation seal",
+               class = "pairwisellm_unverified_batch_import")
+  expect_false(dir.exists(destination))
+  expect_false(file.exists(log))
+  expect_length(fixture$events(), 0L)
+})
+
+test_that("a combined Anthropic provenance response stops before cut crosswalk publication", {
+  folder <- withr::local_tempdir(pattern = "Anthropic provenance scope ")
+  fixture <- p4_anthropic_fixture(folder, "claude-haiku-5-5",
+    console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LARGE_INPUT"),
+    source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LARGE_INPUT_SOURCE"))
+  jsonlite::write_json(list(original_wave_requests = 2L),
+    file.path(folder, "wave-settings.json"), auto_unbox = TRUE)
+  fixture$drive("wave-settings")
+  pairs <- fixture$pairs
+  ref <- prepare_pairwise_batch(fixture$spec, pairs, "001", file.path(folder, "store"),
+                                fixture$console)$reference
+
+  query <- pairwiseLLM:::pairwise_batch_query
+  pin <- pairwiseLLM:::read_backend_pin()
+  backend <- pairwiseLLM:::pairwise_check_anthropic_batch_backend(fixture$console, pin, ref)$backend
+  original <- query(backend, c("results", "provenance"),
+                    pairwiseLLM:::pairwise_native_batch_args(ref), ref$run_id)
+  expect_identical(original$data$manifest$schema_version, 3L)
+  response <- original
+  calls <- character()
+  local_mocked_bindings(
+    pairwise_batch_query = function(backend, command, args, ...) {
+      name <- paste(command, collapse = " ")
+      if (any(startsWith(args, "--bundle-id="))) name <- paste(name, "for cut")
+      calls <<- c(calls, name)
+      if (identical(name, "results provenance")) return(response)
+      if (!name %in% c("batch status", "batch crosswalk")) stop("unexpected command: ", name)
+      query(backend, command, args, ...)
+    },
+    pairwise_batch_jsonl = function(...) stop("unexpected audit import"),
+    pairwise_batch_publish_research = function(...) stop("unexpected research export"),
+    .package = "pairwiseLLM"
+  )
+  for (file in c("jobs.jsonl", "members.jsonl")) {
+    response <- original
+    files <- response$data$manifest$files
+    index <- which(vapply(files, function(entry) identical(entry$name, file), FALSE))
+    response$data$manifest$files[[index]]$rows <- files[[index]]$rows + 1L
+    calls <- character()
+    expect_error(import_pairwise_batch_results(pairs, reference = ref, executable = fixture$console),
+                 "original Anthropic jobs and members")
+    expect_identical(calls, c("batch status", "batch crosswalk", "results provenance"))
+  }
+  response <- original
+  response$data$manifest$schema_version <- 2L
+  calls <- character()
+  expect_error(import_pairwise_batch_results(pairs, reference = ref, executable = fixture$console),
+               "V3 Anthropic original cut")
+  expect_identical(calls, c("batch status", "batch crosswalk", "results provenance"))
+  expect_length(fixture$events(), 0L)
+})

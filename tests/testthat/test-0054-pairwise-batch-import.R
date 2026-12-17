@@ -21,7 +21,14 @@ test_that("the #271 alternate reader is confined to offline #264 result cuts", {
     named_batch_audit_verification = list(schema_version = 1L, audit_schema_versions = list(3L)))
   ref <- list(kind = pairwise_native_batch_routes$anthropic$kind,
               backend = pin$anthropic_comparative_partitioned_retry,
-              run_id = "001", store = withr::local_tempdir(), source_manifest_sha256 = strrep("b", 64L))
+              run_id = "001", store = withr::local_tempdir())
+  run_key <- paste0(openssl::sha256(charToRaw(ref$run_id)))
+  directory <- file.path(ref$store, "runs", run_key)
+  dir.create(directory, recursive = TRUE)
+  manifest <- file.path(directory, "manifest.json")
+  stopifnot(file.copy(test_path("fixtures", "compare-batch-350", "anthropic-sonnet-264-manifest.json"),
+                      manifest))
+  ref$source_manifest_sha256 <- p2_manifest_sha(manifest)
   id <- strrep("a", 64L)
   cut <- list(kind = "pairwise_batch_result_cut", schema_version = 1L, run_id = ref$run_id,
               store = ref$store, source_manifest_sha256 = ref$source_manifest_sha256, bundle_id = id,

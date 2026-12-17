@@ -32,13 +32,18 @@
 #'   Use `"anthropic_comparative_expiration_retry"` to publish named cuts
 #'   for a saved Anthropic run on the retry pin and
 #'   `"anthropic_comparative_original_waves"` for runs on #258 or
-#'   `"anthropic_comparative_expanded_waves"` for runs on #259. Use
+#'   `"anthropic_comparative_expanded_waves"` for runs on #259 or
+#'   `"anthropic_comparative_large_input_waves"` for original cuts on #276. Use
 #'   `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
 #'   route. Coordinate imports use the saved preparation to select the
 #'   ordinary route by default, including the configured Gemini V16 and V19
 #'   routes, and verify the installed console for that route.
 #'   Other coordinate imports use the main backend by default. Omit
 #'   `backend_pin` with `reference`. The reference form uses the reviewed result reader.
+#'   With JudgmentLLM #276, pass the saved original preparation reference to
+#'   publish the current original cut. For a research export, also supply a
+#'   verified named cut. R checks the local audit manifest before the pinned
+#'   offline verifier authenticates the audit and existing crosswalk.
 #' @param reference The saved preparation reference from [prepare_pairwise_batch()].
 #' @param result_cut The separate saved result-cut reference returned by
 #'   `verify_pairwise_batch_result_cut()`. Supply both references by name with
@@ -110,6 +115,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                                           "anthropic_comparative_expiration_retry",
                                                           "anthropic_comparative_original_waves",
                                                           "anthropic_comparative_expanded_waves",
+                                                          "anthropic_comparative_large_input_waves",
                                                           "anthropic_comparative_partitioned_retry",
                                                           "anthropic_comparative_portable_retry",
                                                           "anthropic_comparative_wave_wait",
@@ -202,6 +208,16 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
         backend_pin <- "anthropic_comparative_ordinary"
       }
     }
+    source <- pairwise_batch_preverify_source(store, run_id, source_manifest_sha256, pin, ref)
+    if (source$large_input) {
+      if (!with_reference || !identical(backend_pin, pairwise_anthropic_large_input_role)) {
+        pairwise_config_error("reference", "use the saved JudgmentLLM #276 original-wave reference")
+      }
+      if (!is.null(research_dir)) {
+        pairwise_config_error("result_cut", "supply a verified named JudgmentLLM #276 original cut for research export")
+      }
+      pairwise_batch_verify_schedule(source$manifest, schedule, commitment = commitment)
+    }
     original_role <- pairwise_openai_batch_role(ref, pin)
     if (identical(backend_pin, "default") && original_role %in% pairwise_openai_wave_roles) {
       backend_pin <- original_role
@@ -239,14 +255,26 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       anthropic_comparative_partitioned_retry = ,
       anthropic_comparative_wave_retry = ,
       anthropic_comparative_expanded_waves = ,
+      anthropic_comparative_large_input_waves = ,
       anthropic_comparative_original_waves = ,
       anthropic_comparative_expiration_retry = ,
       anthropic_comparative_ordinary = checked$backend,
       gemini_comparative_batch_ordinary = checked$backend,
       pairwisellm_backend(executable))
     args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
+    if (source$large_input) {
+      # Verify the current public original-job status and crosswalk before
+      # publishing a cut. Recheck its scope below before admitting results.
+      pairwise_native_batch_target(ref, backend)
+    }
     report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
     bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
+    if (source$large_input) {
+      if (!identical(bundle$manifest$schema_version, 3L)) {
+        pairwise_batch_import_error("V3 Anthropic original cut")
+      }
+      pairwise_verify_anthropic_original_cut(bundle$manifest, source$manifest)
+    }
     reader_pin <- if (anthropic || gemini) checked$pin else if (ordinary) pin[[backend_pin]] else pin$backend
     run_status <- report$run_status
     manifest_path <- report$data$manifest_path
@@ -281,7 +309,12 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     }
     if (anthropic) {
       if (!pairwise_is_anthropic_batch(ref)) pairwise_native_batch_error("the Anthropic Batch import reference")
-      pairwise_verify_anthropic_batch_scope(source$manifest, pairwise_anthropic_reference_wave_role(ref, pin))
+      wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
+      pairwise_verify_anthropic_batch_scope(source$manifest, wave_role)
+      if (identical(wave_role, pairwise_anthropic_large_input_role) &&
+          !all(vapply(links, function(link) identical(link[["attempt_number"]], 1L), logical(1L)))) {
+        pairwise_batch_import_error("original Anthropic attempts")
+      }
     }
   }
   research_path <- NULL
@@ -479,14 +512,18 @@ pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal, mode = "
   pairwise_batch_verify_schedule(source$manifest, schedule, mode)
 }
 
-pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, mode = "batch_native") {
+pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, mode = "batch_native",
+                                           seal_mismatch = NULL) {
   live <- mode != "batch_native"
   fail <- function() pairwise_batch_schedule_error(mode)
   limit <- pairwise_batch_manifest_limit
   bytes <- pairwise_batch_read_bytes(paste0(run_directory, "/manifest.json"), limit, archive = FALSE)
   if (!length(bytes) || length(bytes) > limit || any(bytes == as.raw(0L))) fail()
   digest <- paste0(openssl::sha256(bytes))
-  if (!is.null(seal) && !identical(digest, seal)) fail()
+  if (!is.null(seal) && !identical(digest, seal)) {
+    if (!is.null(seal_mismatch)) seal_mismatch()
+    fail()
+  }
   text <- rawToChar(bytes)
   Encoding(text) <- "UTF-8"
   if (!validUTF8(text)) fail()

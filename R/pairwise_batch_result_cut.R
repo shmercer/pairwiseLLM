@@ -29,6 +29,29 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   if (!is.null(crosswalk_store)) crosswalk_store <- pairwise_base_dir(crosswalk_store)
 
   pin <- read_backend_pin()
+  source <- pairwise_batch_preverify_source(ref$store, ref$run_id, ref$source_manifest_sha256, pin, ref)
+  large_input <- source$large_input
+  audit_sha <- saved[["audit_manifest_sha256"]]
+  if (large_input) {
+    path <- paste0(source$run_directory, "/batch/audits/", bundle_id, ".json")
+    limit <- pairwise_batch_manifest_limit
+    bytes <- pairwise_batch_read_bytes(path, limit, archive = FALSE)
+    if (!length(bytes) || length(bytes) > limit || any(bytes == as.raw(0L))) fail()
+    digest <- paste0(openssl::sha256(bytes))
+    if (!is.null(audit_sha) && !identical(audit_sha, digest)) fail()
+    text <- rawToChar(bytes)
+    Encoding(text) <- "UTF-8"
+    if (!validUTF8(text)) fail()
+    audit <- tryCatch(jsonlite::parse_json(text), error = function(e) NULL)
+    if (!backend_json_object(audit) || !identical(audit[["schema_version"]], 3L) ||
+        !identical(audit[["bundle_id"]], bundle_id)) fail()
+    pairwise_batch_checked_bundle(audit, path, ref$store, ref$run_id, pin$schemas, ref$store,
+                                  ref$source_manifest_sha256)
+    pairwise_verify_anthropic_original_cut(audit, source$manifest)
+    # Local audit metadata can reject a combined cut. Only the pinned,
+    # read-only result-cut command can authenticate the registered cut.
+    audit_sha <- digest
+  }
   reader <- "anthropic_comparative_haiku_reader"
   partitioned_reader <- "anthropic_comparative_partitioned_result_reader"
   partitioned_role <- "anthropic_comparative_partitioned_retry"
@@ -59,7 +82,7 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store),
             paste0("--bundle-id=", bundle_id),
             paste0("--reader-sha256=", expected$package_payload_sha256), "--json")
-  if (!is.null(saved)) args <- c(args, paste0("--audit-manifest-sha256=", saved$audit_manifest_sha256))
+  if (!is.null(audit_sha)) args <- c(args, paste0("--audit-manifest-sha256=", audit_sha))
   if (!is.null(crosswalk_store)) args <- c(args, paste0("--crosswalk-store=", crosswalk_store))
   report <- pairwise_batch_query(backend, c("batch", "result-cut"), args, ref$run_id)
   data <- report$data
@@ -79,10 +102,16 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
     report$artifacts[["store"]], ref$run_id, schemas, ref$store, ref$source_manifest_sha256)
   haiku_reader_selected <- identical(expected, pin[[reader]])
   partitioned_reader_selected <- identical(expected, pin[[partitioned_reader]])
-  if (haiku_reader_selected || partitioned_reader_selected) {
+  if (haiku_reader_selected || partitioned_reader_selected || large_input) {
     if (!identical(manifest$schema_version, 3L)) fail()
     source <- pairwise_batch_source_manifest(bundle$run_directory, ref$run_id, ref$source_manifest_sha256)
     pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
+  }
+  if (large_input) {
+    if (!pairwise_batch_json_same(audit, manifest) ||
+        !identical(crosswalk[["audit"]][["manifest_sha256"]], audit_sha)) fail()
+    pairwise_verify_anthropic_batch_scope(source$manifest, pairwise_anthropic_large_input_role)
+    pairwise_verify_anthropic_original_cut(manifest, source$manifest)
   }
   if (haiku_reader_selected) {
     pairwise_verify_anthropic_batch_scope(source$manifest)
