@@ -120,6 +120,12 @@ For an ordinary Anthropic cut, use the reviewed Anthropic console.
 On Pop!_OS, the \code{anthropic_comparative_haiku_reader} wheel can verify and
 import a saved V3 audit for Haiku runs prepared with the #219 lifecycle
 wheel. Pass the original schedule and both saved references to import.
+On Pop!_OS, the \code{anthropic_comparative_partitioned_result_reader} #271
+wheel can read named V3 Sonnet cuts from partitioned #264 runs. With the
+original preparation reference and published bundle ID, call
+\code{verify_pairwise_batch_result_cut()} using #271 and save the returned
+reader-bound reference for import. References verified with #264 still
+use #264. Use the original execution console for retry.
 
 The coordinate form publishes an immutable Batch provenance export and
 verifies the file-backed crosswalk for that audit cut. The recorded seal authenticates the preparation

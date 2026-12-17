@@ -424,6 +424,20 @@
     "named_batch_audit_verification_version": 1,
     "result_cut_version": 1
   },
+  "anthropic_comparative_partitioned_result_reader": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Read-only verification and import of named V3 Sonnet comparative Anthropic Messages Batch cuts from partitioned #264 runs",
+    "commit": "adcfd5b202a28458b07ad6eae96b827d159fe884",
+    "tree": "fff0a690ba79957ac6faaf6862045d81e5f73c17",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "9a6bb2f69a8b77701564f41e3236f3230480195254753745a88ab8e08c91d425",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "dca5a62ee8ce3c7a302a3a6489a594dae42a76529a9ba4ab1e8b478b0994d791",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "previous_backends": {
     "grouped_decisions_preparation": {
       "name": "judgmentllm",

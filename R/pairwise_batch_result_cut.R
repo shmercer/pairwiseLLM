@@ -3,7 +3,8 @@
 verify_pairwise_batch_result_cut <- function(reference, bundle_id, executable = NULL,
                                              crosswalk_store = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
-  pairwise_open_batch_result_cut(ref, bundle_id, executable, crosswalk_store)$reference
+  pairwise_open_batch_result_cut(ref, bundle_id, executable, crosswalk_store,
+                                allow_partitioned_reader = TRUE)$reference
 }
 
 pairwise_check_saved_batch_result_cut <- function(cut, ref) {
@@ -19,7 +20,7 @@ pairwise_check_saved_batch_result_cut <- function(cut, ref) {
 }
 
 pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk_store,
-                                           saved = NULL) {
+                                           saved = NULL, allow_partitioned_reader = FALSE) {
   fail <- function() pairwise_batch_import_error("verified result cut")
   if (!pairwise_sha256(bundle_id)) {
     pairwise_config_error("bundle_id", "supply the ID of an already published Batch audit")
@@ -29,6 +30,8 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
 
   pin <- read_backend_pin()
   reader <- "anthropic_comparative_haiku_reader"
+  partitioned_reader <- "anthropic_comparative_partitioned_result_reader"
+  partitioned_role <- "anthropic_comparative_partitioned_retry"
   roles <- "comparative_batch_result_reader"
   if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
     roles <- pairwise_gemini_batch_reference_roles(ref, pin)
@@ -36,6 +39,10 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
     legacy <- c("anthropic_comparative_ordinary", if (!pairwise_is_ordinary_anthropic_batch(ref, pin)) roles)
     roles <- pairwise_anthropic_batch_roles(pin, ref, legacy)
     if (identical(ref$backend, pin$anthropic_comparative_lifecycle)) roles <- c(roles, reader)
+    # Retry dispatch also opens cuts here and must keep its execution identity.
+    if (allow_partitioned_reader && identical(roles, partitioned_role)) {
+      roles <- c(roles, partitioned_reader)
+    }
   }
   if (pairwise_openai_waves_reference(ref, pin)) roles <- pairwise_openai_batch_role(ref, pin)
   checked <- if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
@@ -70,13 +77,24 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   schemas <- backend$schemas
   bundle <- pairwise_batch_checked_bundle(manifest, report$artifacts[["audit_manifest"]],
     report$artifacts[["store"]], ref$run_id, schemas, ref$store, ref$source_manifest_sha256)
-  if (identical(expected, pin[[reader]])) {
+  haiku_reader_selected <- identical(expected, pin[[reader]])
+  partitioned_reader_selected <- identical(expected, pin[[partitioned_reader]])
+  if (haiku_reader_selected || partitioned_reader_selected) {
     if (!identical(manifest$schema_version, 3L)) fail()
     source <- pairwise_batch_source_manifest(bundle$run_directory, ref$run_id, ref$source_manifest_sha256)
     pairwise_verify_native_batch_manifest(source$manifest, ref$kind)
+  }
+  if (haiku_reader_selected) {
     pairwise_verify_anthropic_batch_scope(source$manifest)
     if (!identical(source$manifest$generation$model, "claude-haiku-5-5")) {
       pairwise_config_error("reference", "use the original Haiku Messages comparative Batch reference")
+    }
+  }
+  if (partitioned_reader_selected) {
+    pairwise_verify_anthropic_batch_scope(source$manifest, partitioned_role)
+    if (is.null(source$manifest$ordinary_partition) ||
+        !identical(source$manifest$generation$model, "claude-sonnet-5-5")) {
+      pairwise_config_error("reference", "use the original partitioned Sonnet Messages comparative Batch reference")
     }
   }
   crosswalk[c("schema_version", "run_id", "artifacts")] <- NULL
