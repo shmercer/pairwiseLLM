@@ -114,6 +114,41 @@ You can also use Rscript for individual steps, for example
 [comparative study handoff][study-handoff] for related preparation and export
 examples.
 
+## Export one saved cut offline
+
+After saving a cut, run this in a fresh R session with the compatible local
+backend available. Keep the study inputs and run store at their original
+paths. Choose a new output directory under an existing private parent outside
+the run store.
+
+```r
+study_dir <- "/path/to/private-study"
+export_dir <- file.path(study_dir, "export-final")
+exporter <- system.file("examples", "study-handoff", "export-comparative.R",
+                        package = "pairwiseLLM", mustWork = TRUE)
+status <- system2(file.path(R.home("bin"), "Rscript"), shQuote(c(
+  "--vanilla", exporter, file.path(study_dir, "preparation.rds"),
+  "luna", export_dir, file.path(study_dir, "final-cut.rds")
+)))
+stopifnot(status == 0L)
+```
+
+Use `original-cut.rds` for the settled original jobs or `partial-cut.rds`
+for a saved interim view, and choose a new export directory each time. The
+fourth argument selects the exact cut. Export needs no provider credential
+and can reopen an original cut after the retries have completed.
+
+The coverage CSVs count planned and admitted presentations by criterion and
+order. They include essays with zero admitted appearances in the planned
+schedule. `occurrences.csv` retains the occurrence IDs, lineage, repetition
+index and both orders. `bradley-terry.csv` includes the admitted model rows.
+`request-usage.csv` reports each physical attempt once. `usage-tokens.csv`
+reports the known subtotal and the number of attempts reporting or missing
+each counter. Blank usage values are unknown and reported zeros stay zero.
+Use one export per run when totaling usage across conditions because original
+and final cuts can share attempts. Read `analysis.rds` to retain typed IDs
+with leading zeros and the exact saved reference and cut.
+
 ## Offline verification
 
 The existing source-checkout driver uses the installed pairwiseLLM package
