@@ -191,8 +191,7 @@ pairwise_verify_anthropic_batch_scope <- function(manifest, wave_role = NULL) {
 # Resolve the public run-relative manifest without trusting the R receipt
 # to identify the provider or envelope and without opening the backend registry.
 pairwise_batch_preverify_source <- function(store, run_id, seal, pin, ref = NULL) {
-  run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(run_id))))
-  directory <- paste0(sub("/$", "", store), "/runs/", run_key)
+  directory <- pairwise_batch_run_directory(store, run_id)
   manifest <- pairwise_batch_source_manifest(directory, run_id, seal,
     seal_mismatch = function() pairwise_batch_import_error("audit cut and preparation seal"))$manifest
   partition <- manifest[["ordinary_partition"]]
@@ -212,16 +211,8 @@ pairwise_batch_preverify_source <- function(store, run_id, seal, pin, ref = NULL
   list(run_directory = directory, manifest = manifest, large_input = large_input)
 }
 
-# A verified V3 audit includes every prepared job and member visible at its cut.
 pairwise_verify_anthropic_original_cut <- function(audit, manifest) {
-  files <- c("jobs.jsonl", "members.jsonl")
-  counts <- c(manifest$batch_shard_count, manifest$batch_member_count)
-  for (i in seq_along(files)) {
-    entries <- Filter(function(x) identical(x[["name"]], files[[i]]), audit$files)
-    if (length(entries) != 1L || !isTRUE(entries[[1L]][["rows"]] == counts[[i]])) {
-      pairwise_batch_import_error("original Anthropic jobs and members")
-    }
-  }
+  pairwise_verify_original_cut(audit, manifest, "Anthropic")
 }
 
 pairwise_anthropic_batch_schedule <- function(pairs, ref) {

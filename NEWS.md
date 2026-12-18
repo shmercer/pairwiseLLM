@@ -1,5 +1,9 @@
 # pairwiseLLM (development version)
 
+* An explicit collect-only wait above 60 seconds can recover slow output from
+  accepted original OpenAI Responses V2 multi-job comparisons using the
+  reviewed JudgmentLLM #278 console (#397, #352).
+
 * On Pop!_OS, `retry_pairwise_batch(wait_seconds = ...)` can collect and
   advance a registered multi-job Anthropic Messages retry with the reviewed
   JudgmentLLM #273 wheel. The Anthropic study guide shows how to reopen the

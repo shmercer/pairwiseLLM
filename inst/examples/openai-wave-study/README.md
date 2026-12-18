@@ -137,6 +137,31 @@ for provider reads and sends.
    The Bradley–Terry data and request usage come from that same cut. Use
    one cut per run when totaling usage.
 
+### Recover slow output from an accepted original job
+
+If an accepted job's saved output prefix is slow to replay, reopen the same
+`preparation.rds` in a fresh R session. Use the original store and OpenAI
+account. Select the reviewed JudgmentLLM #278 console identified by
+`openai_comparative_original_output_replay` in the package compatibility
+record. This route applies to the original Responses V2 multi-job run from
+the preceding section.
+
+```r
+saved <- readRDS(file.path(study_dir, "preparation.rds"))
+collected <- collect_pairwise_batch(
+  saved$reference, executable = replay_console, wait_seconds = 1800
+)
+collected$data$batch
+```
+
+Set `replay_console` to the path of the reviewed executable. Supply an
+overall wait above 60 seconds and omit `deadline_seconds`. JudgmentLLM
+can spend up to 90 seconds of that wait rereading and verifying a saved
+output prefix. Waiting jobs stay queued. Exit 3 can still report partial
+results. Use the preparation console to inspect status or publish a local
+result cut. You can use the replay console to verify and reopen a named
+original cut without the provider credential.
+
 ## Retry a verified expiration
 
 Prepare new runs with the installed JudgmentLLM #263 backend. Save the

@@ -26,7 +26,14 @@ retained outside the store with the original R schedule.}
 \item{executable}{Path to the installed JudgmentLLM console from the
 package compatibility record. For a JudgmentLLM #274 reference, use
 its \code{openai_comparative_expanded_waves} or
-\code{anthropic_comparative_retry_wait_274} pin. Use \code{openai_comparative_ordinary} for
+\code{anthropic_comparative_retry_wait_274} pin. For slow output from an
+accepted original job in a saved OpenAI Responses V2 multi-job run, use
+the JudgmentLLM #278 \code{openai_comparative_original_output_replay} console
+with the original account and reference. Supply \code{wait_seconds} above 60
+and omit \code{deadline_seconds}. A saved output prefix can use up to 90
+seconds of the overall wait for replay. Collection starts no jobs. Use
+the preparation console for local status and to publish a result cut.
+The replay console can verify and reopen original named cuts. Use \code{openai_comparative_ordinary} for
 single-job OpenAI collection on the earlier pin and
 \code{openai_comparative_original_waves} for its saved references. Use
 \code{openai_comparative_wave_wait} for preparations made with that pin and
