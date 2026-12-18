@@ -108,6 +108,23 @@ pairwise_openai_waves_reference <- function(ref, pin) {
   pairwise_openai_batch_role(ref, pin) %in% pairwise_openai_wave_roles
 }
 
+pairwise_openai_replay_pin <- "openai_comparative_original_output_replay"
+
+pairwise_openai_original_replay_role <- function(ref, pin) {
+  if (!identical(pairwise_openai_batch_role(ref, pin), "openai_comparative_expanded_waves")) return(NULL)
+  directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
+  source <- tryCatch(pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256,
+                                                     backend_metadata = TRUE),
+                     pairwisellm_unverified_batch_import = function(e) NULL)
+  manifest <- source$manifest
+  if (!identical(manifest$generation$provider, "openai") ||
+      !identical(manifest$generation$endpoint, "responses") ||
+      !identical(manifest$capture, "full") ||
+      !identical(manifest$ordinary_partition$envelope_version, 2L) ||
+      !isTRUE(manifest$batch_shard_count >= 2L)) return(NULL)
+  pairwise_openai_replay_pin
+}
+
 pairwise_verify_original_jobs <- function(report, manifest, links, retry = FALSE, anthropic_wave_role = NULL) {
   if (is.null(manifest[["ordinary_partition"]])) return(invisible(NULL))
   anthropic <- identical(manifest$generation$provider, "anthropic")

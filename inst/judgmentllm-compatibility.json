@@ -130,6 +130,19 @@
     "retry_selector_capability": "batch-retry-request-uid-file-v1",
     "retry_wait_capability": "openai-responses-wave-retry-wait-v1"
   },
+  "openai_comparative_original_output_replay": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Explicit collect-only replay of accepted original OpenAI Responses V2 multi-job output and reopening original named cuts",
+    "commit": "63636995e2932e488808df118b85fe988f6d2520",
+    "tree": "10313f54e06ad9b624a1ba95b95fbd42033abc18",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "f0e81fe9da97cc45f1bb191f3b027392256734bb2b791661ece60b211b8097bd",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "2bb13f5354a7bbb570521a2ede21fee6486b60d6ecdefa670611b866976200ab",
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "openai_comparative_ordinary_previous": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

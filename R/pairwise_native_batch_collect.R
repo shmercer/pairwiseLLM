@@ -5,7 +5,14 @@
 #' @param executable Path to the installed JudgmentLLM console from the
 #'   package compatibility record. For a JudgmentLLM #274 reference, use
 #'   its `openai_comparative_expanded_waves` or
-#'   `anthropic_comparative_retry_wait_274` pin. Use `openai_comparative_ordinary` for
+#'   `anthropic_comparative_retry_wait_274` pin. For slow output from an
+#'   accepted original job in a saved OpenAI Responses V2 multi-job run, use
+#'   the JudgmentLLM #278 `openai_comparative_original_output_replay` console
+#'   with the original account and reference. Supply `wait_seconds` above 60
+#'   and omit `deadline_seconds`. A saved output prefix can use up to 90
+#'   seconds of the overall wait for replay. Collection starts no jobs. Use
+#'   the preparation console for local status and to publish a result cut.
+#'   The replay console can verify and reopen original named cuts. Use `openai_comparative_ordinary` for
 #'   single-job OpenAI collection on the earlier pin and
 #'   `openai_comparative_original_waves` for its saved references. Use
 #'   `openai_comparative_wave_wait` for preparations made with that pin and
@@ -142,6 +149,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
                                    max_result_rows = 128L, credential = c("keyring", "ordinary"),
                                    progress = NULL, pairs = NULL, create_proof = NULL,
                                    advance_waves = FALSE, gemini_retry_download = FALSE) {
+  deadline_supplied <- !missing(deadline_seconds)
   credential_supplied <- !missing(credential)
   credential <- match.arg(credential)
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
@@ -191,6 +199,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   anthropic <- pairwise_is_anthropic_batch(ref)
   gemini <- pairwise_is_ordinary_gemini_batch(ref, pin)
+  replay <- FALSE
   if (gemini) {
     if (keyring || !is.null(create_proof)) pairwise_config_error("credential", "use ordinary for Gemini Batch")
     schedule <- pairwise_anthropic_batch_schedule(pairs, ref)
@@ -217,9 +226,24 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     if (!is.null(create_proof)) pairwise_config_error("create_proof", "use only with Anthropic Messages Batch")
     if (!keyring) pairwise_require_ordinary_batch(ref)
     chosen <- if (keyring) pin$openai_comparative_collection else pin[[openai_role]]
-    pin$backend <- chosen
-    backend <- if (keyring) check_installed_backend(executable, pin) else
-      pairwise_check_ordinary_batch_backend(executable, pin, openai_role)
+    if (keyring) {
+      pin$backend <- chosen
+      backend <- check_installed_backend(executable, pin)
+    } else {
+      replay_role <- if (!advance_waves && !deadline_supplied &&
+                         !is.null(wait_seconds) && wait_seconds > 60) {
+        pairwise_openai_original_replay_role(ref, pin)
+      }
+      if (is.null(replay_role)) {
+        backend <- pairwise_check_ordinary_batch_backend(executable, pin, openai_role)
+      } else {
+        checked <- pairwise_check_batch_backend_identity(executable, pin, c(openai_role, replay_role),
+                                                         "ordinary comparative Batch")
+        backend <- checked$backend
+        chosen <- checked$pin
+        replay <- identical(chosen, pin[[replay_role]])
+      }
+    }
   }
   target <- pairwise_native_batch_target(ref, backend)
   expected <- NULL
@@ -252,6 +276,15 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
       expected <- paste0("--expected-create-proof-sha256=", proof$create_proof_sha256)
     }
   } else if (!keyring) pairwise_verify_ordinary_batch_route(target$manifest, waves = waves)
+  if (replay) {
+    data <- target$status$data
+    if (!identical(data$batch$jobs, target$manifest$batch_shard_count) ||
+        !any(vapply(data$original_jobs, function(job) !is.null(job[["acceptance"]]), logical(1L))) ||
+        !all(vapply(target$status$crosswalk, function(link) identical(link$attempt_number, 1L),
+                    logical(1L)))) {
+      pairwise_native_batch_error("accepted original OpenAI jobs without follow-ups")
+    }
+  }
   if (advance_waves) {
     if (!partitioned) {
       route <- if (anthropic_waves) "Anthropic Messages" else "OpenAI Responses"
@@ -274,7 +307,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   seal <- if (keyring) paste0("--openai-keyring-seal=", ref$source_manifest_sha256)
   args <- c("batch", "collect", target$args, seal, expected,
-            "--deadline-seconds", pairwise_encode_json(deadline_seconds),
+            if (!replay) c("--deadline-seconds", pairwise_encode_json(deadline_seconds)),
             if (!expanded || rows_supplied) c("--max-result-rows", as.character(max_result_rows)))
   if (!is.null(wait_seconds)) {
     args <- c(args, "--wait", if (advance_waves) "--advance-waves",

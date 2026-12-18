@@ -67,11 +67,15 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
       roles <- c(roles, partitioned_reader)
     }
   }
-  if (pairwise_openai_waves_reference(ref, pin)) roles <- pairwise_openai_batch_role(ref, pin)
+  if (pairwise_openai_waves_reference(ref, pin)) {
+    roles <- c(pairwise_openai_batch_role(ref, pin),
+               if (allow_partitioned_reader) pairwise_openai_original_replay_role(ref, pin))
+  }
   checked <- if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
     pairwise_check_gemini_batch_identity(executable, pin, roles)
   } else pairwise_check_batch_backend_identity(executable, pin, roles, "comparative Batch result cuts")
   expected <- checked$pin
+  replay_reader <- identical(expected, pin[[pairwise_openai_replay_pin]])
   backend <- checked$backend
   verification <- checked$identity[["named_batch_audit_verification"]]
   if (!is.list(verification) || !backend_json_object(verification) ||
@@ -102,6 +106,10 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
     report$artifacts[["store"]], ref$run_id, schemas, ref$store, ref$source_manifest_sha256)
   haiku_reader_selected <- identical(expected, pin[[reader]])
   partitioned_reader_selected <- identical(expected, pin[[partitioned_reader]])
+  if (replay_reader) {
+    if (!identical(manifest$schema_version, 2L)) fail()
+    pairwise_verify_original_cut(manifest, source$manifest, "OpenAI")
+  }
   if (haiku_reader_selected || partitioned_reader_selected || large_input) {
     if (!identical(manifest$schema_version, 3L)) fail()
     source <- pairwise_batch_source_manifest(bundle$run_directory, ref$run_id, ref$source_manifest_sha256)
@@ -144,6 +152,18 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
                  paste0(crosswalk_directory, "/", crosswalk$file$relative_path))) fail()
   list(reference = reader_ref, bundle = bundle, backend = backend, pin = expected,
        crosswalk = crosswalk, crosswalk_directory = crosswalk_directory, crosswalk_path = crosswalk_path)
+}
+
+# The verified audit includes every prepared job and member visible at its cut.
+pairwise_verify_original_cut <- function(audit, manifest, provider) {
+  files <- c("jobs.jsonl", "members.jsonl")
+  counts <- c(manifest$batch_shard_count, manifest$batch_member_count)
+  for (i in seq_along(files)) {
+    entries <- Filter(function(x) identical(x[["name"]], files[[i]]), audit$files)
+    if (length(entries) != 1L || !isTRUE(entries[[1L]][["rows"]] == counts[[i]])) {
+      pairwise_batch_import_error(paste("original", provider, "jobs and members"))
+    }
+  }
 }
 
 pairwise_batch_outside_store <- function(path, store, field) {

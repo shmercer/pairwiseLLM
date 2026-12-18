@@ -512,13 +512,28 @@ pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal, mode = "
   pairwise_batch_verify_schedule(source$manifest, schedule, mode)
 }
 
+pairwise_batch_run_directory <- function(store, run_id) {
+  run_key <- paste0(openssl::sha256(charToRaw(enc2utf8(run_id))))
+  paste0(sub("/$", "", store), "/runs/", run_key)
+}
+
 pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, mode = "batch_native",
-                                           seal_mismatch = NULL) {
+                                           seal_mismatch = NULL, backend_metadata = FALSE) {
   live <- mode != "batch_native"
   fail <- function() pairwise_batch_schedule_error(mode)
+  path <- paste0(run_directory, "/manifest.json")
   limit <- pairwise_batch_manifest_limit
-  bytes <- pairwise_batch_read_bytes(paste0(run_directory, "/manifest.json"), limit, archive = FALSE)
-  if (!length(bytes) || length(bytes) > limit || any(bytes == as.raw(0L))) fail()
+  if (backend_metadata) {
+    # JudgmentLLM's Batch preparation metadata limit is independent of R snapshots.
+    limit <- 4L * 1024L * 1024L
+    if (!isTRUE(backend_file_type(path) == "file") ||
+        !identical(normalizePath(path, winslash = "/", mustWork = FALSE), path)) fail()
+    size <- file.size(path)
+    if (!isTRUE(size <= limit)) fail()
+  }
+  bytes <- pairwise_batch_read_bytes(path, limit, archive = FALSE)
+  if (!length(bytes) || length(bytes) > limit || any(bytes == as.raw(0L)) ||
+      (backend_metadata && !isTRUE(length(bytes) == size))) fail()
   digest <- paste0(openssl::sha256(bytes))
   if (!is.null(seal) && !identical(digest, seal)) {
     if (!is.null(seal_mismatch)) seal_mismatch()
