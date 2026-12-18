@@ -193,6 +193,13 @@ Follow the original settlement and offline selection steps above. For #276,
 use `retry_study()` with no arguments for both dispatch and restart, and
 `collect_study()` for accepted retry work.
 
+For a bounded continuation after one follow-up job is registered, select the
+reviewed [JudgmentLLM #279 console](https://github.com/shmercer/judgmentLLM/pull/279)
+in `options(pairwisellm.backend = ...)` and repeat the saved retry with
+`retry_study(wait_seconds = 600)` and the original key. Keep the same study
+and saved selection across interruptions. Select #276 again for the example's
+saved-cut publication and reporting steps.
+
 Once the selected retry work settles, `snapshot_study("final", collected)`
 publishes the combined evidence and verifies it with `include_retries = TRUE`.
 `report_study("original")` and `report_study("final")` each reopen their own

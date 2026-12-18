@@ -297,16 +297,23 @@ pairwise_batch_status <- function(reference, executable = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
   openai_role <- pairwise_openai_batch_role(ref, pin)
+  timed_backend <- FALSE
   backend <- if (identical(ref$backend, pin[[openai_role]])) {
     pairwise_check_ordinary_batch_backend(executable, pin, openai_role)
   } else if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
     pairwise_check_gemini_batch_backend(executable, pin, ref)$backend
   } else if (pairwise_is_ordinary_anthropic_batch(ref, pin)) {
-    pairwise_check_anthropic_batch_backend(executable, pin, ref)$backend
+    roles <- pairwise_anthropic_batch_roles(pin, ref, "anthropic_comparative_ordinary",
+      allow_large_retry_wait = TRUE)
+    checked <- pairwise_check_anthropic_batch_backend(executable, pin, ref, role = roles)
+    timed_backend <- identical(checked$pin, pin[[pairwise_anthropic_large_retry_wait_role]])
+    checked$backend
   } else {
     pairwisellm_backend(executable)
   }
-  pairwise_native_batch_target(ref, backend)$status
+  target <- pairwise_native_batch_target(ref, backend)
+  if (timed_backend) pairwise_require_registered_large_retry(target, "reference")
+  target$status
 }
 
 pairwise_verify_native_batch_reference <- function(reference) {

@@ -39,7 +39,8 @@ contain up to 16,384 occurrences, subject to the run's sealed limits.}
 \item{inspect}{Set to \code{TRUE} for credential-free, read-only inspection.}
 
 \item{executable}{Installed JudgmentLLM console for the saved pin in the compatibility
-record. With \code{NULL}, use discovery in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+record, or the reviewed #279 console for timed continuation of a larger
+#276 retry. With \code{NULL}, use discovery in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
 \item{timeout}{Positive retry subprocess timeout in seconds. The default
 allows at least 30 seconds beyond a requested backend wait.}
@@ -52,8 +53,9 @@ JudgmentLLM verifies the original receipts and supplies their joint proof.}
 \item{wait_seconds}{Optional positive overall wait of at most 86,400
 seconds. Continue a registered multi-job OpenAI Responses retry with
 JudgmentLLM #272 or #274, or a registered multi-job Anthropic Messages retry
-on Pop!_OS with JudgmentLLM #273 or #274. Omit for inspection and for the first call
-that registers the selection.}
+on Pop!_OS with JudgmentLLM #273 or #274. With #279, continue an explicitly
+selected retry registered by #276 as one follow-up job on an original
+wave seal above 4 MiB per job. Omit for inspection and initial registration.}
 }
 \value{
 Inspection returns one row per original occurrence with the criterion,
@@ -129,9 +131,14 @@ the untimed retry and collect the accepted job.
 For a run prepared with \code{"anthropic_comparative_large_input_retry"}
 on JudgmentLLM #276, save the verified original-only cut after all
 original waves settle. Inspect eligibility, then explicitly supply and
-retain the selected \code{pair_uids}. After an interruption, repeat the same
-call with the saved original cut and selection. Omit \code{wait_seconds}.
-Collect accepted retries with the original reference and schedule.
+retain the selected \code{pair_uids}. Register the retry with #276 and omit
+\code{wait_seconds}. After exactly one follow-up job is registered, you can
+repeat the call with the same original reference, original cut, occurrence
+IDs and credential, select the reviewed JudgmentLLM #279 console with
+\code{executable}, and supply a positive \code{wait_seconds} up to 86,400.
+A partial reply can leave the job pending or its acceptance unresolved.
+Repeat the same timed call to continue. Plain collection can read accepted
+work with the original reference and schedule.
 Supply the original create proof for single-job collection and omit
 \code{advance_waves} when collecting follow-ups for a partitioned run.
 Publish and save a new cut for the combined evidence.

@@ -28,7 +28,7 @@ pairwise_check_saved_batch_result_cut <- function(cut, ref) {
 
 pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk_store,
                                            saved = NULL, allow_partitioned_reader = FALSE,
-                                           include_retries = FALSE) {
+                                           include_retries = FALSE, large_retry_wait = FALSE) {
   fail <- function() pairwise_batch_import_error("verified result cut")
   if (!pairwise_sha256(bundle_id)) {
     pairwise_config_error("bundle_id", "supply the ID of an already published Batch audit")
@@ -76,7 +76,9 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
     roles <- pairwise_gemini_batch_reference_roles(ref, pin)
   } else if (pairwise_is_anthropic_batch(ref)) {
     legacy <- c("anthropic_comparative_ordinary", if (!pairwise_is_ordinary_anthropic_batch(ref, pin)) roles)
-    roles <- pairwise_anthropic_batch_roles(pin, ref, legacy)
+    roles <- pairwise_anthropic_batch_roles(pin, ref, legacy,
+      allow_large_retry_wait = allow_partitioned_reader)
+    if (large_retry_wait) roles <- pairwise_anthropic_large_retry_wait_role
     if (identical(ref$backend, pin$anthropic_comparative_lifecycle)) roles <- c(roles, reader)
     # Retry dispatch also opens cuts here and must keep its execution identity.
     if (allow_partitioned_reader && identical(roles, partitioned_role)) {
@@ -89,7 +91,18 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   }
   checked <- if (pairwise_is_ordinary_gemini_batch(ref, pin)) {
     pairwise_check_gemini_batch_identity(executable, pin, roles)
-  } else pairwise_check_batch_backend_identity(executable, pin, roles, "comparative Batch result cuts")
+  } else pairwise_check_batch_backend_identity(executable, pin, roles,
+    if (large_retry_wait) "larger Anthropic comparative Batch retry wait pin (#279)" else
+      "comparative Batch result cuts")
+  # A timed continuation can reuse the cut saved by the #276 registration.
+  # Authenticate its exact digest with #279 while retaining the saved reader
+  # identity for this operation. Other saved-cut reads still require its reader.
+  saved_reader <- checked$identity
+  if (large_retry_wait && is.list(saved$reader) &&
+      identical(saved$reader[["package_payload_sha256"]],
+                ref$backend$package_payload_sha256)) {
+    saved_reader$package_payload_sha256 <- ref$backend$package_payload_sha256
+  }
   expected <- checked$pin
   replay_reader <- identical(expected, pin[[pairwise_openai_replay_pin]])
   backend <- checked$backend
@@ -97,7 +110,7 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   if (!is.list(verification) || !backend_json_object(verification) ||
       !identical(verification$schema_version, expected$named_batch_audit_verification_version) ||
       !pairwise_batch_array(verification$audit_schema_versions) ||
-      (!is.null(saved) && !pairwise_batch_json_same(saved$reader, checked$identity))) fail()
+      (!is.null(saved) && !pairwise_batch_json_same(saved$reader, saved_reader))) fail()
 
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store),
             paste0("--bundle-id=", bundle_id),
@@ -160,7 +173,10 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
                      audit_manifest_sha256 = crosswalk$audit$manifest_sha256, reader = checked$identity,
                      crosswalk_store = crosswalk_store)
   if (large_retry) reader_ref$scope <- if (include_retries) "cumulative" else "original"
-  if (!is.null(saved) && !pairwise_batch_json_same(saved, reader_ref)) fail()
+  if (!is.null(saved)) {
+    reader_ref$reader <- saved_reader
+    if (!pairwise_batch_json_same(saved, reader_ref)) fail()
+  }
 
   crosswalk_directory <- crosswalk_store %||% bundle$run_directory
   crosswalk_path <- report$artifacts[["crosswalk"]]

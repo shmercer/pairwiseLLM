@@ -141,6 +141,9 @@
 #'   Anthropic retry pins, collect a partitioned run's accepted follow-ups
 #'   with `advance_waves = FALSE` and omit `create_proof`. For single-job
 #'   runs, the same original create proof applies to both attempts.
+#'   JudgmentLLM #279 can collect a larger #276 retry run after one follow-up
+#'   job is registered. Use the original reference and schedule, and keep
+#'   `advance_waves = FALSE`.
 #' @seealso [pairwise_batch_status()], [import_pairwise_batch_results()]
 #' @family native comparative Batch
 #' @export
@@ -214,7 +217,8 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     }
     recovery <- "anthropic_comparative_create_proof_recovery"
     roles <- pairwise_anthropic_batch_roles(pin, ref,
-      c("anthropic_comparative_ordinary", if (!is.null(pin[[recovery]])) recovery))
+      c("anthropic_comparative_ordinary", if (!is.null(pin[[recovery]])) recovery),
+      allow_large_retry_wait = !advance_waves)
     checked <- pairwise_check_batch_backend_identity(executable, pin, roles,
                                                        "ordinary Anthropic comparative Batch collection")
     chosen <- checked$pin
@@ -246,6 +250,9 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
     }
   }
   target <- pairwise_native_batch_target(ref, backend)
+  if (identical(chosen, pin[[pairwise_anthropic_large_retry_wait_role]])) {
+    pairwise_require_registered_large_retry(target, "reference")
+  }
   expected <- NULL
   partition <- target$manifest[["ordinary_partition"]]
   partitioned <- !is.null(partition)
