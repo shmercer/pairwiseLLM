@@ -55,7 +55,7 @@ prepare_study <- function(..., backend_pin = "anthropic_comparative_partitioned_
       original_job_count != floor(original_job_count)) {
     stop("Preparation did not report a valid original job count.")
   }
-  save_study_file(list(reference = prepared$reference, schedule = schedule,
+  save_study_file(list(reference = prepared$reference, schedule = schedule, backend_pin = backend_pin,
                        original_job_count = original_job_count), "preparation.rds")
   print(prepared$data$batch)
   invisible(preview)
@@ -143,14 +143,17 @@ snapshot_study <- function(stage, collected = NULL) {
   }
 
   current <- import_pairwise_batch_results(saved$schedule, reference = ref)
+  retries <- Filter(function(row) row$attempt_number > 1L, current$crosswalk)
   if (stage != "partial") {
-    retries <- Filter(function(row) row$attempt_number > 1L, current$crosswalk)
     retry_ids <- vapply(retries, `[[`, "", "pair_uid")
     if (!identical(sort(retry_ids), sort(expected_retries))) {
       stop("The current results do not contain exactly the expected retry attempts.")
     }
   }
-  cut <- verify_pairwise_batch_result_cut(ref, current$provenance$manifest$bundle_id)
+  include_retries <- identical(saved$backend_pin, "anthropic_comparative_large_input_retry") &&
+    length(retries) > 0L
+  cut <- verify_pairwise_batch_result_cut(ref, current$provenance$manifest$bundle_id,
+                                          include_retries = include_retries)
   save_study_file(cut, name)
 }
 
