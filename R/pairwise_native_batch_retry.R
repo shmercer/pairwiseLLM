@@ -6,14 +6,16 @@
 #'   `"openai_comparative_retry_wait"`, `"openai_comparative_expanded_waves"`,
 #'   `"anthropic_comparative_partitioned_retry"`, `"anthropic_comparative_portable_retry"`,
 #'   `"anthropic_comparative_wave_wait"`, `"anthropic_comparative_retry_wait"`,
-#'   `"anthropic_comparative_retry_wait_274"` or `"anthropic_comparative_expiration_retry"`.
+#'   `"anthropic_comparative_retry_wait_274"`, `"anthropic_comparative_expiration_retry"`,
+#'   or `"anthropic_comparative_large_input_retry"`.
 #' @param result_cut The saved original cut from [verify_pairwise_batch_result_cut()].
 #'   Inspection can use an original partial cut. Dispatch requires an original
 #'   cut saved after all original jobs settle. Use this same cut for recovery.
 #' @param pair_uids Optional distinct occurrence IDs from the original schedule
 #'   (`pairs$pair_uid`). Omit to retry all currently eligible original requests.
 #'   Supply only eligible occurrences for a selected retry. Omit for inspection.
-#'   With a JudgmentLLM #265, #266, #272, #273 or #274 portable retry pin, an explicit selection can
+#'   The large-input #276 retry pin requires an explicit selection for dispatch.
+#'   With a JudgmentLLM #265, #266, #272, #273, #274 or #276 portable retry pin, an explicit selection can
 #'   contain up to 16,384 occurrences, subject to the run's sealed limits.
 #' @param inspect Set to `TRUE` for credential-free, read-only inspection.
 #' @param executable Installed JudgmentLLM console for the saved pin in the compatibility
@@ -94,6 +96,11 @@
 #'   described above once the multi-job selection is registered, with the
 #'   original Anthropic credential. For a selection that fits one job, use
 #'   the untimed retry and collect the accepted job.
+#'   For a run prepared with `"anthropic_comparative_large_input_retry"`
+#'   on JudgmentLLM #276, save the verified original-only cut after all
+#'   original waves settle. Inspect eligibility, then explicitly supply and
+#'   retain the selected `pair_uids`. After an interruption, repeat the same
+#'   call with the saved original cut and selection. Omit `wait_seconds`.
 #'   Collect accepted retries with the original reference and schedule.
 #'   Supply the original create proof for single-job collection and omit
 #'   `advance_waves` when collecting follow-ups for a partitioned run.
@@ -122,8 +129,11 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
   source <- pairwise_batch_preverify_source(ref$store, ref$run_id, ref$source_manifest_sha256, pin, ref)
-  if (source$large_input) {
+  if (source$large_input && !source$large_retry) {
     pairwise_config_error("reference", "JudgmentLLM #276 supports original waves only. Use a supported expiration retry pin")
+  }
+  if (source$large_retry && !inspect && is.null(pair_uids)) {
+    pairwise_config_error("pair_uids", "supply the explicit saved selection of original occurrences")
   }
   anthropic <- pairwise_is_anthropic_retry_batch(ref, pin)
   wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
@@ -144,6 +154,9 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     if (!is.null(create_proof)) pairwise_config_error("create_proof", "use only with Anthropic Messages Batch")
   }
   pairwise_check_saved_batch_result_cut(result_cut, ref)
+  if (source$large_retry && !identical(result_cut[["scope"]], "original")) {
+    pairwise_config_error("result_cut", "supply the saved original-only result cut")
+  }
   opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
                                            result_cut$crosswalk_store, saved = result_cut)
   backend <- opened$backend
@@ -190,7 +203,7 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
                                     bundle$manifest$cut$result_high_water_mark)
   target <- list(directory = directory, manifest = manifest, status = list(crosswalk = links))
   args <- c(pairwise_native_batch_args(ref), paste0("--bundle-id=", result_cut$bundle_id))
-  proof <- commitment <- NULL
+  proof <- commitment <- original_proofs <- NULL
   partitioned <- anthropic && !is.null(manifest[["ordinary_partition"]])
   if (partitioned && !is.null(create_proof)) {
     pairwise_config_error("create_proof", "omit for a partitioned Anthropic run")
@@ -204,6 +217,31 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     if (is.null(proof)) unverified()
     commitment <- proof$create_proof_sha256
     args <- c(args, paste0("--expected-create-proof-sha256=", commitment))
+  }
+  if (source$large_retry) {
+    original_proofs <- lapply(ref$original_shards, function(shard_id) {
+      pairwise_anthropic_batch_proof(backend, ref, pin[[role]]$create_proof_version, shard_id = shard_id)
+    })
+    if (length(original_proofs) != length(jobs) || any(vapply(original_proofs, is.null, logical(1L)))) {
+      pairwise_config_error("result_cut", "collect and verify all original waves before retry")
+    }
+    # The selector verifies settlement and binds the ordered original receipts.
+    # Also require each exact public proof to match the named cut.
+    operations <- pairwise_batch_jsonl(bundle, "operations.jsonl")
+    for (i in seq_along(jobs)) {
+      acceptance <- original_proofs[[i]]$acceptance
+      job <- jobs[[i]]
+      receipts <- Filter(function(op) {
+        identical(op[["receipt"]][["instance_id"]], acceptance$submission_id)
+      }, operations)
+      if (!identical(acceptance$shard_id, job$preparation$shard_id) ||
+          !identical(acceptance$submission_id, job$submission_id) ||
+          !identical(acceptance$create_receipt$remote_id, job$remote_id) ||
+          length(receipts) != 1L ||
+          !pairwise_batch_json_same(receipts[[1L]]$receipt, acceptance$create_receipt)) {
+        pairwise_native_batch_error("the exact original Anthropic receipts in the retry cut")
+      }
+    }
   }
   ready <- anthropic || pairwise_batch_retry_cut_ready(bundle, jobs, members)
   if (inspect || partitioned) {
@@ -223,6 +261,10 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   if (!is.null(pair_uids)) {
     selected <- match(enc2utf8(pair_uids), vapply(links, `[[`, "", "pair_uid"))
     if (anyNA(selected)) pairwise_config_error("pair_uids", "use occurrence IDs from the original schedule")
+    if (source$large_retry && any(!eligibility$requests$reason[selected] %in%
+                                 c("verified_expiration", "retry_slot_used"))) {
+      pairwise_config_error("pair_uids", "select verified original expirations after all original waves settle")
+    }
     request_uids <- vapply(links[selected], `[[`, "", "request_uid")
     pairwise_validate_batch_retry_uids(request_uids)
     request_uids <- sort(request_uids, method = "radix")
@@ -280,6 +322,11 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   report <- pairwise_native_batch_control(process, "batch retry", ref, target, retry = TRUE)
   pairwise_verify_batch_retry_response(report, result_cut, retry_id, links, request_uids,
     commitment, proof, jobs, partitioned_openai, partitioned_anthropic, waiting)
+  if (source$large_retry && !identical(
+      lapply(report$data$original_jobs, `[[`, "create_proof_sha256"),
+      lapply(original_proofs, `[[`, "create_proof_sha256"))) {
+    pairwise_native_batch_error("the original Anthropic create proofs in the retry response")
+  }
   result <- list(reference = ref, result_cut = result_cut, retry_backend = pin[[role]],
     retry_id = retry_id, exit_status = process$status, status = report$status,
     run_status = report$run_status, data = report$data)

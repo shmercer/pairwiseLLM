@@ -279,8 +279,22 @@ Each original job has a 32 MiB encoded create-input ceiling and the existing
 the same wheel. In a fresh R session, reopen either a partial or settled cut
 with the saved reference and schedule. Use `pairwise_batch_coverage()` and
 `pairwise_request_usage()` on the verified import. The #276 role is scoped to
-original waves and original cuts. Retry and combined reporting use their
-recorded pins and supported preparations.
+original waves and original cuts.
+
+For explicit untimed retry with the #276 wheel, prepare with
+`backend_pin = "anthropic_comparative_large_input_retry"`. Once all the
+original waves settle, publish the original cut and verify it with
+`verify_pairwise_batch_result_cut()`. Retain that reference and the
+occurrence IDs selected from `retry_pairwise_batch(inspect = TRUE)`.
+Dispatch with `retry_pairwise_batch(pair_uids = selected)`, using the
+original Anthropic credential. If retry is interrupted, use the same
+original reference, cut and selection. Collection recovers accepted work.
+
+After collection, publish the current cut using
+`import_pairwise_batch_results(pairs, reference = ref)` and pass its bundle
+ID to `verify_pairwise_batch_result_cut(ref, bundle_id, include_retries = TRUE)`.
+The two saved cut references reopen independently with the original schedule.
+Each import has its own scientific and physical usage coverage.
 
 Pass the saved preparation reference to publish the current original cut
 with `import_pairwise_batch_results()`. R verifies the sealed preparation,

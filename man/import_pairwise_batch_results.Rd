@@ -18,6 +18,7 @@ import_pairwise_batch_results(
     "anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry",
     "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
     "anthropic_comparative_large_input_waves",
+    "anthropic_comparative_large_input_retry",
     "anthropic_comparative_partitioned_retry", "anthropic_comparative_portable_retry",
     "anthropic_comparative_wave_wait", "anthropic_comparative_retry_wait",
     "anthropic_comparative_retry_wait_274", "openai_comparative_original_waves",
@@ -32,7 +33,8 @@ verify_pairwise_batch_result_cut(
   reference,
   bundle_id,
   executable = NULL,
-  crosswalk_store = NULL
+  crosswalk_store = NULL,
+  include_retries = FALSE
 )
 }
 \arguments{
@@ -86,7 +88,10 @@ Other coordinate imports use the main backend by default. Omit
 With JudgmentLLM #276, pass the saved original preparation reference to
 publish the current original cut. For a research export, also supply a
 verified named cut. R checks the local audit manifest before the pinned
-offline verifier authenticates the audit and existing crosswalk.}
+offline verifier authenticates the audit and existing crosswalk.
+For a run on \code{"anthropic_comparative_large_input_retry"}, this same
+reference form publishes the current original or cumulative cut.
+Save the original cut before dispatching the retry.}
 
 \item{reference}{The saved preparation reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}.}
 
@@ -103,6 +108,11 @@ manifest. An earlier and a later cut of the same run have separate IDs.}
 \item{crosswalk_store}{An optional, separate existing directory containing
 the crosswalk previously exported for the chosen cut. The default reads
 the existing crosswalk in the original run directory.}
+
+\item{include_retries}{For named verification of a run prepared with
+\code{"anthropic_comparative_large_input_retry"}, set \code{TRUE} for a cumulative
+cut. The default verifies an original-only cut for this role. The saved
+reference records the scope and keeps it bound to the bundle ID and digest.}
 }
 \value{
 A versioned list with \code{provenance}, the verified \code{crosswalk} for the

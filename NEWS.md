@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* Support explicit untimed expiration retry on larger Anthropic Messages
+  comparative Batch runs using the reviewed JudgmentLLM #276 wheel and the
+  opt-in `anthropic_comparative_large_input_retry` pin. Save and reopen the
+  original and cumulative cuts separately.
+
 * An explicit collect-only wait above 60 seconds can recover slow output from
   accepted original OpenAI Responses V2 multi-job comparisons using the
   reviewed JudgmentLLM #278 console (#397, #352).

@@ -1,15 +1,22 @@
 #' @rdname import_pairwise_batch_results
 #' @export
 verify_pairwise_batch_result_cut <- function(reference, bundle_id, executable = NULL,
-                                             crosswalk_store = NULL) {
+                                             crosswalk_store = NULL, include_retries = FALSE) {
+  include_retries <- pairwise_value(include_retries, "logical", "include_retries")
   ref <- pairwise_verify_native_batch_reference(reference)
   pairwise_open_batch_result_cut(ref, bundle_id, executable, crosswalk_store,
-                                allow_partitioned_reader = TRUE)$reference
+    allow_partitioned_reader = TRUE, include_retries = include_retries)$reference
 }
 
 pairwise_check_saved_batch_result_cut <- function(cut, ref) {
   fields <- c("kind", "schema_version", "run_id", "store", "source_manifest_sha256",
               "bundle_id", "audit_manifest_sha256", "reader", "crosswalk_store")
+  if ("scope" %in% names(cut)) {
+    if (!isTRUE(cut[["scope"]] %in% c("original", "cumulative"))) {
+      pairwise_batch_import_error("saved result cut scope")
+    }
+    fields <- c(fields, "scope")
+  }
   if (!is.list(cut) || !backend_json_object(cut) || !setequal(names(cut), fields) ||
       !identical(cut$kind, "pairwise_batch_result_cut") || !identical(cut$schema_version, 1L) ||
       !pairwise_batch_same(cut, ref, c("run_id", "store", "source_manifest_sha256")) ||
@@ -20,7 +27,8 @@ pairwise_check_saved_batch_result_cut <- function(cut, ref) {
 }
 
 pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk_store,
-                                           saved = NULL, allow_partitioned_reader = FALSE) {
+                                           saved = NULL, allow_partitioned_reader = FALSE,
+                                           include_retries = FALSE) {
   fail <- function() pairwise_batch_import_error("verified result cut")
   if (!pairwise_sha256(bundle_id)) {
     pairwise_config_error("bundle_id", "supply the ID of an already published Batch audit")
@@ -31,6 +39,14 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   pin <- read_backend_pin()
   source <- pairwise_batch_preverify_source(ref$store, ref$run_id, ref$source_manifest_sha256, pin, ref)
   large_input <- source$large_input
+  large_retry <- source$large_retry
+  if (!is.null(saved)) {
+    if (!identical(large_retry, !is.null(saved[["scope"]]))) fail()
+    include_retries <- identical(saved[["scope"]], "cumulative")
+  }
+  if (include_retries && !large_retry) {
+    pairwise_config_error("include_retries", "use a run prepared with the large-input Anthropic retry pin")
+  }
   audit_sha <- saved[["audit_manifest_sha256"]]
   if (large_input) {
     path <- paste0(source$run_directory, "/batch/audits/", bundle_id, ".json")
@@ -47,8 +63,8 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
         !identical(audit[["bundle_id"]], bundle_id)) fail()
     pairwise_batch_checked_bundle(audit, path, ref$store, ref$run_id, pin$schemas, ref$store,
                                   ref$source_manifest_sha256)
-    pairwise_verify_anthropic_original_cut(audit, source$manifest)
-    # Local audit metadata can reject a combined cut. Only the pinned,
+    pairwise_verify_anthropic_cut_scope(audit, source$manifest, include_retries)
+    # Local audit metadata can reject a scope mismatch. Only the pinned,
     # read-only result-cut command can authenticate the registered cut.
     audit_sha <- digest
   }
@@ -118,8 +134,8 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   if (large_input) {
     if (!pairwise_batch_json_same(audit, manifest) ||
         !identical(crosswalk[["audit"]][["manifest_sha256"]], audit_sha)) fail()
-    pairwise_verify_anthropic_batch_scope(source$manifest, pairwise_anthropic_large_input_role)
-    pairwise_verify_anthropic_original_cut(manifest, source$manifest)
+    pairwise_verify_anthropic_batch_scope(source$manifest, pairwise_anthropic_reference_wave_role(ref, pin))
+    pairwise_verify_anthropic_cut_scope(manifest, source$manifest, include_retries)
   }
   if (haiku_reader_selected) {
     pairwise_verify_anthropic_batch_scope(source$manifest)
@@ -143,6 +159,7 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
                      source_manifest_sha256 = ref$source_manifest_sha256, bundle_id = bundle_id,
                      audit_manifest_sha256 = crosswalk$audit$manifest_sha256, reader = checked$identity,
                      crosswalk_store = crosswalk_store)
+  if (large_retry) reader_ref$scope <- if (include_retries) "cumulative" else "original"
   if (!is.null(saved) && !pairwise_batch_json_same(saved, reader_ref)) fail()
 
   crosswalk_directory <- crosswalk_store %||% bundle$run_directory

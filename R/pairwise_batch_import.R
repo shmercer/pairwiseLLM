@@ -44,6 +44,9 @@
 #'   publish the current original cut. For a research export, also supply a
 #'   verified named cut. R checks the local audit manifest before the pinned
 #'   offline verifier authenticates the audit and existing crosswalk.
+#'   For a run on `"anthropic_comparative_large_input_retry"`, this same
+#'   reference form publishes the current original or cumulative cut.
+#'   Save the original cut before dispatching the retry.
 #' @param reference The saved preparation reference from [prepare_pairwise_batch()].
 #' @param result_cut The separate saved result-cut reference returned by
 #'   `verify_pairwise_batch_result_cut()`. Supply both references by name with
@@ -53,6 +56,10 @@
 #'   with the original reference and schedule.
 #' @param bundle_id The ID from an already published native Batch audit
 #'   manifest. An earlier and a later cut of the same run have separate IDs.
+#' @param include_retries For named verification of a run prepared with
+#'   `"anthropic_comparative_large_input_retry"`, set `TRUE` for a cumulative
+#'   cut. The default verifies an original-only cut for this role. The saved
+#'   reference records the scope and keeps it bound to the bundle ID and digest.
 #' @param crosswalk_store An optional, separate existing directory containing
 #'   the crosswalk previously exported for the chosen cut. The default reads
 #'   the existing crosswalk in the original run directory.
@@ -116,6 +123,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                                           "anthropic_comparative_original_waves",
                                                           "anthropic_comparative_expanded_waves",
                                                           "anthropic_comparative_large_input_waves",
+                                                          "anthropic_comparative_large_input_retry",
                                                           "anthropic_comparative_partitioned_retry",
                                                           "anthropic_comparative_portable_retry",
                                                           "anthropic_comparative_wave_wait",
@@ -210,11 +218,14 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     }
     source <- pairwise_batch_preverify_source(store, run_id, source_manifest_sha256, pin, ref)
     if (source$large_input) {
-      if (!with_reference || !identical(backend_pin, pairwise_anthropic_large_input_role)) {
+      if (!with_reference || !identical(backend_pin, wave_role)) {
         pairwise_config_error("reference", "use the saved JudgmentLLM #276 original-wave reference")
       }
       if (!is.null(research_dir)) {
-        pairwise_config_error("result_cut", "supply a verified named JudgmentLLM #276 original cut for research export")
+        scope <- if (source$large_retry) "original or cumulative" else "original"
+        pairwise_config_error("result_cut", paste(
+          "supply a verified named JudgmentLLM #276", scope, "cut for research export"
+        ))
       }
       pairwise_batch_verify_schedule(source$manifest, schedule, commitment = commitment)
     }
@@ -256,6 +267,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       anthropic_comparative_wave_retry = ,
       anthropic_comparative_expanded_waves = ,
       anthropic_comparative_large_input_waves = ,
+      anthropic_comparative_large_input_retry = ,
       anthropic_comparative_original_waves = ,
       anthropic_comparative_expiration_retry = ,
       anthropic_comparative_ordinary = checked$backend,
@@ -265,7 +277,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (source$large_input) {
       # Verify the current public original-job status and crosswalk before
       # publishing a cut. Recheck its scope below before admitting results.
-      pairwise_native_batch_target(ref, backend)
+      target <- pairwise_native_batch_target(ref, backend)
+      cumulative <- source$large_retry && target$status$data$batch$jobs > source$manifest$batch_shard_count
     }
     report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id)
     bundle <- pairwise_batch_bundle(report, backend$schemas, store, source_manifest_sha256)
@@ -273,7 +286,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       if (!identical(bundle$manifest$schema_version, 3L)) {
         pairwise_batch_import_error("V3 Anthropic original cut")
       }
-      pairwise_verify_anthropic_original_cut(bundle$manifest, source$manifest)
+      pairwise_verify_anthropic_cut_scope(bundle$manifest, source$manifest, cumulative)
     }
     reader_pin <- if (anthropic || gemini) checked$pin else if (ordinary) pin[[backend_pin]] else pin$backend
     run_status <- report$run_status

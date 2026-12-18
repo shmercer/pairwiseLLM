@@ -79,7 +79,9 @@
 #'   Use `"anthropic_comparative_large_input_waves"` with JudgmentLLM #276 for
 #'   full-capture Anthropic Messages original jobs of up to 512 requests or
 #'   32 MiB of encoded create input. This role supports original receipts and
-#'   original result cuts. Use the earlier compatible pins for retries.
+#'   original result cuts. To opt into explicit untimed expiration retry
+#'   and cumulative cuts on this envelope, prepare with
+#'   `"anthropic_comparative_large_input_retry"` and the same reviewed wheel.
 #'   For full-capture original waves on earlier builds,
 #'   use `"anthropic_comparative_expanded_waves"` with JudgmentLLM #259 or
 #'   `"anthropic_comparative_original_waves"` with #258. When the pin is
@@ -149,6 +151,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "anthropic_comparative_original_waves",
                                                    "anthropic_comparative_expanded_waves",
                                                    "anthropic_comparative_large_input_waves",
+                                                   "anthropic_comparative_large_input_retry",
                                                    "anthropic_comparative_partitioned_retry",
                                                    "anthropic_comparative_portable_retry",
                                                    "anthropic_comparative_wave_wait",
@@ -168,7 +171,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   anthropic_retry <- identical(role, "anthropic_comparative_expiration_retry")
   if (anthropic_retry) {
-    checked <- pairwise_check_anthropic_batch_backend(executable, pin, role = pairwise_anthropic_retry_roles)
+    roles <- setdiff(pairwise_anthropic_retry_roles, pairwise_anthropic_large_retry_role)
+    checked <- pairwise_check_anthropic_batch_backend(executable, pin, role = roles)
   }
   anthropic_wave_role <- if (role %in% names(pairwise_anthropic_wave_requests)) role else
     pairwise_anthropic_wave_role(checked$pin, pin)
