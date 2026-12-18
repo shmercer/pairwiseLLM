@@ -17,6 +17,7 @@ import_pairwise_batch_results(
   backend_pin = c("default", "openai_comparative_ordinary",
     "anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry",
     "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
+    "anthropic_comparative_original_waves_640",
     "anthropic_comparative_large_input_waves",
     "anthropic_comparative_large_input_retry",
     "anthropic_comparative_partitioned_retry", "anthropic_comparative_portable_retry",
@@ -78,6 +79,7 @@ Use \code{"anthropic_comparative_expiration_retry"} to publish named cuts
 for a saved Anthropic run on the retry pin and
 \code{"anthropic_comparative_original_waves"} for runs on #258 or
 \code{"anthropic_comparative_expanded_waves"} for runs on #259 or
+\code{"anthropic_comparative_original_waves_640"} for original cuts on #280 or
 \code{"anthropic_comparative_large_input_waves"} for original cuts on #276. Use
 \code{"anthropic_comparative_ordinary"} for the bounded Haiku and Sonnet
 route. Coordinate imports use the saved preparation to select the
@@ -85,7 +87,7 @@ ordinary route by default, including the configured Gemini V16 and V19
 routes, and verify the installed console for that route.
 Other coordinate imports use the main backend by default. Omit
 \code{backend_pin} with \code{reference}. The reference form uses the reviewed result reader.
-With JudgmentLLM #276, pass the saved original preparation reference to
+With JudgmentLLM #276 or #280, pass the saved original preparation reference to
 publish the current original cut. For a research export, also supply a
 verified named cut. R checks the local audit manifest before the pinned
 offline verifier authenticates the audit and existing crosswalk.

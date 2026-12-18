@@ -628,3 +628,163 @@ test_that("a combined Anthropic provenance response stops before cut crosswalk p
   expect_identical(calls, c("batch status", "batch crosswalk", "results provenance"))
   expect_length(fixture$events(), 0L)
 })
+
+test_that("the #280 seal extends only the original Anthropic envelope", {
+  verify <- pairwiseLLM:::pairwise_verify_anthropic_batch_scope
+  role <- "anthropic_comparative_original_waves_640"
+  seal <- list(capture = "full", batch_shard_count = 2L, batch_member_count = 641L,
+    ordinary_partition = list(schema_version = 1L, max_requests = 640L, max_input_bytes = 33554432L,
+                              max_result_source_bytes = 41943040L))
+  expect_invisible(verify(seal, role))
+  for (limits in list(list(max_requests = 641L), list(max_input_bytes = 33554433L),
+                     list(max_result_source_bytes = 41943039L),
+                     list(max_result_source_bytes = 41943041L))) {
+    expect_error(verify(utils::modifyList(seal, list(ordinary_partition = limits)), role),
+                 "sealed ordinary Anthropic")
+  }
+  for (old_role in c("anthropic_comparative_large_input_waves",
+                     "anthropic_comparative_large_input_retry")) {
+    expect_error(verify(seal, old_role), "sealed ordinary Anthropic")
+  }
+  expect_error(verify(utils::modifyList(seal, list(capture = "minimal")), role), "full-capture")
+})
+
+test_that("installed #280 splits 641 physical comparisons and reopens original cuts", {
+  folder <- withr::local_tempdir(pattern = "Anthropic 640 originals ")
+  study <- p4_study_spec(folder, "claude-haiku-5-5")
+  count <- 641L
+  first <- study$pairs[1:2, ]
+  study$pairs <- first[rep(1:2, length.out = count), ]
+  study$pairs$pair_uid <- sprintf("synthetic-%04d", seq_len(count))
+  study$pairs$source_pair_uid <- c(NA_character_, rep(study$pairs$pair_uid[1L], count - 1L))
+  study$pairs$repetition_index <- seq_len(count) - 1L
+  fixture <- p4_anthropic_fixture(folder, "claude-haiku-5-5", study = study,
+    occurrences = count, console = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_ORIGINAL_640"),
+    source = Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_ORIGINAL_640_SOURCE"))
+  # Activate the wave fixture with the installed wheel's actual count and byte limits.
+  writeLines("{}", file.path(folder, "wave-settings.json"))
+  withr::local_envvar(c(ANTHROPIC_API_KEY = NA_character_))
+  console <- fixture$console
+  pairs <- fixture$pairs
+  pin <- pairwiseLLM:::read_backend_pin()
+  prepared <- prepare_pairwise_batch(fixture$spec, pairs, "001", file.path(folder, "store"), console)
+  ref <- prepared$reference
+  expect_identical(ref$backend, pin$anthropic_comparative_original_waves_640)
+  expect_length(ref$original_shards, 2L)
+  shards <- vapply(prepared$crosswalk, `[[`, "", "shard_id")
+  expect_identical(shards, rep(unlist(ref$original_shards), c(640L, 1L)))
+  directory <- file.path(ref$store, "runs", paste0(openssl::sha256(charToRaw(ref$run_id))))
+  manifest <- jsonlite::read_json(file.path(directory, "manifest.json"))
+  expected_partition <- list(schema_version = 1L, max_requests = 640L,
+    max_input_bytes = 33554432L, max_result_source_bytes = 41943040L)
+  expect_identical(manifest$ordinary_partition[names(expected_partition)], expected_partition)
+  old <- Sys.getenv("PAIRWISELLM_TEST_ANTHROPIC_LARGE_INPUT")
+  if (nzchar(old)) {
+    expect_error(pairwise_batch_status(ref, old), "Wrong JudgmentLLM build")
+  }
+  expect_length(fixture$events(), 0L)
+
+  saved <- file.path(folder, "saved.rds")
+  answer <- file.path(folder, "answer.rds")
+  state <- list(ref = ref, pairs = pairs)
+  key <- "synthetic-anthropic-carrier-alpha-key"
+  fresh <- function(code, credential = NULL) {
+    saveRDS(state, saved)
+    processx::run(file.path(R.home("bin"), "Rscript"),
+      c("--vanilla", "-e", paste(
+        "library(pairwiseLLM); a <- commandArgs(TRUE); s <- readRDS(a[1L]);",
+        "options(pairwisellm.backend = a[2L]);",
+        "saveRDS(tryCatch({", code, "}, error = identity), a[3L])"),
+        saved, console, answer),
+      env = c(fixture$env, if (!is.null(credential)) c(ANTHROPIC_API_KEY = credential)),
+      timeout = 210000L)
+    readRDS(answer)
+  }
+  posts <- function() Filter(function(row) row[1L] == "POST", fixture$events())
+  writeLines("after_ordinary_create_binding", fixture$fault)
+  expect_s3_class(fresh("submit_pairwise_batch(s$ref, pairs = s$pairs)", key),
+                  "pairwisellm_batch_submit_response_lost")
+  unlink(fixture$fault)
+  expect_length(posts(), 1L)
+  before <- fixture$events()
+  proof <- fresh("recover_pairwise_batch_receipt(s$ref)")
+  expect_identical(proof$reference, ref)
+  expect_length(proof$create_proofs, 1L)
+  expect_identical(proof$create_proofs[[1L]]$acceptance$shard_id, ref$original_shards[[1L]])
+  expect_identical(fixture$events(), before)
+
+  writeLines("after_batch_cursor", fixture$fault)
+  expect_s3_class(fresh("collect_pairwise_batch(s$ref, pairs = s$pairs, wait_seconds = 20)", key),
+                  "pairwisellm_batch_collection_response_lost")
+  unlink(fixture$fault)
+  collect <- function(advance) fresh(sprintf(
+    paste0("collect_pairwise_batch(s$ref, pairs = s$pairs, wait_seconds = %d, ",
+           "advance_waves = %s, progress = FALSE)"), if (advance) 150L else 5L, advance), key)
+  partial <- collect(FALSE)
+  expect_identical(partial$exit_status, 3L)
+  partial_admitted <- count - partial$data$batch$missing_members
+  expect_gte(partial_admitted, 1L)
+  expect_lte(partial_admitted, 640L)
+  expect_length(posts(), 1L)
+  named <- function() {
+    imported <- import_pairwise_batch_results(pairs, reference = ref, executable = console)
+    verify_pairwise_batch_result_cut(ref, imported$provenance$manifest$bundle_id, console)
+  }
+  state$partial <- named()
+
+  # Even a version/identity probe would execute this marker.
+  sentinel <- file.path(folder, "unexpected console")
+  marker <- file.path(folder, "console ran")
+  writeLines(c("#!/bin/sh", paste("touch", shQuote(marker)), "exit 97"), sentinel)
+  Sys.chmod(sentinel, "0700")
+  expect_error(retry_pairwise_batch(ref, state$partial, executable = sentinel), "at most 512")
+  expect_error(retry_pairwise_batch(ref, state$partial, executable = sentinel, inspect = TRUE),
+               "at most 512")
+  expect_error(verify_pairwise_batch_result_cut(ref, state$partial$bundle_id, sentinel,
+               include_retries = TRUE), "include_retries")
+  expect_error(import_pairwise_batch_results(pairs, reference = ref, executable = sentinel,
+               research_dir = file.path(folder, "unnamed")), "verified named JudgmentLLM #280")
+  expect_false(file.exists(marker))
+
+  expect_identical(collect(TRUE)$exit_status, 0L)
+  expect_length(posts(), 2L)
+  state$settled <- named()
+  expect_false(identical(state$settled$bundle_id, state$partial$bundle_id))
+  ledger <- jsonlite::parse_json(fixture$drive("original-post-summary"))
+  expect_identical(lengths(lapply(ledger, `[[`, "custom_ids")), c(640L, 1L))
+  expect_true(all(vapply(ledger, `[[`, 0L, "bytes") <= 33554432L))
+  expect_length(unique(unlist(lapply(ledger, `[[`, "custom_ids"))), count)
+
+  before <- fixture$events()
+  cuts <- fresh("
+    stopifnot(!nzchar(Sys.getenv('ANTHROPIC_API_KEY')));
+    lapply(list(s$partial, s$settled), function(cut) {
+      x <- import_pairwise_batch_results(s$pairs, reference = s$ref, result_cut = cut);
+      list(scientific = x$scientific, coverage = pairwise_batch_coverage(s$pairs, x),
+           usage = pairwise_request_usage(x))
+    })")
+  if (inherits(cuts, "error")) stop(cuts)
+  expect_identical(fixture$events(), before)
+  expect_false(file.exists(file.path(folder, "forbidden-io")))
+  for (i in seq_along(cuts)) {
+    x <- cuts[[i]]
+    admitted <- c(partial_admitted, count)[[i]]
+    expect_identical(x$scientific[names(pairs)], tibble::as_tibble(pairs))
+    accepted <- which(x$scientific$status == "accepted")
+    expect_length(accepted, admitted)
+    expect_identical(x$scientific$winner_id[accepted],
+                     vapply(pairs$presented_order[accepted], `[[`, "", 1L))
+    expect_identical(x$scientific$winner_pos[accepted], rep(1L, admitted))
+    expect_equal(sum(x$coverage$comparisons$planned), count)
+    expect_equal(sum(x$coverage$comparisons$admitted), admitted)
+    expect_identical(x$coverage$comparisons$presentation, c("original", "reversed"))
+    reversed <- pairs$is_reversal[accepted]
+    expect_equal(x$coverage$comparisons$admitted, c(sum(!reversed), sum(reversed)))
+    expect_equal(nrow(x$usage), count)
+    expect_length(unique(stats::na.omit(x$usage$observation_id)), admitted)
+    expect_equal(sum(x$usage$input_tokens, na.rm = TRUE), 7 * admitted)
+    expect_equal(sum(x$usage$output_tokens, na.rm = TRUE), 3 * admitted)
+  }
+  observed <- stats::na.omit(cuts[[1L]]$usage$observation_id)
+  expect_true(all(observed %in% cuts[[2L]]$usage$observation_id))
+})

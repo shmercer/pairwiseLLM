@@ -510,6 +510,13 @@ expanded job under #259. The test checks omitted collection limits, the
 original create receipt, named reopen in fresh R without a key, and one
 usage record per physical request.
 
+The #280 case in 0083 uses `PAIRWISELLM_TEST_ANTHROPIC_ORIGINAL_640`
+and `PAIRWISELLM_TEST_ANTHROPIC_ORIGINAL_640_SOURCE` for the installed wheel
+and matching fixture source. It exercises the default 640+1 partition, lost
+submit and collection replies, original-only named cuts and physical usage.
+Set `PAIRWISELLM_TEST_ANTHROPIC_LARGE_INPUT` for the earlier same-version
+console identity check.
+
 Issue #352 reserves 0087 for verified original-wave wait on JudgmentLLM #266.
 Set `PAIRWISELLM_TEST_ANTHROPIC_VERIFIED_WAIT` to the installed console and
 `PAIRWISELLM_TEST_ANTHROPIC_VERIFIED_WAIT_SOURCE` to its matching fixture source.

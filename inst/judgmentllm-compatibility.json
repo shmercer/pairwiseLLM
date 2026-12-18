@@ -256,6 +256,22 @@
     "retry_capability": "anthropic-messages-expiration-retry-v1",
     "retry_selector_capability": "batch-retry-request-uid-file-v1"
   },
+  "anthropic_comparative_original_waves_640": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Anthropic Messages original comparative jobs up to 640 physical requests or 32 MiB per job and named original result cuts",
+    "commit": "e33c728c6b5ef824773ceb6cf08a91e70e3a922d",
+    "tree": "4ffd724e143a177060b4b508c29e372f5531a9c1",
+    "source_archive_sha256": "ee7d022a0d6d04e52378aba4256ef002fb7135d93671cfedcb1575402cc3515e",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "32aa4161afcb639f18388e15ec5dbfb0afa87590b256a19b3e300e2837e1da9a",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "1b85a20f48b3a1343686997565d57a7d9f285d51b06b4ce94edfae7d11ecae5e",
+    "create_proof_version": 1,
+    "named_batch_audit_verification_version": 1,
+    "result_cut_version": 1
+  },
   "anthropic_comparative_large_input_waves": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

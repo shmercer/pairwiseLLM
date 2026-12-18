@@ -26,6 +26,8 @@
 #'   Use `anthropic_comparative_wave_wait` or `anthropic_comparative_retry_wait`
 #'   for verified original wave advancement
 #'   on preparations made with JudgmentLLM #266 or #273, respectively.
+#'   Use `anthropic_comparative_original_waves_640` for original jobs prepared with
+#'   JudgmentLLM #280. Plain collection only reads accepted jobs.
 #'   Use `anthropic_comparative_lifecycle` for earlier Anthropic
 #'   collection (or the earlier ordinary or recovery console for compatible
 #'   saved references), `gemini_comparative_batch_stream` for configured V19,
@@ -65,7 +67,7 @@
 #'   Responses wave run prepared with `openai_comparative_wave_wait` or
 #'   either OpenAI retry pin and a
 #'   verified first create receipt from [submit_pairwise_batch()], or a
-#'   sealed Anthropic Messages partition. On the #266 and #273 pins, submit first
+#'   sealed Anthropic Messages partition. On the #266, #273 and #280 pins, submit first
 #'   and retain or recover the first original create receipt.
 #' @param gemini_retry_download Logical. When a V19 pass reports
 #'   `"collection_retry_download_required"` in `data$collection$codes`, set

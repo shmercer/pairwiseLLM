@@ -18,6 +18,7 @@ retained outside the store with the original R schedule.}
 \code{anthropic_comparative_partitioned_retry}, \code{anthropic_comparative_portable_retry},
 \code{anthropic_comparative_wave_wait}, \code{anthropic_comparative_retry_wait},
 \code{anthropic_comparative_original_waves}, \code{anthropic_comparative_expanded_waves},
+\code{anthropic_comparative_original_waves_640},
 \code{anthropic_comparative_large_input_waves},
 \code{anthropic_comparative_lifecycle}, earlier \code{anthropic_comparative_ordinary},
 \code{gemini_comparative_batch_stream} or \code{gemini_comparative_batch_study_controls}
