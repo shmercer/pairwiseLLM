@@ -179,6 +179,9 @@ Only \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} authorizes retr
 Anthropic retry pins, collect a partitioned run's accepted follow-ups
 with \code{advance_waves = FALSE} and omit \code{create_proof}. For single-job
 runs, the same original create proof applies to both attempts.
+JudgmentLLM #279 can collect a larger #276 retry run after one follow-up
+job is registered. Use the original reference and schedule, and keep
+\code{advance_waves = FALSE}.
 }
 \seealso{
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}

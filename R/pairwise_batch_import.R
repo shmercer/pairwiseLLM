@@ -46,7 +46,9 @@
 #'   offline verifier authenticates the audit and existing crosswalk.
 #'   For a run on `"anthropic_comparative_large_input_retry"`, this same
 #'   reference form publishes the current original or cumulative cut.
-#'   Save the original cut before dispatching the retry.
+#'   Save the original cut before dispatching the retry. JudgmentLLM #279
+#'   can verify already published named cuts for that role. Reopen each cut
+#'   with the reader recorded when you verified it.
 #' @param reference The saved preparation reference from [prepare_pairwise_batch()].
 #' @param result_cut The separate saved result-cut reference returned by
 #'   `verify_pairwise_batch_result_cut()`. Supply both references by name with

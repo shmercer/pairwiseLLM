@@ -19,7 +19,8 @@
 #'   contain up to 16,384 occurrences, subject to the run's sealed limits.
 #' @param inspect Set to `TRUE` for credential-free, read-only inspection.
 #' @param executable Installed JudgmentLLM console for the saved pin in the compatibility
-#'   record. With `NULL`, use discovery in [pairwisellm_backend()].
+#'   record, or the reviewed #279 console for timed continuation of a larger
+#'   #276 retry. With `NULL`, use discovery in [pairwisellm_backend()].
 #' @param timeout Positive retry subprocess timeout in seconds. The default
 #'   allows at least 30 seconds beyond a requested backend wait.
 #' @param create_proof Optional saved original Anthropic proof from submission
@@ -29,8 +30,9 @@
 #' @param wait_seconds Optional positive overall wait of at most 86,400
 #'   seconds. Continue a registered multi-job OpenAI Responses retry with
 #'   JudgmentLLM #272 or #274, or a registered multi-job Anthropic Messages retry
-#'   on Pop!_OS with JudgmentLLM #273 or #274. Omit for inspection and for the first call
-#'   that registers the selection.
+#'   on Pop!_OS with JudgmentLLM #273 or #274. With #279, continue an explicitly
+#'   selected retry registered by #276 as one follow-up job on an original
+#'   wave seal above 4 MiB per job. Omit for inspection and initial registration.
 #' @return Inspection returns one row per original occurrence with the criterion,
 #'   original job and attempt identities, and the backend eligibility reason.
 #'   `dispatch_ready` marks eligible rows in a cut with complete original job,
@@ -99,9 +101,14 @@
 #'   For a run prepared with `"anthropic_comparative_large_input_retry"`
 #'   on JudgmentLLM #276, save the verified original-only cut after all
 #'   original waves settle. Inspect eligibility, then explicitly supply and
-#'   retain the selected `pair_uids`. After an interruption, repeat the same
-#'   call with the saved original cut and selection. Omit `wait_seconds`.
-#'   Collect accepted retries with the original reference and schedule.
+#'   retain the selected `pair_uids`. Register the retry with #276 and omit
+#'   `wait_seconds`. After exactly one follow-up job is registered, you can
+#'   repeat the call with the same original reference, original cut, occurrence
+#'   IDs and credential, select the reviewed JudgmentLLM #279 console with
+#'   `executable`, and supply a positive `wait_seconds` up to 86,400.
+#'   A partial reply can leave the job pending or its acceptance unresolved.
+#'   Repeat the same timed call to continue. Plain collection can read accepted
+#'   work with the original reference and schedule.
 #'   Supply the original create proof for single-job collection and omit
 #'   `advance_waves` when collecting follow-ups for a partitioned run.
 #'   Publish and save a new cut for the combined evidence.
@@ -138,6 +145,8 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   anthropic <- pairwise_is_anthropic_retry_batch(ref, pin)
   wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
   role <- if (anthropic) wave_role %||% "anthropic_comparative_expiration_retry" else pairwise_openai_batch_role(ref, pin)
+  large_retry_wait <- waiting && source$large_retry
+  if (large_retry_wait) role <- pairwise_anthropic_large_retry_wait_role
   if (waiting && is.null(pin[[role]]$retry_wait_capability)) {
     pairwise_config_error("wait_seconds", paste(
       "use an ordinary OpenAI Responses wave run prepared with the JudgmentLLM #272 retry wait pin",
@@ -148,7 +157,7 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
       "use an ordinary run prepared with an Anthropic expiration retry or OpenAI wave retry pin")
   }
   partitioned_openai <- role %in% pairwise_openai_partitioned_retry_roles
-  partitioned_anthropic <- role %in% pairwise_anthropic_partitioned_retry_roles
+  partitioned_anthropic <- large_retry_wait || role %in% pairwise_anthropic_partitioned_retry_roles
   if (!anthropic) {
     pairwise_require_ordinary_batch(ref)
     if (!is.null(create_proof)) pairwise_config_error("create_proof", "use only with Anthropic Messages Batch")
@@ -158,8 +167,12 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     pairwise_config_error("result_cut", "supply the saved original-only result cut")
   }
   opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
-                                           result_cut$crosswalk_store, saved = result_cut)
+                                           result_cut$crosswalk_store, saved = result_cut,
+                                           large_retry_wait = large_retry_wait)
   backend <- opened$backend
+  if (large_retry_wait) {
+    pairwise_require_registered_large_retry(pairwise_native_batch_target(ref, backend), "wait_seconds")
+  }
   capability <- run_backend_process(backend$executable, "--capabilities", timeout = 5)
   advertised <- tryCatch(jsonlite::parse_json(capability$stdout), error = function(e) NULL)
   if (!identical(capability$status, 0L) || !pairwise_batch_array(advertised) ||
@@ -321,7 +334,8 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   if (identical(reply$status, "error")) pairwise_batch_retry_error(reply, process$status, key_name)
   report <- pairwise_native_batch_control(process, "batch retry", ref, target, retry = TRUE)
   pairwise_verify_batch_retry_response(report, result_cut, retry_id, links, request_uids,
-    commitment, proof, jobs, partitioned_openai, partitioned_anthropic, waiting)
+    commitment, proof, jobs, partitioned_openai, partitioned_anthropic, waiting,
+    large_retry_wait = large_retry_wait)
   if (source$large_retry && !identical(
       lapply(report$data$original_jobs, `[[`, "create_proof_sha256"),
       lapply(original_proofs, `[[`, "create_proof_sha256"))) {
@@ -512,6 +526,11 @@ pairwise_batch_retry_error <- function(report, status, key_name) {
     message <- paste("Retry wait requires the registered multi-job selection.",
                      "Use the same original cut and occurrence selection.",
                      "If it has not been registered, call retry_pairwise_batch() without wait_seconds first.")
+  } else if (identical(message, paste(
+      "Retry wait requires a registered multi-job retry selection or an",
+      "explicit registered selection on an expanded Anthropic wave seal"))) {
+    message <- paste("Use the same registered original cut and explicit occurrence selection.",
+                     "To register a selection, call retry_pairwise_batch() with #276 and omit wait_seconds.")
   } else if (!message %in% known) {
     pairwise_backend_command_error("batch retry", status, report$error$category)
   }
@@ -521,7 +540,8 @@ pairwise_batch_retry_error <- function(report, status, key_name) {
 
 pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, request_uids,
                                                   commitment, proof, jobs, partitioned_openai,
-                                                  partitioned_anthropic, waiting = FALSE) {
+                                                  partitioned_anthropic, waiting = FALSE,
+                                                  large_retry_wait = FALSE) {
   data <- report$data
   fail <- function() pairwise_native_batch_error("the linked Batch retry response")
   counts <- c("eligible_requests", "selected_requests", "retried_requests",
@@ -537,7 +557,8 @@ pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, r
       data$successful_requests + data$remaining_failed_requests != data$selected_requests) fail()
 
   shards <- data[["retry_shard_ids"]]
-  if (waiting && is.null(shards)) fail()
+  if ((waiting && !large_retry_wait && is.null(shards)) ||
+      (large_retry_wait && !is.null(shards))) fail()
   partitioned_retry <- partitioned_openai || partitioned_anthropic
   if (!is.null(shards) && (!partitioned_retry || !pairwise_batch_array(shards) ||
       length(shards) < 2L || length(shards) > data$selected_requests ||
@@ -573,6 +594,11 @@ pairwise_verify_batch_retry_response <- function(report, cut, retry_id, links, r
        data$successful_requests > data$retried_requests ||
        data$retried_requests > data$selected_requests ||
        (data$retried_requests > 0L && data$batch$accepted_jobs <= length(originals)))) fail()
+  if (large_retry_wait) {
+    accepted <- !is.null(receipt)
+    if (data$batch$accepted_jobs != length(originals) + as.integer(accepted) ||
+        data$retried_requests != (if (accepted) data$selected_requests else 0L)) fail()
+  }
   if (partitioned_anthropic && identical(report$status, "ok") &&
       data$batch$accepted_jobs != expected_jobs) fail()
   if (identical(report$status, "ok") || (partitioned_retry && !is.null(receipt))) {

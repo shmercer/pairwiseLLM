@@ -1,5 +1,6 @@
 pairwise_anthropic_large_input_role <- "anthropic_comparative_large_input_waves"
 pairwise_anthropic_large_retry_role <- "anthropic_comparative_large_input_retry"
+pairwise_anthropic_large_retry_wait_role <- "anthropic_comparative_large_input_retry_wait"
 pairwise_anthropic_large_roles <- c(pairwise_anthropic_large_input_role, pairwise_anthropic_large_retry_role)
 pairwise_anthropic_expanded_role <- "anthropic_comparative_expanded_waves"
 pairwise_anthropic_wave_retry_role <- "anthropic_comparative_wave_retry"
@@ -41,10 +42,13 @@ pairwise_anthropic_reference_wave_role <- function(ref, pin) {
   if (pairwise_is_anthropic_batch(ref)) pairwise_anthropic_wave_role(ref$backend, pin)
 }
 
-pairwise_anthropic_batch_roles <- function(pin, ref = NULL, legacy) {
+pairwise_anthropic_batch_roles <- function(pin, ref = NULL, legacy, allow_large_retry_wait = FALSE) {
   lifecycle <- "anthropic_comparative_lifecycle"
   wave <- pairwise_anthropic_reference_wave_role(ref, pin)
-  if (!is.null(wave)) return(wave)
+  if (!is.null(wave)) {
+    return(c(wave, if (allow_large_retry_wait && identical(wave, pairwise_anthropic_large_retry_role))
+      pairwise_anthropic_large_retry_wait_role))
+  }
   if (pairwise_is_anthropic_retry_batch(ref, pin)) return("anthropic_comparative_expiration_retry")
   if (identical(ref$backend, pin[[lifecycle]])) return(lifecycle)
   c(legacy, lifecycle, if (is.null(ref)) "anthropic_comparative_expiration_retry")
@@ -219,6 +223,14 @@ pairwise_batch_preverify_source <- function(store, run_id, seal, pin, ref = NULL
   }
   list(run_directory = directory, manifest = manifest, large_input = large_input,
        large_retry = identical(wave_role, pairwise_anthropic_large_retry_role))
+}
+
+pairwise_require_registered_large_retry <- function(target, argument) {
+  if (!identical(target$status$data$batch$jobs, target$manifest$batch_shard_count + 1L)) {
+    pairwise_config_error(argument, paste(
+      "Use a saved run with one registered Anthropic follow-up job.",
+      "To register a selection, call retry_pairwise_batch() with #276 and omit wait_seconds."))
+  }
 }
 
 pairwise_verify_anthropic_original_cut <- function(audit, manifest) {

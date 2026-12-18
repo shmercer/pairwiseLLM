@@ -91,7 +91,9 @@ verified named cut. R checks the local audit manifest before the pinned
 offline verifier authenticates the audit and existing crosswalk.
 For a run on \code{"anthropic_comparative_large_input_retry"}, this same
 reference form publishes the current original or cumulative cut.
-Save the original cut before dispatching the retry.}
+Save the original cut before dispatching the retry. JudgmentLLM #279
+can verify already published named cuts for that role. Reopen each cut
+with the reader recorded when you verified it.}
 
 \item{reference}{The saved preparation reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}.}
 
