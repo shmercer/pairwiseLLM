@@ -23,6 +23,9 @@ preview
 study_status()$batch
 ```
 
+For the separate larger-input option, use the preparation step at the end of
+this guide.
+
 Inspect the saved inputs, `preview.rds`, and the prepared job plan. The accepted
 job count should be zero. Assess the number of comparisons, provider pricing,
 and permission to send the texts before submission. Actual usage and charges
@@ -31,7 +34,7 @@ are unavailable at preparation.
 ## Submit and finish the original jobs
 
 Set `ANTHROPIC_API_KEY` securely in the R session when ready. Keep the key out of
-the script and use the original provider account throughout the study.
+the script and restore the exact original key for retry dispatch or recovery.
 Submission can start billable work. Run it once for this preparation.
 
 ```r
@@ -72,7 +75,9 @@ diagnosis. Continue collection using the same saved preparation.
 
 ## Inspect and save a retry selection offline
 
-Inspect the verified original snapshot for expirations. Select by `pair_uid`,
+Inspect the verified original snapshot for expirations. A missing result or an
+unverified original source needs collection or diagnosis. Only a verified
+expiration can become dispatch-ready. Select by `pair_uid`,
 the stable ID of an individual planned presentation, including a reversal or
 repeat. Save all ready IDs, a subset of those IDs, or `character()` to record
 that no comparisons should be retried. Run this selection step once.
@@ -81,7 +86,14 @@ that no comparisons should be retried. Run this selection step once.
 inspection <- inspect_retries()
 inspection[, c("pair_uid", "eligible", "dispatch_ready", "reason")]
 ready <- inspection$pair_uid[inspection$eligible & inspection$dispatch_ready]
-chosen <- ready  # Or choose a subset of these IDs, or use character().
+ready
+```
+
+After reviewing those rows, choose which IDs to retry. This example saves the
+first ready ID. Edit `chosen` to match your decision before saving.
+
+```r
+chosen <- head(ready, 1L)
 save_retry_selection(chosen)
 ```
 
@@ -123,7 +135,7 @@ single retry job or a saved #264 study, use the untimed call and collection
 above.
 
 After restarting R, source `study.R` in the same working directory. Check
-`study_status()`, restore the original account credential, and repeat the
+`study_status()`, restore the exact original key, and repeat the
 retry using the saved selection. If the first call stopped before
 registration, repeat it without `wait_seconds`. The backend holds further
 starts while a create remains unresolved. Keep
@@ -161,3 +173,29 @@ before fitting a model with the admitted Bradley–Terry input. Usage tracks
 physical attempts, including failures. An unavailable counter or cost is
 `NA`. A reported zero is `0`. Use one snapshot per study for usage totals,
 since the final snapshot already includes original attempts.
+
+## Larger Anthropic Batch inputs on Pop!_OS
+
+For a new full-capture study that needs the larger encoded job-input envelope
+above 4 MiB and up to 32 MiB per job, use the reviewed
+[JudgmentLLM #276 wheel](https://github.com/shmercer/judgmentLLM/pull/276).
+Use the same example files with your larger inputs and a new study directory.
+Use this preparation in place of the short example's #273 preparation.
+
+```r
+source("study.R")
+preview <- prepare_study(backend_pin = "anthropic_comparative_large_input_retry")
+preview
+study_status()$batch
+```
+
+Follow the original settlement and offline selection steps above. For #276,
+use `retry_study()` with no arguments for both dispatch and restart, and
+`collect_study()` for accepted retry work.
+
+Once the selected retry work settles, `snapshot_study("final", collected)`
+publishes the combined evidence and verifies it with `include_retries = TRUE`.
+`report_study("original")` and `report_study("final")` each reopen their own
+verified cut in a fresh R session without a key. Use the final cut for
+cumulative usage. The larger route was exercised with a synthetic service
+and blocked network sockets on Pop!_OS.
