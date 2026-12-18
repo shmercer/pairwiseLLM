@@ -1,26 +1,33 @@
 pairwise_anthropic_large_input_role <- "anthropic_comparative_large_input_waves"
 pairwise_anthropic_large_retry_role <- "anthropic_comparative_large_input_retry"
 pairwise_anthropic_large_retry_wait_role <- "anthropic_comparative_large_input_retry_wait"
-pairwise_anthropic_large_roles <- c(pairwise_anthropic_large_input_role, pairwise_anthropic_large_retry_role)
+pairwise_anthropic_original_640_role <- "anthropic_comparative_original_waves_640"
+pairwise_anthropic_original_only_roles <- c(pairwise_anthropic_large_input_role,
+                                            pairwise_anthropic_original_640_role)
+pairwise_anthropic_large_roles <- c(pairwise_anthropic_original_only_roles,
+                                    pairwise_anthropic_large_retry_role)
 pairwise_anthropic_expanded_role <- "anthropic_comparative_expanded_waves"
 pairwise_anthropic_wave_retry_role <- "anthropic_comparative_wave_retry"
-pairwise_anthropic_verified_wave_wait_roles <- c("anthropic_comparative_wave_wait",
-                                                 "anthropic_comparative_retry_wait",
-                                                 "anthropic_comparative_retry_wait_274")
+pairwise_anthropic_retry_wave_wait_roles <- c("anthropic_comparative_wave_wait",
+                                              "anthropic_comparative_retry_wait",
+                                              "anthropic_comparative_retry_wait_274")
+pairwise_anthropic_verified_wave_wait_roles <- c(pairwise_anthropic_retry_wave_wait_roles,
+                                                 pairwise_anthropic_original_640_role)
 pairwise_anthropic_partitioned_retry_roles <- c(pairwise_anthropic_large_retry_role,
                                                  "anthropic_comparative_partitioned_retry",
                                                  "anthropic_comparative_portable_retry",
-                                                 pairwise_anthropic_verified_wave_wait_roles)
+                                                 pairwise_anthropic_retry_wave_wait_roles)
 pairwise_anthropic_wave_retry_roles <- c(pairwise_anthropic_wave_retry_role,
                                         pairwise_anthropic_partitioned_retry_roles)
 pairwise_anthropic_retry_roles <- c("anthropic_comparative_expiration_retry",
                                    pairwise_anthropic_wave_retry_roles)
 pairwise_anthropic_expanded_roles <- c(pairwise_anthropic_expanded_role,
-                                     pairwise_anthropic_large_input_role,
+                                     pairwise_anthropic_original_only_roles,
                                      pairwise_anthropic_wave_retry_roles)
 pairwise_anthropic_wave_requests <- c(anthropic_comparative_original_waves = 27L,
                                       anthropic_comparative_expanded_waves = 512L,
                                       anthropic_comparative_large_input_waves = 512L,
+                                      anthropic_comparative_original_waves_640 = 640L,
                                       anthropic_comparative_large_input_retry = 512L,
                                       anthropic_comparative_wave_retry = 512L,
                                       anthropic_comparative_partitioned_retry = 512L,
@@ -168,7 +175,8 @@ pairwise_verify_anthropic_batch_scope <- function(manifest, wave_role = NULL) {
     pairwise_native_batch_error("the full-capture Anthropic preparation")
   }
   large_retry <- identical(wave_role, pairwise_anthropic_large_retry_role)
-  if (large_retry && is.null(partition)) {
+  original_640 <- identical(wave_role, pairwise_anthropic_original_640_role)
+  if ((large_retry || original_640) && is.null(partition)) {
     pairwise_native_batch_error("the sealed large-input Anthropic job partition")
   }
   if (!is.null(partition)) {
@@ -191,8 +199,9 @@ pairwise_verify_anthropic_batch_scope <- function(manifest, wave_role = NULL) {
         manifest$batch_shard_count > pairwise_anthropic_max_jobs ||
         manifest$batch_member_count < manifest$batch_shard_count ||
         manifest$batch_member_count > manifest$batch_shard_count * partition$max_requests) fail()
+    max_result_source <- if (original_640) 41943040L else 33554432L
     if (expanded && (partition$max_result_source_bytes < partition$max_requests * 65536L ||
-                     partition$max_result_source_bytes > 33554432L)) fail()
+                     partition$max_result_source_bytes > max_result_source)) fail()
     return(invisible(NULL))
   }
   if (!identical(manifest$batch_shard_count, 1L) ||
@@ -208,21 +217,30 @@ pairwise_batch_preverify_source <- function(store, run_id, seal, pin, ref = NULL
   manifest <- pairwise_batch_source_manifest(directory, run_id, seal,
     seal_mismatch = function() pairwise_batch_import_error("audit cut and preparation seal"))$manifest
   partition <- manifest[["ordinary_partition"]]
-  bound <- if (backend_json_object(partition)) partition[["max_input_bytes"]]
+  above_legacy_bound <- function(field, limit) {
+    value <- if (backend_json_object(partition)) partition[[field]]
+    pairwise_batch_count(value) && value > limit
+  }
   wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
+  original_640 <- identical(wave_role, pairwise_anthropic_original_640_role)
+  extended_seal <- above_legacy_bound("max_requests", 512L) ||
+    above_legacy_bound("max_result_source_bytes", 33554432L)
   large_input <- (identical(manifest[["generation"]][["provider"]], "anthropic") &&
-                    pairwise_batch_count(bound) && bound > 4194304L) ||
+                    (above_legacy_bound("max_input_bytes", 4194304L) ||
+                     extended_seal)) ||
     isTRUE(wave_role %in% pairwise_anthropic_large_roles)
   if (large_input) {
     if (!isTRUE(wave_role %in% pairwise_anthropic_large_roles) ||
         !identical(ref[["run_id"]], run_id) || !identical(ref[["source_manifest_sha256"]], seal)) {
-      pairwise_native_batch_error("the saved JudgmentLLM #276 original-wave reference")
+      build <- if (extended_seal || original_640) "#280" else "#276"
+      pairwise_native_batch_error(paste("the saved JudgmentLLM", build, "original-wave reference"))
     }
     pairwise_verify_native_batch_manifest(manifest, ref$kind)
     pairwise_verify_anthropic_batch_scope(manifest, wave_role)
   }
   list(run_directory = directory, manifest = manifest, large_input = large_input,
-       large_retry = identical(wave_role, pairwise_anthropic_large_retry_role))
+       large_retry = identical(wave_role, pairwise_anthropic_large_retry_role),
+       original_640 = original_640)
 }
 
 pairwise_require_registered_large_retry <- function(target, argument) {

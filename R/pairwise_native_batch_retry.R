@@ -136,6 +136,11 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
   source <- pairwise_batch_preverify_source(ref$store, ref$run_id, ref$source_manifest_sha256, pin, ref)
+  if (source$original_640) {
+    pairwise_config_error("reference", paste(
+      "The JudgmentLLM #280 Anthropic pin is for original waves.",
+      "Anthropic expiration retry requires a retry pin and at most 512 requests per original job."))
+  }
   if (source$large_input && !source$large_retry) {
     pairwise_config_error("reference", "JudgmentLLM #276 supports original waves only. Use a supported expiration retry pin")
   }

@@ -18,6 +18,7 @@ prepare_pairwise_batch(
     "openai_comparative_portable_retry", "openai_comparative_retry_wait",
     "openai_comparative_expanded_waves", "anthropic_comparative_expiration_retry",
     "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
+    "anthropic_comparative_original_waves_640",
     "anthropic_comparative_large_input_waves",
     "anthropic_comparative_large_input_retry",
     "anthropic_comparative_partitioned_retry",
@@ -108,6 +109,12 @@ partitioned retries with large explicit selections.
 Use \code{"anthropic_comparative_partitioned_retry"} with JudgmentLLM #264
 and full capture to allow a single eligible selection to span several
 follow-up jobs. Each job requires an explicit \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} call.
+Use \code{"anthropic_comparative_original_waves_640"} with JudgmentLLM #280 for
+full-capture original jobs with up to 640 physical requests or 32 MiB of
+encoded create input per job. The result source is bounded at 40 MiB
+with 64 KiB frames. This pin supports original execution and named
+original cuts. Expiration retry uses earlier retry pins with up to
+512 requests per original or follow-up job.
 Use \code{"anthropic_comparative_large_input_waves"} with JudgmentLLM #276 for
 full-capture Anthropic Messages original jobs of up to 512 requests or
 32 MiB of encoded create input. This role supports original receipts and

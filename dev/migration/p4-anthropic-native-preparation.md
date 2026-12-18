@@ -271,6 +271,17 @@ and rubricLLM [#62](https://github.com/shmercer/rubricLLM/issues/62) and
 
 ## Original Messages Batch waves
 
+For [JudgmentLLM #280](https://github.com/shmercer/judgmentLLM/pull/280),
+install the wheel recorded under `anthropic_comparative_original_waves_640`.
+Preparation recognizes its installed identity or accepts this pin explicitly.
+Full-capture original jobs partition in sealed order at 640 physical requests
+or 32 MiB of encoded create input per job. The result source can reach 40 MiB
+with 64 KiB framed records. Plain collection reads accepted jobs. Use explicit
+wave advancement or resume to start eligible original jobs. Reopen named
+original cuts with the saved reference, schedule and pinned wheel.
+Use the earlier pins for saved 512-request runs and expiration retry. Retry
+pins still cap both original and follow-up jobs at 512 requests.
+
 For [JudgmentLLM #276](https://github.com/shmercer/judgmentLLM/pull/276),
 install the wheel recorded under `anthropic_comparative_large_input_waves`.
 Preparation recognizes the installed identity or accepts the role explicitly.

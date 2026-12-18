@@ -33,6 +33,7 @@
 #'   for a saved Anthropic run on the retry pin and
 #'   `"anthropic_comparative_original_waves"` for runs on #258 or
 #'   `"anthropic_comparative_expanded_waves"` for runs on #259 or
+#'   `"anthropic_comparative_original_waves_640"` for original cuts on #280 or
 #'   `"anthropic_comparative_large_input_waves"` for original cuts on #276. Use
 #'   `"anthropic_comparative_ordinary"` for the bounded Haiku and Sonnet
 #'   route. Coordinate imports use the saved preparation to select the
@@ -40,7 +41,7 @@
 #'   routes, and verify the installed console for that route.
 #'   Other coordinate imports use the main backend by default. Omit
 #'   `backend_pin` with `reference`. The reference form uses the reviewed result reader.
-#'   With JudgmentLLM #276, pass the saved original preparation reference to
+#'   With JudgmentLLM #276 or #280, pass the saved original preparation reference to
 #'   publish the current original cut. For a research export, also supply a
 #'   verified named cut. R checks the local audit manifest before the pinned
 #'   offline verifier authenticates the audit and existing crosswalk.
@@ -124,6 +125,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                                           "anthropic_comparative_expiration_retry",
                                                           "anthropic_comparative_original_waves",
                                                           "anthropic_comparative_expanded_waves",
+                                                          "anthropic_comparative_original_waves_640",
                                                           "anthropic_comparative_large_input_waves",
                                                           "anthropic_comparative_large_input_retry",
                                                           "anthropic_comparative_partitioned_retry",
@@ -220,13 +222,14 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     }
     source <- pairwise_batch_preverify_source(store, run_id, source_manifest_sha256, pin, ref)
     if (source$large_input) {
+      build <- if (source$original_640) "#280" else "#276"
       if (!with_reference || !identical(backend_pin, wave_role)) {
-        pairwise_config_error("reference", "use the saved JudgmentLLM #276 original-wave reference")
+        pairwise_config_error("reference", paste("use the saved JudgmentLLM", build, "original-wave reference"))
       }
       if (!is.null(research_dir)) {
         scope <- if (source$large_retry) "original or cumulative" else "original"
         pairwise_config_error("result_cut", paste(
-          "supply a verified named JudgmentLLM #276", scope, "cut for research export"
+          "supply a verified named JudgmentLLM", build, scope, "cut for research export"
         ))
       }
       pairwise_batch_verify_schedule(source$manifest, schedule, commitment = commitment)
@@ -268,6 +271,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       anthropic_comparative_partitioned_retry = ,
       anthropic_comparative_wave_retry = ,
       anthropic_comparative_expanded_waves = ,
+      anthropic_comparative_original_waves_640 = ,
       anthropic_comparative_large_input_waves = ,
       anthropic_comparative_large_input_retry = ,
       anthropic_comparative_original_waves = ,
@@ -326,7 +330,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
       if (!pairwise_is_anthropic_batch(ref)) pairwise_native_batch_error("the Anthropic Batch import reference")
       wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
       pairwise_verify_anthropic_batch_scope(source$manifest, wave_role)
-      if (identical(wave_role, pairwise_anthropic_large_input_role) &&
+      if (isTRUE(wave_role %in% pairwise_anthropic_original_only_roles) &&
           !all(vapply(links, function(link) identical(link[["attempt_number"]], 1L), logical(1L)))) {
         pairwise_batch_import_error("original Anthropic attempts")
       }

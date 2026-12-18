@@ -47,6 +47,8 @@ retry pin. Use \code{anthropic_comparative_original_waves} or
 Use \code{anthropic_comparative_wave_wait} or \code{anthropic_comparative_retry_wait}
 for verified original wave advancement
 on preparations made with JudgmentLLM #266 or #273, respectively.
+Use \code{anthropic_comparative_original_waves_640} for original jobs prepared with
+JudgmentLLM #280. Plain collection only reads accepted jobs.
 Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
 collection (or the earlier ordinary or recovery console for compatible
 saved references), \code{gemini_comparative_batch_stream} for configured V19,
@@ -95,7 +97,7 @@ eligible original jobs during the wait. Requires a sealed OpenAI
 Responses wave run prepared with \code{openai_comparative_wave_wait} or
 either OpenAI retry pin and a
 verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or a
-sealed Anthropic Messages partition. On the #266 and #273 pins, submit first
+sealed Anthropic Messages partition. On the #266, #273 and #280 pins, submit first
 and retain or recover the first original create receipt.}
 
 \item{gemini_retry_download}{Logical. When a V19 pass reports

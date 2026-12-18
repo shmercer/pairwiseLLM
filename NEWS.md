@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* Adopt JudgmentLLM #280 for full-capture original Anthropic Messages Batch
+  jobs of up to 640 physical requests or 32 MiB of encoded create input.
+  Saved 512-request runs retain their pins and expiration retry keeps its
+  512-request limit (#352, #397).
+
 * Support explicit untimed expiration retry on larger Anthropic Messages
   comparative Batch runs using the reviewed JudgmentLLM #276 wheel and the
   opt-in `anthropic_comparative_large_input_retry` pin. Save and reopen the
