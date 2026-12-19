@@ -618,7 +618,8 @@
       1,
       2,
       3,
-      4
+      4,
+      5
     ],
     "normalized_result": 1,
     "live_provenance": 1,
@@ -641,6 +642,18 @@
     "decisions_jev_physical": 3,
     "decisions_gemini_executable": 11,
     "decisions_gemini_physical": 4
+  },
+  "comparative_study_batch": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "013fdc5431746845f90dadd25b132dbba099277e",
+    "tree": "ced7a90c980db2f17cd733c4a94541ea6323bfe6",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "c71dc98b06c5cb983be73a8e5af7b79f7607f72b20c1c5fdddb74b55a90ddb56",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "0587d2d60b1a3069e53c7ab9da848c048ea7ded2680dd67a76acfe7a018b7424",
+    "result_cut_version": 1,
+    "named_batch_audit_verification_version": 1
   },
   "gemini_comparative_decisions_independent": {
     "name": "judgmentllm",

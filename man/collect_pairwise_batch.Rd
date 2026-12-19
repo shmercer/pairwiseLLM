@@ -16,7 +16,8 @@ collect_pairwise_batch(
   pairs = NULL,
   create_proof = NULL,
   advance_waves = FALSE,
-  gemini_retry_download = FALSE
+  gemini_retry_download = FALSE,
+  original_only = FALSE
 )
 }
 \arguments{
@@ -63,7 +64,9 @@ zero and at most 86,400. With \code{NULL}, collect in one pass, or wait up to
 \item{poll_interval_seconds}{Positive polling interval in seconds for an
 overall wait. JudgmentLLM uses a minimum interval of 30 seconds.}
 
-\item{deadline_seconds}{Positive time limit per pass in seconds, at most 30.}
+\item{deadline_seconds}{Positive time limit per pass in seconds, at most
+30 on historical routes. On study runs, omission uses backend defaults.
+The backend determines the supported per-pass limit within a timed wait.}
 
 \item{max_result_rows}{Positive integer row limit per pass. The default and
 maximum are 128 for earlier routes and unpartitioned Anthropic runs.
@@ -82,8 +85,8 @@ in interactive POSIX R sessions with a capable console. Use \code{FALSE} for
 quiet collection or \code{TRUE} to request progress in interactive R or in a
 script. \code{TRUE} requires POSIX and a console advertising \code{--progress-jsonl}.}
 
-\item{pairs}{The original scientific schedule, required for Anthropic Messages
-and configured Gemini Developer.}
+\item{pairs}{The original scientific schedule. Optional with a study
+reference. Required for historical Anthropic and configured Gemini routes.}
 
 \item{create_proof}{For earlier single-job Anthropic references, supply the
 complete \code{data$create_proof} saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} or the
@@ -102,6 +105,10 @@ and retain or recover the first original create receipt.}
 \code{"collection_retry_download_required"} in \code{data$collection$codes}, set
 to \code{TRUE} to authorize one bounded download for the original accepted
 job. Use a single pass with \code{wait_seconds = NULL} and \code{advance_waves = FALSE}.}
+
+\item{original_only}{On an Anthropic study run, require original-only
+collection under the execution lock. The backend refuses a registered
+retry before provider activity.}
 }
 \value{
 A list with the original \code{reference}, \code{collection_backend}
@@ -109,11 +116,21 @@ pin, integer \code{exit_status}, \code{status} (\code{"ok"} or \code{"partial"})
 and public Batch status \code{data}. Exit 3 means pending or incomplete work.
 Exit 0 means the collection pass settled, including any terminal failures.
 Refusals and processing errors raise a backend command error.
+A study pass can also return a named \code{result_cut}. Save it alongside the
+preparation reference and original schedule for credential-free import.
+An Anthropic original-only pass reports no new cut while a retained
+acceptance awaits projection. Reopen the original run to recover it.
 }
 \description{
 Collect native comparative Batch jobs
 }
 \details{
+On a study run, use the intended configured credential. Collection
+without \code{advance_waves} reads accepted jobs. Supply a positive
+\code{wait_seconds} with \code{advance_waves = TRUE} to explicitly allow further
+original starts within that wait. To advance an authorized retry, repeat
+its saved \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} call with a bounded wait.
+
 This invokes one installed \verb{batch collect} command with the original
 run ID and store. JudgmentLLM verifies the original accepted job and its
 receipts and owns the wait and provider reads. Keep the original source
@@ -187,6 +204,8 @@ job is registered. Use the original reference and schedule, and keep
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
 
 Other native comparative Batch:
+\code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}},
+\code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}},
 \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
 \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}},
 \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}},

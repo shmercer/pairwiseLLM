@@ -79,7 +79,7 @@ pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
                                         allow_legacy_preparation = allow_legacy_preparation)
 }
 
-#' Recover original Anthropic comparative Batch receipts locally
+#' Recover original comparative Batch job evidence locally
 #'
 #' @param reference The original reference from [prepare_pairwise_batch()],
 #'   saved outside the execution store before submission.
@@ -87,13 +87,20 @@ pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
 #'   or the earlier `anthropic_comparative_create_proof_recovery` wheel
 #'   for compatible saved references. With `NULL`, use the discovery order in
 #'   [pairwisellm_backend()]. Verify the wheel digest at installation.
-#' @return For an unpartitioned job, the complete accepted create proof, including
+#' @return For a study Batch reference, the verified local original-job page,
+#'   aggregate counts and next job ordinal. OpenAI and Anthropic include
+#'   verified create receipts where available. Gemini reports retained
+#'   submission identity and local job state. For earlier Anthropic builds, For an unpartitioned job, the complete accepted create proof, including
 #'   `acceptance$create_receipt` and `create_proof_sha256`. For a partitioned
 #'   run, including an expanded partition with one job, a list with the
 #'   original `reference` and `create_proofs` for accepted
 #'   jobs in sealed order. Each proof names its original shard. Use
 #'   [pairwise_batch_status()] for the state of each job.
-#' @details Use this after losing a submit reply for an original ordinary
+#' @details Study recovery opens local job evidence with no credential handoff.
+#'   Run collection separately with the original configured credential to read
+#'   accepted jobs and project retained receipts when required.
+#'
+#' Use this after losing a submit reply for an original ordinary
 #'   Anthropic Messages comparative Batch. The verified installed console
 #'   reads the original run, preparation seal, shard and committed receipt
 #'   using `batch create-proof`. Recovery can succeed before local Batch
@@ -114,10 +121,16 @@ pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
 #' @export
 recover_pairwise_batch_receipt <- function(reference, executable = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
+  pin <- read_backend_pin()
+  if (pairwise_is_study_batch(ref, pin)) {
+    status <- pairwise_batch_status(ref, executable)
+    jobs <- status$data$original_jobs
+    return(list(reference = ref, original_jobs = jobs, batch = status$data$batch,
+      next_job_ordinal = pairwise_study_job_cursor(status$data)))
+  }
   if (!pairwise_is_anthropic_batch(ref)) {
     pairwise_config_error("reference", "supply an original Anthropic Messages comparative Batch reference")
   }
-  pin <- read_backend_pin()
   legacy <- "anthropic_comparative_create_proof_recovery"
   roles <- pairwise_anthropic_batch_roles(pin, ref, if (!is.null(pin[[legacy]])) legacy)
   if (!length(roles)) {
@@ -239,13 +252,18 @@ pairwise_verify_anthropic_original_cut <- function(audit, manifest) {
 
 pairwise_verify_anthropic_cut_scope <- function(audit, manifest, include_retries) {
   if (!include_retries) return(pairwise_verify_anthropic_original_cut(audit, manifest))
+  pairwise_verify_batch_cut_scope(audit, manifest, TRUE, "Anthropic")
+}
+
+pairwise_verify_batch_cut_scope <- function(audit, manifest, include_retries, provider) {
+  if (!include_retries) return(pairwise_verify_original_cut(audit, manifest, provider))
   files <- c("jobs.jsonl", "members.jsonl")
   counts <- c(manifest$batch_shard_count, manifest$batch_member_count)
   for (i in seq_along(files)) {
     entries <- Filter(function(x) identical(x[["name"]], files[[i]]), audit$files)
     if (length(entries) != 1L || !pairwise_batch_count(entries[[1L]][["rows"]]) ||
         entries[[1L]][["rows"]] <= counts[[i]]) {
-      pairwise_batch_import_error("cumulative Anthropic jobs and members")
+      pairwise_batch_import_error(paste("cumulative", provider, "jobs and members"))
     }
   }
 }

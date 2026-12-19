@@ -1,5 +1,13 @@
 # pairwiseLLM (development version)
 
+* Use the shared JudgmentLLM study Batch wheel for ordinary OpenAI Responses,
+  Anthropic Messages and Gemini Developer comparative jobs from one saved
+  reference. JudgmentLLM handles job limits, waves and bounded waits. Save
+  named partial, original and cumulative results for offline reopening.
+  OpenAI and Anthropic support explicit eligible retry. Gemini Developer
+  supports retry inspection while production dispatch awaits qualification
+  (#352, #397).
+
 * Support explicit untimed expiration retry on larger Anthropic Messages
   comparative Batch runs using the reviewed JudgmentLLM #276 wheel and the
   opt-in `anthropic_comparative_large_input_retry` pin. Save and reopen the

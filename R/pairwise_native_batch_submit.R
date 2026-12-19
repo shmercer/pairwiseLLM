@@ -21,6 +21,8 @@
 #' @param pairs The original scientific schedule, required for Anthropic
 #'   Messages and configured Gemini Developer. Its row order, occurrence IDs, presentation and lineage must
 #'   match the saved preparation.
+#' @param progress Show study Batch submission progress. The default uses
+#'   interactive POSIX progress when supported.
 #' @return A list with the original `reference`, verified `submission_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`,
 #'   and public Batch status `data`. For a single accepted job, read
@@ -29,7 +31,13 @@
 #'   on exit 3. Single-job Anthropic returns `data$create_proof` with the
 #'   complete receipt and its commitment. Save it with the original
 #'   reference and schedule. Exit 3 preserves an unresolved outcome.
-#' @details This explicitly invokes the installed `batch submit` once on
+#' @details On the shared study wheel, supply the saved reference and use the
+#'   intended configured credential. The same call starts the first job of
+#'   a single- or multi-job run. The backend verifies the sealed preparation
+#'   and journals the operation. Use [recover_pairwise_batch_receipt()] after
+#'   an interruption.
+#'
+#' This explicitly invokes the installed `batch submit` once on
 #'   Linux for an original OpenAI Responses preparation with
 #'   `"gpt-6-luna"` or `"gpt-6.1-terra"`, or for a bounded Anthropic Messages
 #'   preparation with `"claude-haiku-5-5"` or `"claude-sonnet-5-5"`, or
@@ -79,10 +87,13 @@
 #' @seealso [prepare_pairwise_batch()], [pairwise_batch_status()]
 #' @family native comparative Batch
 #' @export
-submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
+submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL, progress = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   anthropic <- pairwise_is_anthropic_batch(ref)
   pin <- read_backend_pin()
+  if (pairwise_is_study_batch(ref, pin)) {
+    return(pairwise_study_batch_control(ref, executable, "submit", pairs, progress = progress))
+  }
   gemini <- pairwise_is_ordinary_gemini_batch(ref, pin)
   openai_role <- pairwise_openai_batch_role(ref, pin)
   waves <- pairwise_openai_waves_reference(ref, pin)

@@ -1,0 +1,278 @@
+pairwise_study_batch_role <- "comparative_study_batch"
+
+pairwise_is_study_batch <- function(ref, pin) {
+  !is.null(pin[[pairwise_study_batch_role]]) &&
+    identical(ref$backend, pin[[pairwise_study_batch_role]])
+}
+
+pairwise_study_batch_backend <- function(executable, pin, probe = FALSE) {
+  role <- pairwise_study_batch_role
+  if (probe) {
+    if (is.null(pin[[role]])) return(NULL)
+    executable <- find_backend_executable(executable)
+    report <- probe_backend_identity(executable)
+    if (!identical(report$data[["package_payload_sha256"]], pin[[role]]$package_payload_sha256)) return(NULL)
+  }
+  pairwise_check_batch_backend_identity(executable, pin, role, "study-scale comparative Batch")
+}
+
+pairwise_study_output_cap <- function(settings) {
+  backend_json_object(settings) && pairwise_batch_count(settings[["max_output_tokens"]]) &&
+    settings$max_output_tokens > 0L
+}
+
+pairwise_study_batch_options <- function(options, provider) {
+  # Supplying the documented default keeps small OpenAI jobs on the same
+  # wave seal as larger runs. The backend still chooses its account policy.
+  if (provider == "openai" && !length(options)) options$max_job_requests <- 5000L
+  queue <- intersect(names(options), c("queue_input_tokens", "queue_utilization_percent"))
+  if (length(queue) && provider != "openai") {
+    pairwise_config_error(queue[[1L]], "queue overrides apply to OpenAI Responses Batch")
+  }
+  limits <- c(max_job_requests = 100000, max_job_input_bytes = 256000000,
+              queue_input_tokens = 2^53 - 1, queue_utilization_percent = 100)
+  vapply(names(options), function(name) {
+    value <- options[[name]]
+    if (!pairwise_batch_count(value) || value < 1 || value > limits[[name]]) {
+      pairwise_config_error(name, sprintf("supply a whole number from 1 to %.0f", limits[[name]]))
+    }
+    paste0("--", gsub("_", "-", name, fixed = TRUE), "=", sprintf("%.0f", value))
+  }, "", USE.NAMES = FALSE)
+}
+
+pairwise_study_batch_prepare <- function(backend, args, run_id, progress) {
+  if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
+  stream <- pairwise_batch_progress_enabled(progress, backend$executable)
+  process <- run_backend_process(backend$executable,
+    c("batch", "prepare", args, if (stream) "--progress-jsonl"),
+    timeout = 600, max_stdout_bytes = 8L * 1024L * 1024L,
+    stderr_callback = if (stream) pairwise_batch_progress_reader())
+  report <- parse_backend_control(process$stdout, "batch prepare")
+  if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
+    pairwise_backend_command_error("batch prepare", process$status, report$error$category)
+  }
+  if (!identical(report$run_id, run_id)) pairwise_native_batch_error("the prepared study run ID")
+  report
+}
+
+pairwise_study_batch_target <- function(ref, backend, offset = NULL) {
+  args <- pairwise_native_batch_args(ref)
+  if (!is.null(offset)) {
+    offset <- pairwise_value(offset, "integer", "original_job_offset")
+    if (offset < 0L) pairwise_config_error("original_job_offset", "supply a nonnegative job ordinal")
+  }
+  status <- pairwise_batch_query(backend, c("batch", "status"),
+    c(args, if (!is.null(offset)) paste0("--original-job-offset=", offset)),
+    ref$run_id, pairwise_native_batch_error)
+  if (!identical(status$data[["source_manifest_sha256"]], ref$source_manifest_sha256)) {
+    pairwise_native_batch_error("the preparation seal in the study Batch status")
+  }
+  directory <- pairwise_native_batch_directory(status, ref$store)
+  source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
+  manifest <- source$manifest
+  pairwise_verify_native_batch_manifest(manifest, ref$kind, study = TRUE)
+  pairwise_verify_native_batch_status(status, manifest)
+  crosswalk <- pairwise_batch_file_crosswalk(backend, args, ref$run_id, directory,
+    ref$source_manifest_sha256, error = pairwise_native_batch_error)
+  links <- pairwise_batch_links(crosswalk, NULL, backend$schemas$batch_crosswalk,
+    ref$source_manifest_sha256)
+  pairwise_verify_native_batch_crosswalk(crosswalk, manifest, ref)
+  pairwise_verify_study_jobs(status, manifest, links, offset %||% 0L)
+  list(args = args, directory = directory, manifest = manifest,
+       status = list(reference = ref, run_status = status$run_status, data = status$data,
+                     crosswalk = links))
+}
+
+pairwise_verify_study_jobs <- function(report, manifest, links, offset = 0L) {
+  fail <- function() pairwise_native_batch_error("the study Batch job page and original receipts")
+  provider <- manifest$generation$provider
+  data <- report$data
+  jobs <- data[["original_jobs"]]
+  capacity <- data[[paste0(provider, "_capacity")]]
+  n <- manifest$batch_shard_count
+  original <- Filter(function(link) identical(link$attempt_number, 1L), links)
+  shard_ids <- unique(vapply(original, `[[`, "", "shard_id"))
+  if (!backend_json_object(capacity) || !identical(capacity$original_job_count, n) ||
+      length(shard_ids) != n || !pairwise_batch_array(jobs) || offset > n ||
+      length(jobs) > n - offset || (offset < n && !length(jobs))) fail()
+  end <- offset + length(jobs)
+  cursor <- if (end < n) end
+  if (!identical(capacity[["next_job_ordinal"]], cursor)) fail()
+
+  if (provider == "gemini" && (!identical(capacity$backend, "developer") ||
+      !pairwise_batch_count(capacity$accepted_original_jobs) ||
+      capacity$accepted_original_jobs > n || capacity$accepted_original_jobs > data$batch$accepted_jobs)) fail()
+  accepted <- remote <- character()
+  for (i in seq_along(jobs)) {
+    job <- jobs[[i]]
+    ordinal <- offset + i - 1L
+    if (!backend_json_object(job) || !identical(job$schema_version, 1L) ||
+        !identical(job$ordinal, ordinal) || !identical(job$shard_id, shard_ids[[ordinal + 1L]])) fail()
+    if (provider == "gemini") {
+      if (!is.null(job$submission_id) && !pairwise_sha256(job$submission_id)) fail()
+      next
+    }
+    proof <- job[["acceptance"]]
+    if (identical(job$state, "accepted")) {
+      if (!backend_json_object(proof) || !identical(proof$schema_version, 1L) ||
+          !identical(proof$run_id, report$run_id) ||
+          !identical(proof$source_manifest_sha256, data$source_manifest_sha256) ||
+          !identical(proof$shard_id, job$shard_id) ||
+          !pairwise_batch_accepted_receipt(proof$create_receipt) ||
+          !identical(proof$submission_id, proof$create_receipt$instance_id) ||
+          (provider == "anthropic" && !pairwise_sha256(job$create_proof_sha256))) fail()
+      accepted <- c(accepted, proof$submission_id)
+      remote <- c(remote, proof$create_receipt$remote_id)
+    } else if (!is.null(proof) || !is.null(job[["create_proof_sha256"]])) fail()
+  }
+  if (anyDuplicated(accepted) || anyDuplicated(remote) ||
+      (provider != "gemini" && offset == 0L && end == n &&
+       data$batch$accepted_jobs > length(accepted) + data$batch$jobs - n)) fail()
+}
+
+pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
+                                          wait_seconds = NULL, poll_interval_seconds = 30,
+                                          deadline_seconds = NULL, max_result_rows = NULL,
+                                          advance_waves = FALSE, original_only = FALSE, progress = NULL) {
+  if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
+  checked <- pairwise_study_batch_backend(executable, read_backend_pin())
+  backend <- checked$backend
+  target <- pairwise_study_batch_target(ref, backend)
+  manifest <- target$manifest
+  provider <- manifest$generation$provider
+  if (!is.null(pairs)) pairwise_batch_verify_schedule(manifest, pairwise_batch_schedule(pairs))
+  if (original_only && provider != "anthropic") {
+    pairwise_config_error("original_only", "use an Anthropic Messages study Batch reference")
+  }
+  if (advance_waves && is.null(wait_seconds)) pairwise_config_error("advance_waves", "supply wait_seconds")
+  if (!is.null(deadline_seconds) && (!pairwise_number(deadline_seconds) ||
+      deadline_seconds <= 0 || deadline_seconds > 86400)) {
+    pairwise_config_error("deadline_seconds", "supply a positive pass deadline of at most 86,400 seconds")
+  }
+  stream <- pairwise_batch_progress_enabled(progress, backend$executable)
+  if (stream && action != "collect") message(sprintf("Batch: %s the original run.",
+    if (action == "submit") "submitting" else "resuming"))
+  args <- c("batch", action, target$args,
+    if (provider == "gemini") paste0("--gemini-developer-seal=", ref$source_manifest_sha256),
+    if (original_only) "--original-only",
+    if (advance_waves) "--advance-waves",
+    if (!is.null(wait_seconds)) c("--wait", "--wait-seconds", pairwise_encode_json(wait_seconds),
+      "--poll-interval-seconds", pairwise_encode_json(poll_interval_seconds)),
+    if (!is.null(deadline_seconds)) c("--deadline-seconds", pairwise_encode_json(deadline_seconds)),
+    if (!is.null(max_result_rows)) paste0("--max-result-rows=", max_result_rows),
+    if (stream && action == "collect") "--progress-jsonl")
+  timeout <- max(60, (wait_seconds %||% deadline_seconds %||% 30) + 30)
+  lost <- function(e) {
+    stop(errorCondition(
+      "The Batch response is unavailable. Inspect or recover the saved run before continuing.",
+      class = "pairwisellm_batch_study_response_lost", reference = ref, action = action))
+  }
+  process <- tryCatch(run_backend_process(backend$executable, args, timeout = timeout,
+    openai_key = if (provider == "openai") pairwise_batch_openai_key(),
+    anthropic_key = if (provider == "anthropic") pairwise_batch_key("ANTHROPIC_API_KEY"),
+    anthropic_wave = provider == "anthropic",
+    gemini_env = if (provider == "gemini") pairwise_gemini_batch_env(),
+    stderr_callback = if (stream && action == "collect") pairwise_batch_progress_reader()),
+    pairwisellm_backend_process_error = lost)
+  command <- paste("batch", action)
+  report <- tryCatch(pairwise_native_batch_control(process, command, ref, target,
+    study = TRUE, original_only = original_only), pairwisellm_invalid_backend_control = lost)
+  data <- report$data
+  result <- list(reference = ref, exit_status = process$status, status = report$status,
+    run_status = report$run_status, data = data)
+  result[[paste0(switch(action, submit = "submission", collect = "collection", resume = "resume"),
+    "_backend")]] <- checked$pin
+  if (action != "submit") {
+    result["result_cut"] <- list(if (original_only) {
+      pairwise_study_original_audit(ref, backend, report)
+    } else if (data$batch$accepted_jobs > 0L) {
+      pairwise_publish_study_cut(ref, backend)
+    })
+  }
+  if (stream) message(sprintf("Batch: %s. Accepted jobs %d/%d, members without a local result %d.",
+    report$status, data$batch$accepted_jobs, data$batch$jobs, data$batch$missing_members))
+  result
+}
+
+pairwise_study_original_audit <- function(ref, backend, report) {
+  data <- report$data
+  audit <- data[["original_audit"]]
+  fail <- function() pairwise_native_batch_error("the owned original Anthropic Batch audit")
+  capacity <- data[["anthropic_capacity"]]
+  projected <- data$batch[["accepted_jobs"]]
+  retained <- capacity[["accepted_original_jobs"]]
+  n <- capacity[["original_job_count"]]
+  page <- data[["original_jobs"]]
+  verified <- Filter(function(job) !is.null(job[["acceptance"]]), page)
+  if (!pairwise_batch_count(projected) || !pairwise_batch_count(retained) ||
+      !pairwise_batch_count(n) || !pairwise_batch_array(page) ||
+      !identical(data$batch$jobs, n) || projected > retained || retained > n ||
+      length(verified) > retained || retained > length(verified) + n - length(page)) fail()
+  recovery <- "original_wave_create_recovery_required" %in% data$collection$codes
+  unprojected <- retained > projected
+  if (unprojected || recovery) {
+    if (!unprojected || !recovery || !identical(report$status, "partial") ||
+        !isTRUE(data$batch$recovery_required) || !is.null(audit)) fail()
+    return(NULL)
+  }
+  if (projected == 0L) {
+    if (!is.null(audit)) fail()
+    return(NULL)
+  }
+  if (!backend_json_object(audit) ||
+      !setequal(names(audit), c("schema_version", "bundle_id", "audit_manifest_sha256")) ||
+      !identical(audit$schema_version, 1L) || !pairwise_sha256(audit$bundle_id) ||
+      !pairwise_sha256(audit$audit_manifest_sha256)) fail()
+  opened <- pairwise_open_study_cut(ref, backend$executable, audit$bundle_id,
+    digest = audit$audit_manifest_sha256, prepare_crosswalk = TRUE)
+  if (opened$reference$scope != "original") fail()
+  jobs <- pairwise_batch_jsonl(opened$bundle, "jobs.jsonl", project = function(job) {
+    list(shard_id = job$preparation$shard_id, submission_id = job$submission_id, remote_id = job$remote_id)
+  })
+  accepted <- Filter(function(job) !is.null(job$remote_id), jobs)
+  expected <- lapply(verified, function(job) {
+    list(shard_id = job$shard_id, submission_id = job$acceptance$submission_id,
+         remote_id = job$acceptance$create_receipt$remote_id)
+  })
+  visible <- vapply(page, `[[`, "", "shard_id")
+  actual <- Filter(function(job) job$shard_id %in% visible, accepted)
+  if (length(accepted) != projected || !identical(actual, expected)) fail()
+  opened$reference
+}
+
+
+pairwise_study_job_cursor <- function(data) {
+  capacity <- data[c("openai_capacity", "anthropic_capacity", "gemini_capacity")]
+  for (entry in capacity) {
+    if (!is.null(entry)) return(entry[["next_job_ordinal"]])
+  }
+  NULL
+}
+
+#' Make a fixed comparative Batch schedule
+#'
+#' @param pairs A data frame with character `ID1` and `ID2` columns in
+#'   original order, for example a selection from [make_pairs()].
+#' @param criteria A data frame with character `trait_id`, `name` and
+#'   `description` columns, also supplied to [pairwise_spec()].
+#' @param repetitions A positive whole number of presentations per fixed pair.
+#' @param include_reversals Add the reversed presentation after each repetition.
+#' @return A tibble of scheduled comparative occurrences. Supply it to
+#'   [write_pairwise_pairs()], [prepare_pairwise_batch()] and
+#'   [import_pairwise_batch_results()].
+#' @details Each supplied pair has its own identity. Rows follow the supplied
+#'   pair order, then repetition, base before reversal, then criterion order.
+#' @family native comparative Batch
+#' @export
+make_pairwise_batch_schedule <- function(pairs, criteria, repetitions = 1L,
+                                         include_reversals = FALSE) {
+  schedule <- pairwise_fixed_decisions(pairs, criteria, repetitions, include_reversals)$pairs
+  schedule$source_presentation_id <- NULL
+  schedule$original_order <- unname(schedule$original_order)
+  schedule$presented_order <- unname(schedule$presented_order)
+  base <- schedule$repetition_index == 0L & !schedule$is_reversal
+  source <- match(schedule$source_pair_uid, schedule$source_pair_uid[base])
+  schedule$source_pair_uid <- schedule$pair_uid[base][source]
+  schedule$source_pair_uid[base] <- NA_character_
+  schedule
+}

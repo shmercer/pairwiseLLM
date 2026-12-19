@@ -4,7 +4,12 @@
 \alias{submit_pairwise_batch}
 \title{Submit or recover an ordinary native comparative Batch job}
 \usage{
-submit_pairwise_batch(reference, executable = NULL, pairs = NULL)
+submit_pairwise_batch(
+  reference,
+  executable = NULL,
+  pairs = NULL,
+  progress = NULL
+)
 }
 \arguments{
 \item{reference}{The original reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}},
@@ -30,6 +35,9 @@ Use the JudgmentLLM #274 pin \code{openai_comparative_expanded_waves} or
 \item{pairs}{The original scientific schedule, required for Anthropic
 Messages and configured Gemini Developer. Its row order, occurrence IDs, presentation and lineage must
 match the saved preparation.}
+
+\item{progress}{Show study Batch submission progress. The default uses
+interactive POSIX progress when supported.}
 }
 \value{
 A list with the original \code{reference}, verified \code{submission_backend}
@@ -45,6 +53,12 @@ reference and schedule. Exit 3 preserves an unresolved outcome.
 Submit or recover an ordinary native comparative Batch job
 }
 \details{
+On the shared study wheel, supply the saved reference and use the
+intended configured credential. The same call starts the first job of
+a single- or multi-job run. The backend verifies the sealed preparation
+and journals the operation. Use \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}} after
+an interruption.
+
 This explicitly invokes the installed \verb{batch submit} once on
 Linux for an original OpenAI Responses preparation with
 \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"}, or for a bounded Anthropic Messages
@@ -98,6 +112,8 @@ with the original schedule and selected result cut to admit scientific evidence.
 
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
+\code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}},
+\code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}},
 \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
 \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}},
 \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}

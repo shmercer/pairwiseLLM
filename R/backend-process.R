@@ -86,7 +86,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     stopifnot(is.null(openai_key), is.null(anthropic_key), !openai_batch_keyring,
               ((identical(args[1:2], c("runs", "start")) &&
                 any(grepl("^--preparation-seal=[0-9a-f]{64}$", args))) ||
-               (identical(args[1], "batch") && args[2] %in% c("submit", "collect") &&
+               (identical(args[1], "batch") && args[2] %in% c("submit", "collect", "resume") &&
                 any(grepl("^--gemini-developer-seal=[0-9a-f]{64}$", args)))),
               is.character(gemini_env), !anyNA(gemini_env), !anyDuplicated(names(gemini_env)),
               !is.null(names(gemini_env)),

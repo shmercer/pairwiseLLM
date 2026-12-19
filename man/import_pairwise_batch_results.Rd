@@ -17,11 +17,11 @@ import_pairwise_batch_results(
   backend_pin = c("default", "openai_comparative_ordinary",
     "anthropic_comparative_ordinary", "anthropic_comparative_expiration_retry",
     "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
-    "anthropic_comparative_large_input_waves",
-    "anthropic_comparative_large_input_retry",
+    "anthropic_comparative_large_input_waves", "anthropic_comparative_large_input_retry",
     "anthropic_comparative_partitioned_retry", "anthropic_comparative_portable_retry",
     "anthropic_comparative_wave_wait", "anthropic_comparative_retry_wait",
     "anthropic_comparative_retry_wait_274", "openai_comparative_original_waves",
+
     "openai_comparative_wave_wait", "openai_comparative_wave_retry",
     "openai_comparative_partitioned_retry", "openai_comparative_portable_retry",
     "openai_comparative_retry_wait", "openai_comparative_expanded_waves"),
@@ -98,7 +98,8 @@ with the reader recorded when you verified it.}
 \item{reference}{The saved preparation reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}.}
 
 \item{result_cut}{The separate saved result-cut reference returned by
-\code{verify_pairwise_batch_result_cut()}. Supply both references by name with
+\code{verify_pairwise_batch_result_cut()} or a study Batch control.
+Supply both references by name with
 the original R schedule to reopen an exact cut. For an Anthropic run on
 an original-wave pin or an OpenAI run on \code{openai_comparative_expanded_waves},
 omit \code{result_cut} to publish and import the current partial or final audit
@@ -131,6 +132,10 @@ bundle ID, exact audit manifest digest and reviewed installed reader identity.
 Import a sealed JudgmentLLM comparative Batch result cut
 }
 \details{
+Study imports can reopen original, partial or cumulative cuts using
+their saved references offline. With just a study reference, the function
+publishes a current cut from local evidence.
+
 With \code{reference} and \code{result_cut}, import reopens that exact audit
 and its existing crosswalk using the reviewed result reader. Both verification
 and import read the execution store without changing it. A missing crosswalk
