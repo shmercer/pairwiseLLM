@@ -1,5 +1,7 @@
 # Gemini Batch: a writing comparison in RStudio
 
+For a new run on the common wheel, see [Study Batch with OpenAI, Anthropic or Gemini Developer](#study-batch-with-openai-anthropic-or-gemini-developer). The walkthrough below uses the earlier Gemini V19 build.
+
 This example starts with invented writings and three presentations: the original pair, its reversal, and a repeat. Find the installed file with `system.file("examples", "study-handoff", "walkthrough.R", package = "pairwiseLLM")`. Copy `walkthrough.R` into an RStudio project, edit the writings, criterion and schedule, then run it in a fresh R session. It creates a new local folder and an exact prepared preview. Sourcing the file does not submit or collect a job. It also prints model-ready rows for explicitly invented judgments; these are not provider results or coverage of a collected run. Choose a new folder each time you change the inputs; keep the original folder and its contents in place afterwards. If you change `study_dir` in the script, use that same chosen path in every later block, including when reopening the study in a fresh session.
 
 Use an installation with the `gemini_comparative_batch_stream` role. Run `library(pairwiseLLM); check_setup(provider = "gemini", details = TRUE)` to check. See the [installation notes](../../judgmentllm-compatibility.json) and [detailed troubleshooting](troubleshooting.md). The troubleshooting page also describes the separate older path using `prepare-comparative.R` and `export-comparative.R`; those scripts are not needed for this walkthrough. The preview is available during offline preparation, before submission. This route does not provide a separate rendered-only Gemini Batch preview. When availability is `exact`, the printed prompt and request body show the prepared initial request. Check the order and criterion before continuing.
@@ -68,3 +70,102 @@ pairwise_request_usage_summary(usage)
 ```
 
 For a fresh session, load `saved` as above, read `cut <- readRDS(file.path(study_dir, "result-cut.rds"))`, and rerun the import and analysis lines. Review gaps before modeling: a settled job can contain failures. Usage can be unavailable; count one snapshot per run to avoid counting an attempt twice. The writings are invented; this example does not establish scientific validity or qualify live provider behavior. See the [Data and Prompts article](https://shmercer.github.io/pairwiseLLM/articles/data-and-prompts.html) for analysis.
+
+## Study Batch with OpenAI, Anthropic or Gemini Developer
+
+Use the common reviewed JudgmentLLM study Batch wheel. Restart R and run
+`pairwiseLLM::check_setup(details = TRUE)`. Its build roles should include
+`comparative_study_batch`. The same installed console prepares and runs all
+three routes.
+
+Source [native-batch.R](native-batch.R) and call
+`prepare_native_comparisons("my-writing-study", "anthropic")` to seal four
+synthetic occurrences without contacting a provider. The helper saves the
+original reference and schedule to `prepared.rds`. It uses one original
+pair, two repetitions and both presentation orders. Edit its inputs and
+criterion for your study. Optional `max_job_requests = 2L` demonstrates a
+two-job preparation. Routine studies can use the backend defaults.
+
+Configure the intended provider credential in R before choosing to submit.
+Use `OPENAI_API_KEY` for Responses, `ANTHROPIC_API_KEY` for Messages, or
+`GOOGLE_API_KEY` or `GEMINI_API_KEY` for Gemini Developer. Submission and
+explicit advancement may incur charges. These calls are separate from the
+offline script.
+
+```r
+library(pairwiseLLM)
+s <- readRDS("my-writing-study/prepared.rds")
+pairwise_batch_status(s$reference)
+# Choose this call when ready to submit the original job.
+# submit_pairwise_batch(s$reference)
+# Read accepted jobs without starting more.
+# partial <- collect_pairwise_batch(s$reference, wait_seconds = 60)
+# Explicitly allow further original jobs during the same bounded wait.
+# original <- collect_pairwise_batch(s$reference, wait_seconds = 120,
+#                                    advance_waves = TRUE)
+```
+
+An interrupted command leaves the original store in place. In a new session,
+use `recover_pairwise_batch_receipt(s$reference)` for local recovery evidence.
+Use `collect_pairwise_batch()` with the original credential to read accepted
+jobs, or opt into advancement when ready. Use an Anthropic
+`original_only = TRUE` pass when you need its locked original-only audit.
+Save the `result_cut` returned by each completed pass whose snapshot you want
+to keep. If receipt recovery is pending, recover and collect again for a new cut.
+
+```r
+# saveRDS(original$result_cut, "my-writing-study/original-cut.rds")
+# cut <- readRDS("my-writing-study/original-cut.rds")
+# results <- import_pairwise_batch_results(s$pairs, reference = s$reference, result_cut = cut)
+# pairwise_batch_coverage(results)
+# pairwise_request_usage(results)
+# build_bt_data(results$model)
+```
+
+An accepted job can still be awaiting output. Use coverage for planned versus
+admitted comparisons and usage for physical attempts. Reopening a saved cut
+requires no provider credential and preserves its original scientific outcome.
+
+After the original jobs settle, use `retry_pairwise_batch(s$reference, cut,
+inspect = TRUE)` to see verified retry eligibility. On OpenAI or Anthropic,
+save the original cut and the exact `pair_uid` selection before calling
+`retry_pairwise_batch(s$reference, cut, pair_uids = selected, wait_seconds = 120)`.
+Omit `pair_uids` for all eligible occurrences. Repeat the same call with the
+saved selection to advance an authorized retry after a restart. Save its
+`cumulative_cut` separately and reopen it using the original preparation
+reference. Gemini Developer retry inspection is available. Dispatch awaits
+provider qualification.
+
+### Inspect gaps and export a study table
+
+Use the same reference and saved cut for the full planned schedule and a
+physical-attempt ledger. This is a local read. To inspect a cumulative cut
+with current eligibility information, also supply the saved original cut as
+`original_cut`. In scripts set `quiet = FALSE` for a count of successful,
+failed, unresolved and retry-eligible physical attempts.
+
+```r
+# report <- inspect_pairwise_batch(s$pairs, s$reference, cut, quiet = FALSE)
+# gaps <- subset(report$comparisons, !admitted)
+# failed <- subset(report$attempts, outcome == "terminal_failure")
+# merge(gaps, failed, by = "pair_uid", all.x = TRUE, sort = FALSE)
+# study_table <- report$comparisons
+# study_table$presented_order <- vapply(study_table$presented_order,
+#   paste, collapse = " > ", FUN.VALUE = character(1))
+# study_table$original_order <- vapply(study_table$original_order,
+#   paste, collapse = " > ", FUN.VALUE = character(1))
+# write.csv(study_table, "my-writing-study/comparison-outcomes.csv", row.names = FALSE)
+# write.csv(report$attempts, "my-writing-study/request-attempts.csv", row.names = FALSE)
+```
+
+Join comparison rows to your essays by `left_item_id` and `right_item_id` and
+to your criterion table by `trait_id`. Retain comparisons without an admitted
+judgment in the study table. Report how many comparisons are missing and how
+you account for missingness in analysis. Review pending or uncertain jobs
+using the same saved run. A terminal Gemini code 13 or 14 can be visible as a
+verified candidate while production retry remains gated. Any separately
+approved scoring run needs its own recorded design and provenance.
+
+The public audit exposes structured and screened codes where available.
+Provider message text can be unavailable. The diagnostic column describes the
+verified local state without copying raw provider text.

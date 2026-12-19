@@ -19,14 +19,19 @@ prepare_pairwise_batch(
     "openai_comparative_expanded_waves", "anthropic_comparative_expiration_retry",
     "anthropic_comparative_original_waves", "anthropic_comparative_expanded_waves",
     "anthropic_comparative_large_input_waves",
-    "anthropic_comparative_large_input_retry",
-    "anthropic_comparative_partitioned_retry",
+
+    "anthropic_comparative_large_input_retry", "anthropic_comparative_partitioned_retry",
     "anthropic_comparative_portable_retry", "anthropic_comparative_wave_wait",
     "anthropic_comparative_retry_wait", "anthropic_comparative_retry_wait_274",
-    "gemini_comparative_batch_stream")
+    "gemini_comparative_batch_stream", "comparative_study_batch"),
+  max_job_requests = NULL,
+  max_job_input_bytes = NULL,
+  queue_input_tokens = NULL,
+  queue_utilization_percent = NULL,
+  progress = NULL
 )
 
-pairwise_batch_status(reference, executable = NULL)
+pairwise_batch_status(reference, executable = NULL, original_job_offset = NULL)
 }
 \arguments{
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for RunSpec V3 with mode \code{"batch_native"}.
@@ -36,8 +41,10 @@ mechanism \code{"openai.responses.text.format"}, or \code{"claude-haiku-5-5"} or
 \code{"anthropic.messages.output_config.format"}, or \code{"gemini-3.5-flash-lite"}
 or \code{"gemini-3.8-flash"} on Gemini Developer \code{"models.generate_content"}
 with mechanism \code{"gemini.generate_content.response_json_schema"}. Supply a
-criteria document and a custom template file, explicit \code{"native"} output,
-cache \code{"off"} and independent forced choices. Use a 2,048-token cap for
+criteria data frame or document, explicit \code{"native"} output,
+cache \code{"off"} and independent forced choices. With the shared study wheel
+use the \code{"pairwise_forced_choice"} preset or your own template and set an
+explicit output cap. Use a 2,048-token cap for
 offline preparation and the ordinary OpenAI route. The ordinary Anthropic
 pin accepts 1 to 2,048 output tokens and optional adaptive reasoning with
 effort \code{"low"}, \code{"medium"}, \code{"high"}, \code{"xhigh"} or \code{"max"}. Leave
@@ -59,7 +66,9 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
-\item{backend_pin}{Use \code{"openai_comparative_ordinary"} to prepare a
+\item{backend_pin}{Omit for automatic discovery of the shared study Batch
+wheel, or explicitly select it with \code{"comparative_study_batch"}.
+For earlier routes, use \code{"openai_comparative_ordinary"} to prepare a
 single-shard Linux OpenAI Responses run for \code{"gpt-6-luna"} or
 \code{"gpt-6.1-terra"}. Use \code{"anthropic_comparative_ordinary"} for one
 Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
@@ -126,8 +135,21 @@ Expanded #259 partitions use wave receipts even when there is only one job.
 Per-job collection verifies records up to 64 KiB and a result source up
 to 32 MiB for expanded seals or 1,769,472 bytes for pilot seals.}
 
+\item{max_job_requests, max_job_input_bytes}{Optional positive whole-number
+targets per physical job. The study backend applies the sealed provider,
+byte and queue limits and reports effective limits in \code{data}.}
+
+\item{queue_input_tokens, queue_utilization_percent}{Optional OpenAI model
+queue limit and the share (1 to 100 percent) to use for planning.}
+
+\item{progress}{Show study Batch preparation progress. The default shows
+progress interactively on POSIX. Use \code{FALSE} for quiet scripts.}
+
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
+
+\item{original_job_offset}{Optional study Batch job ordinal for the next
+status page. Use the cursor from the previous response's capacity summary.}
 }
 \value{
 A list with the versioned \code{reference}, the backend's \code{run_status}
@@ -139,6 +161,11 @@ the SHA-256 commitments for the original schedule and crosswalk.
 Prepare and inspect a native comparative Batch locally
 }
 \details{
+For the shared study wheel, see the editable
+\code{system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM")}
+script. Use \code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}} for a fixed study with
+repetitions and reversed presentations.
+
 For an editable Anthropic comparative example, open
 \code{system.file("examples", "anthropic-comparative", "README.md", package = "pairwiseLLM")}.
 Its R script covers preparation, collection, recovery and reporting.

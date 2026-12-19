@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_native_batch_retry.R
 \name{retry_pairwise_batch}
 \alias{retry_pairwise_batch}
-\title{Inspect or retry verified comparative Batch expirations}
+\title{Inspect or retry eligible comparative Batch failures}
 \usage{
 retry_pairwise_batch(
   reference,
@@ -16,7 +16,11 @@ retry_pairwise_batch(
 )
 }
 \arguments{
-\item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} with
+\item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}.
+The shared study wheel supports OpenAI Responses expirations and
+Anthropic Messages expirations or verified server errors. Gemini Developer
+supports inspection; production retry requires provider qualification.
+For historical runs, use
 \code{backend_pin = "openai_comparative_partitioned_retry"},
 \code{"openai_comparative_portable_retry"}, \code{"openai_comparative_wave_retry"},
 \code{"openai_comparative_retry_wait"}, \code{"openai_comparative_expanded_waves"},
@@ -25,16 +29,21 @@ retry_pairwise_batch(
 \code{"anthropic_comparative_retry_wait_274"}, \code{"anthropic_comparative_expiration_retry"},
 or \code{"anthropic_comparative_large_input_retry"}.}
 
-\item{result_cut}{The saved original cut from \code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
-Inspection can use an original partial cut. Dispatch requires an original
-cut saved after all original jobs settle. Use this same cut for recovery.}
+\item{result_cut}{The saved original cut from \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} or
+\code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
+Inspection can use an original partial cut. A study cut without the
+evidence required by the original route reports unavailable eligibility.
+Dispatch requires an original cut saved after all jobs settle. Use this
+same cut for recovery.}
 
 \item{pair_uids}{Optional distinct occurrence IDs from the original schedule
 (\code{pairs$pair_uid}). Omit to retry all currently eligible original requests.
 Supply only eligible occurrences for a selected retry. Omit for inspection.
 The large-input #276 retry pin requires an explicit selection for dispatch.
 With a JudgmentLLM #265, #266, #272, #273, #274 or #276 portable retry pin, an explicit selection can
-contain up to 16,384 occurrences, subject to the run's sealed limits.}
+contain up to 16,384 occurrences, subject to the run's sealed limits.
+The shared study wheel uses the sealed original member count as the
+explicit selector ceiling.}
 
 \item{inspect}{Set to \code{TRUE} for credential-free, read-only inspection.}
 
@@ -42,7 +51,8 @@ contain up to 16,384 occurrences, subject to the run's sealed limits.}
 record, or the reviewed #279 console for timed continuation of a larger
 #276 retry. With \code{NULL}, use discovery in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
-\item{timeout}{Positive retry subprocess timeout in seconds. The default
+\item{timeout}{Positive subprocess timeout in seconds, applied to each
+inspection page or dispatch invocation. The default
 allows at least 30 seconds beyond a requested backend wait.}
 
 \item{create_proof}{Optional saved original Anthropic proof from submission
@@ -55,7 +65,9 @@ seconds. Continue a registered multi-job OpenAI Responses retry with
 JudgmentLLM #272 or #274, or a registered multi-job Anthropic Messages retry
 on Pop!_OS with JudgmentLLM #273 or #274. With #279, continue an explicitly
 selected retry registered by #276 as one follow-up job on an original
-wave seal above 4 MiB per job. Omit for inspection and initial registration.}
+wave seal above 4 MiB per job. Omit for inspection and initial registration.
+On study runs, supply a wait on the first call or on an identical saved
+selection to continue and collect its authorized follow-ups.}
 }
 \value{
 Inspection returns one row per original occurrence with the criterion,
@@ -76,11 +88,20 @@ in order and the accepted and successful request counts are cumulative.
 With \code{wait_seconds}, \code{status = "ok"} means the selection has verified
 terminal collection. A partial response can include all create receipts
 while results are still pending. Terminal collection can include failures.
+Study dispatch can return \code{cumulative_cut} for original and retry attempts.
+An empty eligible set returns \code{status = "no_eligible"} without dispatch.
 }
 \description{
-Inspect or retry verified comparative Batch expirations
+Inspect or retry eligible comparative Batch failures
 }
 \details{
+Study inspection uses bounded UID-file queries on the same saved
+cut for OpenAI and Anthropic. Gemini candidate inspection uses the pinned
+console's bounded control reply. The backend verifies cut-bound failure evidence and checks current
+restrictions such as a registered retry. Pages can observe changes in
+those restrictions. Dispatch verifies current eligibility under backend
+ownership before starting work.
+
 Use the ordinary Linux Luna or Terra Responses route and original
 \code{OPENAI_API_KEY} for dispatch. Keep the original store, configuration and
 sources. After an expiration, a plain wait can stop before polling a later
@@ -148,6 +169,8 @@ Publish and save a new cut for the combined evidence.
 
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
+\code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}},
+\code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}},
 \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}},
 \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}},
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}

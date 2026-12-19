@@ -14,11 +14,20 @@
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
 #' @param pairs Original scientific schedule, required for Anthropic Messages.
+#' @param original_only Require Anthropic study original work under the
+#'   backend's original-only guard. A registered retry causes a refusal.
+#' @param progress Show study Batch resume progress. The default uses
+#'   interactive POSIX progress when supported.
 #' @return A list with the original `reference`, the `resume_backend` pin,
 #'   integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 leaves work pending. Read
 #'   `data$original_jobs` for each sealed job's state and any create receipt.
-#' @details Start the first wave with [submit_pairwise_batch()]. Set the
+#' @details The shared study wheel also accepts the saved Gemini Developer
+#'   reference. For a bounded wait that can start further original jobs,
+#'   use [collect_pairwise_batch()] with `wait_seconds` and `advance_waves = TRUE`.
+#'   A study response can include a named `result_cut`.
+#'
+#' Start the first wave with [submit_pairwise_batch()]. Set the
 #'   original `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in the R environment
 #'   before resuming. This
 #'   function explicitly invokes one installed `batch resume` command.
@@ -39,9 +48,16 @@
 #' @seealso [submit_pairwise_batch()], [pairwise_batch_status()], [collect_pairwise_batch()]
 #' @family native comparative Batch
 #' @export
-resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL) {
+resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL,
+                                  original_only = FALSE, progress = NULL) {
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
+  original_only <- pairwise_value(original_only, "logical", "original_only")
+  if (pairwise_is_study_batch(ref, pin)) {
+    return(pairwise_study_batch_control(ref, executable, "resume", pairs,
+      original_only = original_only, progress = progress))
+  }
+  if (original_only) pairwise_config_error("original_only", "use an Anthropic study Batch reference")
   role <- pairwise_anthropic_reference_wave_role(ref, pin)
   anthropic <- !is.null(role)
   if (anthropic) {

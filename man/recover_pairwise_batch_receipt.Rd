@@ -2,7 +2,7 @@
 % Please edit documentation in R/pairwise_native_batch_anthropic.R
 \name{recover_pairwise_batch_receipt}
 \alias{recover_pairwise_batch_receipt}
-\title{Recover original Anthropic comparative Batch receipts locally}
+\title{Recover original comparative Batch job evidence locally}
 \usage{
 recover_pairwise_batch_receipt(reference, executable = NULL)
 }
@@ -16,7 +16,10 @@ for compatible saved references. With \code{NULL}, use the discovery order in
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}. Verify the wheel digest at installation.}
 }
 \value{
-For an unpartitioned job, the complete accepted create proof, including
+For a study Batch reference, the verified local original-job page,
+aggregate counts and next job ordinal. OpenAI and Anthropic include
+verified create receipts where available. Gemini reports retained
+submission identity and local job state. For earlier Anthropic builds, For an unpartitioned job, the complete accepted create proof, including
 \code{acceptance$create_receipt} and \code{create_proof_sha256}. For a partitioned
 run, including an expanded partition with one job, a list with the
 original \code{reference} and \code{create_proofs} for accepted
@@ -24,9 +27,13 @@ jobs in sealed order. Each proof names its original shard. Use
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for the state of each job.
 }
 \description{
-Recover original Anthropic comparative Batch receipts locally
+Recover original comparative Batch job evidence locally
 }
 \details{
+Study recovery opens local job evidence with no credential handoff.
+Run collection separately with the original configured credential to read
+accepted jobs and project retained receipts when required.
+
 Use this after losing a submit reply for an original ordinary
 Anthropic Messages comparative Batch. The verified installed console
 reads the original run, preparation seal, shard and committed receipt
@@ -49,6 +56,8 @@ partitioned run, collection verifies the original receipts internally.
 
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
+\code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}},
+\code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}},
 \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}},
 \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}},
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}

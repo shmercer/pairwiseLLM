@@ -39,7 +39,9 @@
 #'   86,400 seconds with `advance_waves = TRUE`.
 #' @param poll_interval_seconds Positive polling interval in seconds for an
 #'   overall wait. JudgmentLLM uses a minimum interval of 30 seconds.
-#' @param deadline_seconds Positive time limit per pass in seconds, at most 30.
+#' @param deadline_seconds Positive time limit per pass in seconds, at most
+#'   30 on historical routes. On study runs, omission uses backend defaults.
+#'   The backend determines the supported per-pass limit within a timed wait.
 #' @param max_result_rows Positive integer row limit per pass. The default and
 #'   maximum are 128 for earlier routes and unpartitioned Anthropic runs.
 #'   For an expanded Anthropic partition, omission uses JudgmentLLM's sealed
@@ -54,8 +56,8 @@
 #'   in interactive POSIX R sessions with a capable console. Use `FALSE` for
 #'   quiet collection or `TRUE` to request progress in interactive R or in a
 #'   script. `TRUE` requires POSIX and a console advertising `--progress-jsonl`.
-#' @param pairs The original scientific schedule, required for Anthropic Messages
-#'   and configured Gemini Developer.
+#' @param pairs The original scientific schedule. Optional with a study
+#'   reference. Required for historical Anthropic and configured Gemini routes.
 #' @param create_proof For earlier single-job Anthropic references, supply the
 #'   complete `data$create_proof` saved from [submit_pairwise_batch()] or the
 #'   proof from [recover_pairwise_batch_receipt()]. On the wave pin, single-job
@@ -71,12 +73,25 @@
 #'   `"collection_retry_download_required"` in `data$collection$codes`, set
 #'   to `TRUE` to authorize one bounded download for the original accepted
 #'   job. Use a single pass with `wait_seconds = NULL` and `advance_waves = FALSE`.
+#' @param original_only On an Anthropic study run, require original-only
+#'   collection under the execution lock. The backend refuses a registered
+#'   retry before provider activity.
 #' @return A list with the original `reference`, `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 means pending or incomplete work.
 #'   Exit 0 means the collection pass settled, including any terminal failures.
 #'   Refusals and processing errors raise a backend command error.
-#' @details This invokes one installed `batch collect` command with the original
+#'   A study pass can also return a named `result_cut`. Save it alongside the
+#'   preparation reference and original schedule for credential-free import.
+#'   An Anthropic original-only pass reports no new cut while a retained
+#'   acceptance awaits projection. Reopen the original run to recover it.
+#' @details On a study run, use the intended configured credential. Collection
+#'   without `advance_waves` reads accepted jobs. Supply a positive
+#'   `wait_seconds` with `advance_waves = TRUE` to explicitly allow further
+#'   original starts within that wait. To advance an authorized retry, repeat
+#'   its saved [retry_pairwise_batch()] call with a bounded wait.
+#'
+#' This invokes one installed `batch collect` command with the original
 #'   run ID and store. JudgmentLLM verifies the original accepted job and its
 #'   receipts and owns the wait and provider reads. Keep the original source
 #'   files in place. Historical jobs require the preparation seal and original
@@ -151,7 +166,8 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
                                    poll_interval_seconds = 30, deadline_seconds = 30,
                                    max_result_rows = 128L, credential = c("keyring", "ordinary"),
                                    progress = NULL, pairs = NULL, create_proof = NULL,
-                                   advance_waves = FALSE, gemini_retry_download = FALSE) {
+                                   advance_waves = FALSE, gemini_retry_download = FALSE,
+                                   original_only = FALSE) {
   deadline_supplied <- !missing(deadline_seconds)
   credential_supplied <- !missing(credential)
   credential <- match.arg(credential)
@@ -168,12 +184,24 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   if (!pairwise_number(poll_interval_seconds) || poll_interval_seconds <= 0) {
     pairwise_config_error("poll_interval_seconds", "supply a positive number of seconds")
   }
+  original_only <- pairwise_value(original_only, "logical", "original_only")
+  pin <- read_backend_pin()
+  if (is.list(reference) && pairwise_is_study_batch(reference, pin)) {
+    ref <- pairwise_verify_native_batch_reference(reference)
+    if ((credential_supplied && credential == "keyring") || !is.null(create_proof) || gemini_retry_download) {
+      pairwise_config_error("reference", "use configured credentials and the saved study Batch reference")
+    }
+    return(pairwise_study_batch_control(ref, executable, "collect", pairs, wait_seconds,
+      poll_interval_seconds, if (deadline_supplied) deadline_seconds,
+      if (!missing(max_result_rows)) pairwise_value(max_result_rows, "integer", "max_result_rows"),
+      advance_waves, original_only, progress))
+  }
+  if (original_only) pairwise_config_error("original_only", "use an Anthropic study Batch reference")
   if (!pairwise_number(deadline_seconds) || deadline_seconds <= 0 || deadline_seconds > 30) {
     pairwise_config_error("deadline_seconds", "supply a positive pass deadline of at most 30 seconds")
   }
   rows_supplied <- !missing(max_result_rows)
   max_result_rows <- pairwise_value(max_result_rows, "integer", "max_result_rows")
-  pin <- read_backend_pin()
   anthropic_wave_role <- if (is.list(reference)) pairwise_anthropic_reference_wave_role(reference, pin)
   openai_expanded_pin <- is.list(reference) && identical(pairwise_openai_batch_role(reference, pin),
                                    "openai_comparative_expanded_waves")
@@ -409,12 +437,20 @@ pairwise_batch_progress_enabled <- function(progress, executable) {
   FALSE
 }
 
-pairwise_native_batch_control <- function(process, command, ref, target, retry = FALSE) {
+pairwise_native_batch_control <- function(process, command, ref, target, retry = FALSE,
+                                          study = FALSE, original_only = FALSE) {
   report <- parse_backend_control(process$stdout, command)
   ok <- identical(process$status, 0L) && identical(report$status, "ok") && is.null(report$error)
   partial <- identical(process$status, 3L) && identical(report$status, "partial") &&
     identical(report$error$category, "partial_completion") && identical(report$error$retryable, FALSE)
   if (!(ok || partial)) {
+    if (original_only && identical(process$status, 2L) &&
+        identical(report$error$category, "validation") &&
+        identical(report$error$message, "Original-only Anthropic Batch operation refused: a retry is registered")) {
+      stop(errorCondition("An Anthropic Batch retry is already registered for this run.",
+        class = c("pairwisellm_batch_retry_registered", "pairwisellm_backend_command_error"),
+        command = command, exit_status = process$status, category = "validation", reference = ref))
+    }
     if (pairwise_is_anthropic_batch(ref) && !is.null(target$manifest[["ordinary_partition"]]) &&
         identical(process$status, 2L) && identical(report$error$category, "validation") &&
         report$error$message %in% c("Haiku Batch requires its original ANTHROPIC_API_KEY",
@@ -431,7 +467,8 @@ pairwise_native_batch_control <- function(process, command, ref, target, retry =
     pairwise_native_batch_error(paste("the original run and seal in the", command, "response"))
   }
   pairwise_verify_native_batch_status(report, target$manifest)
-  pairwise_verify_original_jobs(report, target$manifest, target$status$crosswalk, retry = retry,
+  if (study) pairwise_verify_study_jobs(report, target$manifest, target$status$crosswalk)
+  else pairwise_verify_original_jobs(report, target$manifest, target$status$crosswalk, retry = retry,
     anthropic_wave_role = pairwise_anthropic_reference_wave_role(ref, read_backend_pin()))
   report
 }

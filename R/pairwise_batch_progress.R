@@ -15,11 +15,16 @@ pairwise_render_batch_progress <- function(bytes) {
               deadline_expired = "Collection wait deadline reached",
               approval_expired = "Collection approval expired",
               interrupted = "Collection interrupted", failed = "Collection failed")
+  if (backend_json_object(event) && identical(event$mode, "prepare")) {
+    labels <- c(started = "Preparation started", indexing_inputs = "Indexing inputs",
+                building_shards = "Building original jobs", prepared = "Preparation complete",
+                interrupted = "Preparation interrupted", failed = "Preparation failed")
+  }
   counter <- function(x) is.integer(x) && pairwise_batch_count(x)
   choice <- function(x, choices) backend_json_string(x) && x %in% choices
   if (!backend_json_object(event) || !setequal(names(event), fields) ||
       !identical(event$schema_version, 1L) || !identical(event$event, "batch_progress") ||
-      !choice(event$mode, c("collect", "wait", "extended_wait")) ||
+      !choice(event$mode, c("prepare", "collect", "wait", "extended_wait")) ||
       !choice(event$stage, names(labels)) || !counter(event$elapsed_seconds) ||
       !(is.null(event$wait_seconds) ||
         (pairwise_number(event$wait_seconds) && event$wait_seconds > 0 && event$wait_seconds <= 86400))) {

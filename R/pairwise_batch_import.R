@@ -51,7 +51,8 @@
 #'   with the reader recorded when you verified it.
 #' @param reference The saved preparation reference from [prepare_pairwise_batch()].
 #' @param result_cut The separate saved result-cut reference returned by
-#'   `verify_pairwise_batch_result_cut()`. Supply both references by name with
+#'   `verify_pairwise_batch_result_cut()` or a study Batch control.
+#'   Supply both references by name with
 #'   the original R schedule to reopen an exact cut. For an Anthropic run on
 #'   an original-wave pin or an OpenAI run on `openai_comparative_expanded_waves`,
 #'   omit `result_cut` to publish and import the current partial or final audit
@@ -74,7 +75,11 @@
 #'   `manifest_sha256` to retain separately for replay.
 #'   `verify_pairwise_batch_result_cut()` returns a versioned reference with the
 #'   bundle ID, exact audit manifest digest and reviewed installed reader identity.
-#' @details With `reference` and `result_cut`, import reopens that exact audit
+#' @details Study imports can reopen original, partial or cumulative cuts using
+#'   their saved references offline. With just a study reference, the function
+#'   publishes a current cut from local evidence.
+#'
+#'   With `reference` and `result_cut`, import reopens that exact audit
 #'   and its existing crosswalk using the reviewed result reader. Both verification
 #'   and import read the execution store without changing it. A missing crosswalk
 #'   requires a separate export through JudgmentLLM to an explicit destination.
@@ -142,18 +147,20 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   with_reference <- !is.null(reference)
   saved <- with_reference && !is.null(result_cut)
   pin <- read_backend_pin()
+  study <- FALSE
   if (with_reference) {
     if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) || !missing(backend_pin)) {
       pairwise_config_error("reference", "omit run_id, store, source_manifest_sha256 and backend_pin")
     }
     ref <- pairwise_verify_native_batch_reference(reference)
+    study <- pairwise_is_study_batch(ref, pin)
     wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
     if (identical(pairwise_openai_batch_role(ref, pin), "openai_comparative_expanded_waves")) {
       wave_role <- "openai_comparative_expanded_waves"
     }
     if (!saved && !is.null(wave_role)) {
       backend_pin <- wave_role
-    } else {
+    } else if (saved || !study) {
       pairwise_check_saved_batch_result_cut(result_cut, ref)
     }
     run_id <- ref$run_id
@@ -175,6 +182,11 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   if (with_reference) {
     commitment <- pairwise_batch_schedule_commitment(schedule)
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
+  }
+  if (study && !saved) {
+    backend <- pairwise_study_batch_backend(executable, pin)$backend
+    result_cut <- pairwise_publish_study_cut(ref, backend)
+    saved <- TRUE
   }
   if (saved) {
     opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
@@ -301,8 +313,9 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   if (saved && !native) pairwise_native_batch_error("the native Batch manifest")
   if (saved) {
     schedule_sha <- pairwise_batch_verify_schedule(source$manifest, schedule, commitment = commitment)
-    crosswalk <- pairwise_batch_crosswalk_rows(opened$crosswalk, opened$crosswalk_directory,
-      opened$crosswalk_path, backend$schemas, function() pairwise_batch_import_error("verified cut crosswalk"))
+    crosswalk <- opened$crosswalk_rows %||% pairwise_batch_crosswalk_rows(opened$crosswalk,
+      opened$crosswalk_directory, opened$crosswalk_path, backend$schemas,
+      function() pairwise_batch_import_error("verified cut crosswalk"))
   } else {
     schedule_sha <- pairwise_batch_verify_schedule(source$manifest, schedule)
     crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, bundle$run_directory,
@@ -316,7 +329,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
         !identical(ref$run_id, run_id) || !identical(ref$source_manifest_sha256, source_manifest_sha256) ||
         !identical(ref$schedule_sha256, schedule_sha)) pairwise_native_batch_error("the import reference")
     pairwise_verify_native_batch_manifest(source$manifest, ref$kind, waves = waves,
-      gemini_stream = pairwise_is_streamed_gemini_batch(ref, pin))
+      gemini_stream = pairwise_is_streamed_gemini_batch(ref, pin), study = study)
     pairwise_verify_native_batch_crosswalk(crosswalk, source$manifest, ref)
     if (ordinary) {
       pairwise_require_ordinary_batch(ref)
@@ -374,6 +387,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   imported <- list(mapping_version = 1L, provenance = provenance, crosswalk = links,
                    audit = list(results = out$result_audit, members = members, jobs = jobs,
                                 controls = controls), scientific = out$scientific, model = out$model)
+  if (study) imported$result_cut <- opened$reference
   if (!is.null(research_path)) {
     imported$research_export <- pairwise_batch_publish_research(imported, research_dir, crosswalk)
     published <- TRUE
@@ -383,8 +397,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
 }
 
 pairwise_batch_query <- function(backend, command, args, run_id,
-                                 import_error = pairwise_batch_import_error) {
-  process <- run_backend_process(backend$executable, c(command, args),
+                                 import_error = pairwise_batch_import_error, timeout = 30) {
+  process <- run_backend_process(backend$executable, c(command, args), timeout = timeout,
                                  max_stdout_bytes = 8L * 1024L * 1024L)
   command <- paste(command, collapse = " ")
   report <- parse_backend_control(process$stdout, command)
@@ -563,7 +577,7 @@ pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, m
       !identical(manifest[["run_id"]], run_id) ||
       !identical(manifest[["task_kind"]], "pairwise") ||
       !is.integer(manifest[["schema_version"]]) || length(manifest$schema_version) != 1L ||
-      !manifest$schema_version %in% (if (live) 3:7 else c(12:16, 19L)) ||
+      !manifest$schema_version %in% (if (live) 3:7 else c(12:16, 19:20)) ||
       !pairwise_batch_array(manifest[["sources"]])) fail()
   if (live && (!identical(manifest[["run_spec_version"]], 3L) ||
       !backend_json_object(manifest[["execution"]]) ||

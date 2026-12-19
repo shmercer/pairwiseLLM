@@ -28,7 +28,8 @@ pairwise_check_saved_batch_result_cut <- function(cut, ref) {
 
 pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk_store,
                                            saved = NULL, allow_partitioned_reader = FALSE,
-                                           include_retries = FALSE, large_retry_wait = FALSE) {
+                                           include_retries = FALSE, large_retry_wait = FALSE,
+                                           emitted_audit_sha256 = NULL) {
   fail <- function() pairwise_batch_import_error("verified result cut")
   if (!pairwise_sha256(bundle_id)) {
     pairwise_config_error("bundle_id", "supply the ID of an already published Batch audit")
@@ -37,6 +38,13 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   if (!is.null(crosswalk_store)) crosswalk_store <- pairwise_base_dir(crosswalk_store)
 
   pin <- read_backend_pin()
+  if (pairwise_is_study_batch(ref, pin)) {
+    opened <- pairwise_open_study_cut(ref, executable, bundle_id, saved,
+      digest = emitted_audit_sha256, crosswalk_store = crosswalk_store,
+      prepare_crosswalk = is.null(saved))
+    if (include_retries && opened$reference$scope != "cumulative") fail()
+    return(opened)
+  }
   source <- pairwise_batch_preverify_source(ref$store, ref$run_id, ref$source_manifest_sha256, pin, ref)
   large_input <- source$large_input
   large_retry <- source$large_retry
@@ -207,4 +215,98 @@ pairwise_batch_outside_store <- function(path, store, field) {
   if (startsWith(paste0(sub("/$", "", path), "/"), paste0(sub("/$", "", store), "/"))) {
     pairwise_config_error(field, "use a directory outside the original execution store")
   }
+}
+
+pairwise_publish_study_cut <- function(ref, backend) {
+  args <- pairwise_native_batch_args(ref)
+  report <- pairwise_batch_query(backend, c("results", "provenance"), args, ref$run_id)
+  bundle <- pairwise_batch_bundle(report, backend$schemas, ref$store, ref$source_manifest_sha256)
+  pairwise_open_study_cut(ref, backend$executable, bundle$manifest$bundle_id,
+    prepare_crosswalk = TRUE)$reference
+}
+
+pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, digest = NULL,
+                                     crosswalk_store = NULL, prepare_crosswalk = FALSE) {
+  fail <- function() pairwise_batch_import_error("named study Batch cut")
+  if (!pairwise_sha256(bundle_id)) fail()
+  checked <- pairwise_study_batch_backend(executable, read_backend_pin())
+  backend <- checked$backend
+  args <- pairwise_native_batch_args(ref)
+  named <- c(args, paste0("--bundle-id=", bundle_id))
+  directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
+  source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
+  manifest <- source$manifest
+  pairwise_verify_native_batch_manifest(manifest, ref$kind, study = TRUE)
+  provider <- manifest$generation$provider
+  expected_schema <- switch(provider, openai = 2L, anthropic = 3L, gemini = 5L)
+  digest <- saved[["audit_manifest_sha256"]] %||% digest
+  if (!is.null(digest)) {
+    path <- paste0(directory, "/batch/audits/", bundle_id, ".json")
+    bytes <- pairwise_batch_read_bytes(path, pairwise_batch_manifest_limit)
+    if (!length(bytes) || length(bytes) > pairwise_batch_manifest_limit ||
+        !pairwise_batch_matches_sha(bytes, digest)) fail()
+  }
+  crosswalk_rows <- NULL
+  if (!is.null(crosswalk_store)) crosswalk_store <- pairwise_base_dir(crosswalk_store)
+  destination <- if (!is.null(crosswalk_store)) paste0("--destination=", crosswalk_store)
+  if (provider == "gemini") {
+    # V5 is verified by public named provenance and file-backed crosswalk.
+    # This wheel's dedicated result-cut control advertises V1 through V4.
+    report <- pairwise_batch_query(backend, c("results", "provenance"), named, ref$run_id)
+    bundle <- pairwise_batch_bundle(report, backend$schemas, ref$store, ref$source_manifest_sha256)
+    if (is.null(crosswalk_store)) {
+      scratch <- pairwise_tempdir()
+      on.exit(unlink(scratch, recursive = TRUE), add = TRUE)
+      crosswalk_directory <- pairwise_base_dir(scratch)
+      pairwise_batch_outside_store(crosswalk_directory, ref$store, "tempdir")
+      destination <- paste0("--destination=", crosswalk_directory)
+    } else crosswalk_directory <- crosswalk_store
+    report <- pairwise_batch_query(backend, c("batch", "crosswalk"),
+      c(named, "--file", destination), ref$run_id)
+    crosswalk <- report$data
+  } else {
+    if (prepare_crosswalk) {
+      pairwise_batch_query(backend, c("batch", "crosswalk"),
+        c(named, "--file", destination), ref$run_id)
+    }
+    verification <- checked$identity[["named_batch_audit_verification"]]
+    if (!identical(verification$schema_version, checked$pin$named_batch_audit_verification_version) ||
+        !expected_schema %in% unlist(verification$audit_schema_versions)) fail()
+    report <- pairwise_batch_query(backend, c("batch", "result-cut"), c(named,
+      paste0("--reader-sha256=", checked$pin$package_payload_sha256),
+      if (!is.null(digest)) paste0("--audit-manifest-sha256=", digest),
+      if (!is.null(crosswalk_store)) paste0("--crosswalk-store=", crosswalk_store)), ref$run_id)
+    data <- report$data
+    crosswalk <- data[["crosswalk"]]
+    if (!is.null(report$run_status) || !identical(data$result_cut_version, checked$pin$result_cut_version) ||
+        !pairwise_batch_json_same(data$reader, checked$identity) ||
+        !identical(crosswalk[["schema_version"]], 1L) || !identical(crosswalk[["run_id"]], ref$run_id) ||
+        !pairwise_batch_json_same(crosswalk[["artifacts"]], list(crosswalk = report$artifacts[["crosswalk"]]))) fail()
+    bundle <- pairwise_batch_checked_bundle(data$audit_manifest, report$artifacts[["audit_manifest"]],
+      report$artifacts[["store"]], ref$run_id, backend$schemas, ref$store, ref$source_manifest_sha256)
+    crosswalk[c("schema_version", "run_id", "artifacts")] <- NULL
+    crosswalk_directory <- crosswalk_store %||% bundle$run_directory
+  }
+  audit <- bundle$manifest
+  if (!identical(audit$schema_version, expected_schema) || !identical(audit$bundle_id, bundle_id) ||
+      !identical(bundle$run_directory, directory)) fail()
+  pairwise_check_batch_crosswalk_descriptor(crosswalk, ref$source_manifest_sha256, fail,
+    backend$schemas$batch_crosswalk_file, backend$schemas$batch_crosswalk_row)
+  pairwise_verify_batch_crosswalk_audit(crosswalk, directory, audit, fail)
+  if (!is.null(digest) && !identical(digest, crosswalk$audit$manifest_sha256)) fail()
+
+  scope <- if (identical(crosswalk$row_count, manifest$batch_member_count)) "original" else "cumulative"
+  pairwise_verify_batch_cut_scope(audit, manifest, scope == "cumulative", provider)
+  cut <- list(kind = "pairwise_batch_result_cut", schema_version = 1L,
+    run_id = ref$run_id, store = ref$store, source_manifest_sha256 = ref$source_manifest_sha256,
+    bundle_id = bundle_id, audit_manifest_sha256 = crosswalk$audit$manifest_sha256,
+    reader = checked$identity, crosswalk_store = crosswalk_store, scope = scope)
+  if (!is.null(saved) && !pairwise_batch_json_same(saved, cut)) fail()
+  path <- report$artifacts[["crosswalk"]]
+  if (provider == "gemini") {
+    crosswalk_rows <- pairwise_batch_crosswalk_rows(crosswalk, crosswalk_directory, path, backend$schemas, fail)
+  } else if (!pairwise_string(path) || !identical(pairwise_path(path, "crosswalk"),
+      paste0(crosswalk_directory, "/", crosswalk$file$relative_path))) fail()
+  list(reference = cut, bundle = bundle, backend = backend, pin = checked$pin, crosswalk = crosswalk,
+    crosswalk_directory = crosswalk_directory, crosswalk_path = path, crosswalk_rows = crosswalk_rows)
 }
