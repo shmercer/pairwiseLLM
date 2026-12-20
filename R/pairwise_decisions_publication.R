@@ -68,9 +68,32 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
                                                   destination, reference_out, source_quiescent = FALSE,
                                                   executable = NULL, reference = NULL) {
   if (!is.null(reference)) {
-    if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) ||
+    ordinary <- pairwise_has_ordinary_decisions_reference(reference)
+    if (!missing(run_id) || !missing(store) || (!ordinary && !missing(source_manifest_sha256)) ||
         !missing(schedule_file) || !missing(destination) || !missing(source_quiescent)) {
       pairwise_config_error("reference", "use only the original bound run reference for in-store publication")
+    }
+    if (ordinary) {
+      if (!missing(reference_out)) {
+        pairwise_config_error("reference_out", "save the handoff digest with the original ordinary Decisions reference")
+      }
+      intent <- pairwise_read_ordinary_decisions(reference)
+      seal <- pairwise_saved_ordinary_decisions_seal(intent,
+        if (!missing(source_manifest_sha256)) source_manifest_sha256)
+      checked <- pairwise_ordinary_decisions_backend(executable, intent)
+      target <- pairwise_ordinary_decisions_status(intent, checked$backend, seal)
+      pairwise_ordinary_decisions_pair_source(target)
+      reply <- pairwise_decisions_run_query(checked$backend, target$status$reference,
+        c("results", "publish-decisions"), "--snapshot")
+      digest <- reply$data$handoff_sha256
+      if (!identical(reply$data$handoff_version, checked$pin$decisions_snapshot_version) ||
+          !pairwise_sha256(digest)) pairwise_decisions_error("ordinary Decisions snapshot")
+      imported <- import_pairwise_decisions_result_cut(reference, digest, executable)
+      if (!identical(imported$provenance$source_manifest_sha256, seal) ||
+          !pairwise_batch_json_same(imported$provenance$coverage, reply$data$coverage)) {
+        pairwise_decisions_error("ordinary Decisions snapshot coverage")
+      }
+      return(imported)
     }
     ref <- pairwise_decisions_read_run_ref(reference)
     provider <- pairwise_decisions_run_provider(ref)

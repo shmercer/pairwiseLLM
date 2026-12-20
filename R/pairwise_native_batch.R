@@ -335,7 +335,7 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
   if (pairwise_is_study_batch(ref, pin)) {
-    return(pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin)$backend,
+    return(pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin, ref = ref)$backend,
       original_job_offset)$status)
   }
   if (!is.null(original_job_offset)) pairwise_config_error("original_job_offset", "use a study Batch reference")

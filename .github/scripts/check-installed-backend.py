@@ -53,19 +53,22 @@ if __name__ == "__main__":
     library = lane / "r-library"
     console = Path(sys.executable).with_name("judgmentllm")
     gemini_preview = Path(sys.argv[2])
-    for executable in (console, gemini_preview):
+    study_console = Path(sys.argv[3])
+    for executable in (console, gemini_preview, study_console):
         if not executable.is_file() or not os.access(executable, os.X_OK):
             raise SystemExit(f"The verified wheel must provide an installed console at {executable}.")
 
     os.chdir(os.environ["HOME"])
     block_sockets()
     # The R launcher disables bytecode writes for each fresh console process.
-    # Compile both verified environments once under the same socket filter.
-    preview_library = subprocess.check_output(
-        [gemini_preview.with_name("python"), "-IB", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
-        text=True,
-    ).strip()
-    for backend_library in (sysconfig.get_path("purelib"), preview_library):
+    # Compile the verified environments once under the same socket filter.
+    backend_libraries = [sysconfig.get_path("purelib")]
+    for executable in (gemini_preview, study_console):
+        backend_libraries.append(subprocess.check_output(
+            [executable.with_name("python"), "-IB", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+            text=True,
+        ).strip())
+    for backend_library in backend_libraries:
         if not compileall.compile_dir(backend_library, quiet=1):
             raise SystemExit("Could not compile the installed backend environment.")
     print("Installed backend bytecode compiled.", flush=True)
@@ -140,3 +143,21 @@ if __name__ == "__main__":
         checks = [workers.submit(check_locale, locale) for locale in ("C", "C.UTF-8")]
         for check in checks:
             check.result()
+
+    study_home = lane / "study-home"
+    study_home.mkdir()
+    subprocess.run(
+        ["Rscript", "--vanilla", "-e", """
+            results <- as.data.frame(testthat::test_package(
+              "pairwiseLLM", filter = "^0092-", stop_on_failure = TRUE, stop_on_warning = TRUE
+            ))
+            # The historical wheel is exercised separately, when available.
+            previous <- results$test == "a previous reviewed backend remains ineligible for new sealed synthetic work"
+            stopifnot(nrow(results) >= 6L, sum(previous) == 1L,
+                      all(results$skipped == previous), all(results$passed[!previous] > 0L))
+        """],
+        cwd=study_home,
+        env={**os.environ, "HOME": str(study_home), "TMPDIR": str(study_home),
+             "PAIRWISELLM_TEST_STUDY_DECISIONS": str(study_console)},
+        check=True,
+    )

@@ -91,7 +91,7 @@ resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL,
     ))
   }
   process <- tryCatch(
-    run_backend_process(backend$executable, c("batch", "resume", target$args),
+    pairwise_run_backend_operation(ref, backend$executable, c("batch", "resume", target$args),
                         timeout = 60, openai_key = if (!anthropic) key,
                         anthropic_key = if (anthropic) key, anthropic_wave = anthropic),
     pairwisellm_backend_process_error = lost

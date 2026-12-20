@@ -326,6 +326,16 @@ test_that("the installed V5 cut binds all of SCHED1 before admitting grouped Dec
   expect_true(all(vapply(empty$audit$physical, function(x) is.null(x$selected_usage), TRUE)))
   expect_equal(nrow(empty$model), 0L)
   expect_identical(partial$model$pair_uid, "002")
+  coverage <- pairwise_coverage(pairs, partial)
+  expect_equal(sum(coverage$comparisons$planned), 12L)
+  expect_equal(sum(coverage$comparisons$admitted), 1L)
+  truncated <- partial
+  truncated$scientific <- truncated$scientific[-1L, , drop = FALSE]
+  expect_error(pairwise_coverage(pairs[-1L, , drop = FALSE], truncated), "original schedule")
+  changed <- partial
+  changed_pairs <- pairs
+  changed_pairs$pair_uid[[1L]] <- changed$scientific$pair_uid[[1L]] <- "replacement"
+  expect_error(pairwise_coverage(changed_pairs, changed), "original schedule")
   expect_identical(latest$scientific$pair_uid, pairs$pair_uid)
   expect_length(unique(latest$scientific$backend_pair_uid), 12L)
   expect_length(unique(latest$scientific$presentation_id), 4L)
@@ -848,6 +858,34 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   expect_identical(intent$config_sha256, sha(bound$config))
   expect_identical(intent$schedule_sha256, sha(schedule))
 
+  before_discovery <- length(commands)
+  discovery <- list_pairwise_runs(folder, backend = executable)
+  expect_identical(discovery$location, intent_file)
+  expect_identical(discovery$verification, "verified")
+  expect_identical(discovery$run_id, run_id)
+  expect_identical(discovery$mode, "live")
+  expect_identical(discovery$completed_tasks, 0)
+  expect_true(all(commands[-seq_len(before_discovery)] %in%
+    c("--version", "runs preparation-proof", "runs status")))
+  expect_false(file.exists(ref))
+  expect_false(file.exists(receipts))
+  schedule_bytes <- readBin(schedule, "raw", file.size(schedule))
+  writeBin(c(schedule_bytes, charToRaw("\n")), schedule)
+  expect_identical(list_pairwise_runs(folder, backend = executable)$verification, "unverifiable")
+  unlink(schedule)
+  expect_identical(list_pairwise_runs(folder, backend = executable)$verification, "unverifiable")
+  writeBin(schedule_bytes, schedule)
+
+  intent_bytes <- readBin(intent_file, "raw", file.size(intent_file))
+  for (field in c("config", "config_sha256")) {
+    changed <- intent
+    changed[[field]] <- if (field == "config") file.path(folder, "different-config.json") else strrep("0", 64L)
+    writeLines(encode(changed), intent_file)
+    expect_identical(list_pairwise_runs(folder, backend = executable)$verification, "unverifiable")
+    expect_false(file.exists(ref))
+  }
+  writeBin(intent_bytes, intent_file)
+
   # These are the ordered initial IDs from the original installed preparation.
   query <- function(command, extra = character(), id = run_id) {
     process(executable, c(command, paste0("--run=", id), paste0("--store=", store), extra, "--json"))
@@ -930,6 +968,9 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   writeBin(schedule_bytes, schedule)
   marker <- pairwiseLLM:::pairwise_decisions_start_path(intent)
   writeLines("even a malformed marker blocks publication", marker)
+  records <- list_pairwise_runs(folder, backend = executable)
+  expect_identical(records$verification[records$location == ref], "unverifiable")
+  expect_false(file.exists(ref))
   expect_error(recover(), "already requested", class = "pairwisellm_decisions_start_blocked")
   expect_identical(tail(commands, 1L), "--version")
   expect_false(file.exists(ref))
@@ -965,6 +1006,9 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   expect_identical(recovered$occurrences, original_occurrences)
   expect_identical(recovered$status$data$decisions[c("known_invocations", "invocation_unknown", "observed_responses")],
                    list(known_invocations = 0L, invocation_unknown = 0L, observed_responses = 0L))
+  reopened <- list_pairwise_runs(folder, backend = executable)
+  expect_identical(reopened$location[reopened$verification == "verified"], ref)
+  expect_false(any(reopened$verification[reopened$location != ref] == "verified"))
   expect_identical(recovered$status$data$results, 0L)
   expect_identical(recovered$status$data$retry_operations, 0L)
   expect_false(recovered$status$start_requested)

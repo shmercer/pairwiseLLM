@@ -35,7 +35,9 @@ pairwise_prompt(
   native_mechanism = NULL,
   output_instructions = NULL,
   exemplar_ids_by_trait = NULL,
-  output_order = NULL
+  output_order = NULL,
+  cache_breakpoints = NULL,
+  anthropic_cache_ttl = NULL
 )
 }
 \arguments{
@@ -57,7 +59,14 @@ limits. Requests per minute requires \code{"bulk_live"}.}
 
 \item{tier}{Optional V3 service tier. The backend checks route support.}
 
-\item{cache_policy}{Optional \code{"off"}, the backend default for new runs.}
+\item{cache_policy}{Optional \code{"off"}, the backend default for new runs,
+or \code{"explicit"} for offline prepared OpenAI and Anthropic Batch preview.}
+
+\item{cache_breakpoints}{Optional ordered list of one to four selectors with
+\code{after} equal to \code{"assessment"}, \code{"output_instructions"} or
+\code{"exemplar"}. Exemplar selectors also require \code{exemplar_id}.}
+
+\item{anthropic_cache_ttl}{Optional \code{"5m"} or \code{"1h"} for explicit Messages Batch preview.}
 
 \item{request_grouping}{Optional V4 list with \code{mode} (\code{"single"} or \code{"auto"})
 optional \code{grouping_version = 1} and \code{max_questions_per_request}

@@ -2,14 +2,18 @@
 % Please edit documentation in R/pairwise_batch_coverage.R
 \name{pairwise_batch_coverage}
 \alias{pairwise_batch_coverage}
-\title{Summarize coverage of a comparative Batch import}
+\alias{pairwise_coverage}
+\title{Summarize coverage of comparative judgments}
 \usage{
 pairwise_batch_coverage(pairs, imported, condition = NULL)
+
+pairwise_coverage(pairs, imported, condition = NULL)
 }
 \arguments{
-\item{pairs}{The original schedule supplied to \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}.}
+\item{pairs}{The original schedule supplied to the result import.}
 
-\item{imported}{The result of that import, including its scientific and model views.}
+\item{imported}{A verified Batch or Decisions import, including its scientific
+and model views. \code{pairwise_batch_coverage()} accepts only Batch imports.}
 
 \item{condition}{Optional label for the model or settings represented by this
 import. Summarize each separately when comparing conditions.}
@@ -22,7 +26,7 @@ non-admitted occurrences and their scientific status. Each includes the
 condition label if supplied. Counts are occurrences, not attempts.
 }
 \description{
-Summarize coverage of a comparative Batch import
+Summarize coverage of comparative judgments
 }
 \details{
 The original schedule remains the denominator even when an essay has
@@ -37,7 +41,7 @@ do not add coverage. Coverage does not establish retry eligibility or send
 requests.
 }
 \seealso{
-\code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}, \code{\link[=build_bt_data]{build_bt_data()}}
+\code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}, \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}, \code{\link[=build_bt_data]{build_bt_data()}}
 
 Other installed backend:
 \code{\link[=check_setup]{check_setup()}},

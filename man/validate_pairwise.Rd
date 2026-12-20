@@ -2,10 +2,13 @@
 % Please edit documentation in R/pairwise_preflight.R
 \name{validate_pairwise}
 \alias{validate_pairwise}
+\alias{plan_pairwise}
 \alias{preview_pairwise}
-\title{Validate and preview pairwise comparisons offline}
+\title{Validate, plan, and preview pairwise comparisons offline}
 \usage{
 validate_pairwise(spec, executable = NULL)
+
+plan_pairwise(spec, executable = NULL, schedule = NULL)
 
 preview_pairwise(spec, pair_uid, executable = NULL, prepared = FALSE)
 }
@@ -13,6 +16,10 @@ preview_pairwise(spec, pair_uid, executable = NULL, prepared = FALSE)
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} configuration.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+
+\item{schedule}{Optional authored schedule for \code{plan_pairwise()}. Supply
+the data frame written by \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, or the schedule file
+returned by \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}} for a presentation source.}
 
 \item{pair_uid}{Exact character occurrence ID as selected by the installed
 CLI. For explicit V4 presentation sources, use the backend's scheduled
@@ -24,7 +31,17 @@ native Batch forced-choice routes.}
 }
 \value{
 \code{validate_pairwise()} returns validity, known counts, and
-content-free issue codes. \code{preview_pairwise()} returns the exact installed
+content-free issue codes. \code{plan_pairwise()} returns the selected route,
+requested grouping, inline criterion IDs and the backend's preparation
+counts. \code{logical_tasks} counts scheduled comparative judgments, while
+\code{requests} counts initial physical requests. \code{presentations} is the
+backend's presentation count when available. Supplying \code{schedule} adds
+\code{orientation} (forward and reversed counts) and \code{intentional_repeats}
+(repeated judgments across both orientations). Repetition is unavailable
+when the authored schedule lacks occurrence indices. Estimates of tokens and cost
+are \code{NULL} when the installed backend does not supply them. These estimates
+apply to physical requests and are separate from reported provider charges.
+\code{preview_pairwise()} returns the exact installed
 CLI preview in \code{data}, with the backend version, requested occurrence ID,
 a local configuration SHA-256, and a custom template SHA-256 when available.
 V3 data includes rendered text, output schema and the output commitment
@@ -35,7 +52,10 @@ With \code{prepared = TRUE}, \code{data$availability} is \code{"exact"},
 digest-verified \code{payload_text}, its decoded JSON \code{body}, and
 \code{choice_alias_map} keyed by the Decisions question name or the Gemini Batch
 field \code{winner_id}. Each map names the presented item IDs by their wire
-aliases. Gemini Batch also returns the digest-verified \code{prompt_text},
+aliases. When Decisions supplies \code{prompt_text}, it is the retained display
+for the complete physical request. Its UTF-8 bytes are verified against the
+separate \code{prompt} commitment. Historical reports may omit this text or
+return \code{NULL}. Gemini Batch also returns the digest-verified \code{prompt_text},
 original and presented orders in \code{batch_choice}, and the keyed JSONL row
 commitment in \code{batch_member}. Minimal capture and withheld previews have
 empty request arrays. A withheld preview returns \code{NULL} for \code{pair_uid}.
@@ -43,9 +63,11 @@ Unsupported routes raise
 \code{pairwisellm_backend_command_error} with category \code{"unsupported_capability"}.
 }
 \description{
-Validate and preview pairwise comparisons offline
+Validate, plan, and preview pairwise comparisons offline
 }
 \details{
+For supported OpenAI and Anthropic Batch routes, an explicit cache specification can request a verified offline prepared preview. This exposes nullable token estimates and the exact semantic prefix commitments.
+
 These operations call only the installed CLI's offline commands.
 They use the restricted launcher environment and temporary configuration
 and template files, which are removed on return. The preview result
@@ -65,9 +87,9 @@ The backend compiles the initial request in memory using its offline Batch
 preparer. Inspect the native winner schema at
 \code{body$generationConfig$responseJsonSchema}. Live Gemini comparative Batch
 remains gated.
-Preview allows up to 8 MiB of standard output for its JSON envelope.
-This includes JSON escaping and the V4 shared input in both shared input
-and combined display text. Preview standard error and each validation
+Rendered preview allows up to 8 MiB of standard output. Prepared preview
+allows up to 16 MiB, including JSON escaping, metadata and framing for the
+separate retained display and provider payload. Preview standard error and each validation
 stream are limited to 1 MiB. Exceeding a limit raises a
 \code{pairwisellm_backend_output_limit} error without returning partial output.
 }
@@ -79,6 +101,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},

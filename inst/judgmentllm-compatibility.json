@@ -643,7 +643,43 @@
     "decisions_gemini_executable": 11,
     "decisions_gemini_physical": 4
   },
+  "wheel_build_source_date_epochs": {
+    "2443a4c76c98ef2a4fec605feb51afc4cf9d1e0e": 1797737938
+  },
   "comparative_study_batch": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "2443a4c76c98ef2a4fec605feb51afc4cf9d1e0e",
+    "tree": "2ca380f004dec671b2b6b996acf76ff031b3cba4",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "983339ea47f5a002eb2c79f0056b1c5cbbf755d78efa14aa018de90816fe840d",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "c3884ce39eee8fe8e48bb13a5e55b96e4e30082ff10199a0720e363fd627139f",
+    "result_cut_version": 1,
+    "terminal_outcomes_version": 1,
+    "decisions_snapshot_version": 5,
+    "sealed_synthetic_decisions_version": 1,
+    "cache_preview_version": 1,
+    "named_batch_audit_verification_version": 1
+  },
+  "comparative_study_batch_7669a86": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "commit": "7669a860083c86a36f001400e8fc818f8f90369a",
+    "tree": "2a0df42608302411e7bfd626cb7f99a2166b5533",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "d7741867367402c4b2d6385b1f46ee162a235cc4b5217773b1093c5b067af7ad",
+    "installed_identity_version": 1,
+    "package_payload_sha256": "c7b9ebc0cbe100e8094ffb8001286ca1ec05cc11cfb6d1580a221dea6e1e77ab",
+    "result_cut_version": 1,
+    "terminal_outcomes_version": 1,
+    "decisions_snapshot_version": 5,
+    "cache_preview_version": 1,
+    "named_batch_audit_verification_version": 1
+  },
+  "comparative_study_batch_013fdc5": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
     "commit": "013fdc5431746845f90dadd25b132dbba099277e",

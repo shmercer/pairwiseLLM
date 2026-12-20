@@ -226,7 +226,7 @@ pairwise_decisions_bundle <- function(data, schemas, store, run_id, seal, groupe
 }
 
 pairwise_decisions_physical_version <- function(schemas, provider) {
-  switch(provider, openai = schemas$decisions_physical, typesafe = schemas$decisions_jev_physical,
+  switch(provider, mock = 1L, openai = schemas$decisions_physical, typesafe = schemas$decisions_jev_physical,
          gemini = schemas$decisions_gemini_physical)
 }
 
@@ -421,17 +421,24 @@ pairwise_decisions_canonical <- function(path, artifact, row_count,
 
 pairwise_decisions_lines <- function(path, artifact, rows, fail,
                                      read_bytes = pairwise_decisions_read_bytes) {
+  if (!pairwise_batch_count(rows)) fail()
+  text <- pairwise_decisions_checked_text(path, artifact, fail, read_bytes)
+  if (nzchar(text) && !endsWith(text, "\n")) fail()
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
+  if (length(lines) != rows) fail()
+  lines
+}
+
+pairwise_decisions_checked_text <- function(path, artifact, fail,
+                                            read_bytes = pairwise_decisions_read_bytes) {
   size <- artifact[["byte_length"]]
-  if (!pairwise_batch_count(size) || size >= .Machine$integer.max || !pairwise_batch_count(rows)) fail()
+  if (!pairwise_batch_count(size) || size >= .Machine$integer.max) fail()
   bytes <- read_bytes(path, size)
   if (length(bytes) != size || !pairwise_batch_matches_sha(bytes, artifact$sha256) ||
       any(bytes == as.raw(0L))) fail()
   text <- rawToChar(bytes)
   Encoding(text) <- "UTF-8"
-  if (nzchar(text) && !endsWith(text, "\n")) fail()
-  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
-  if (length(lines) != rows) fail()
-  lines
+  text
 }
 
 pairwise_decisions_jsonl_record <- function(line) {
@@ -531,7 +538,7 @@ pairwise_decisions_result <- function(row, hash, q, seal, schema, provider, mode
   backend_json_object(row) && identical(row[["schema_version"]], schema) &&
     identical(row[["task_kind"]], "pairwise") && identical(row[["mode"]], mode) &&
     identical(row[["provider"]], provider) &&
-    identical(row[["endpoint"]], if (identical(provider, "typesafe")) "systemone" else "decisions") &&
+    identical(row[["endpoint"]], switch(provider, typesafe = "systemone", mock = "synthetic", "decisions")) &&
     identical(row[["manifest_sha256"]], seal) && identical(row[["model"]], q$requested_model) &&
     identical(row[["task_id"]], question$task_id) &&
     pairwise_batch_same(row, q$identity, c("run_id", "request_uid", "attempt_id")) &&
@@ -548,6 +555,15 @@ pairwise_decisions_answer <- function(answer, key, physical, failure, provider, 
   validation <- physical[["validation"]]
   response <- physical[["complete_response_evidence"]]
   fields <- c("run_id", "request_uid", "attempt_id", "submission_id", "correlation_id")
+  if (identical(provider, "mock")) {
+    return(is.null(failure) && identical(question_count, 1L) && identical(ordinals, list(0L)) &&
+      pairwise_id(physical[["observation_id"]]) && backend_json_object(response) &&
+      identical(response[["acceptance_evidence_version"]], 1L) &&
+      identical(response[["protocol"]], "judgmentllm-decisions-offline-v1") &&
+      identical(response[["http_status"]], 200L) && pairwise_sha256(response[["response_sha256"]]) &&
+      pairwise_batch_same(response, physical$identity, fields) &&
+      identical(response[["payload_sha256"]], physical[["payload_sha256"]]))
+  }
   protocol <- switch(provider, openai = "openai-decisions-production-v1",
                      typesafe = "typesafe-systemone-production-v1", gemini = "gemini-decisions-production-v1")
   acceptance_version <- switch(provider, openai = 2L, typesafe = 3L, gemini = 4L)

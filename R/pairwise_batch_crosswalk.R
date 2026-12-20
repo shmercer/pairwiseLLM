@@ -5,10 +5,12 @@ pairwise_batch_crosswalk_fields <- c(
 
 pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal,
                                           audit_manifest = NULL,
-                                          error = pairwise_batch_import_error) {
+                                          error = pairwise_batch_import_error,
+                                          destination = NULL) {
   fail <- function() error("sealed schedule and crosswalk file")
   args <- c(args, "--file")
   if (!is.null(audit_manifest)) args <- c(args, paste0("--bundle-id=", audit_manifest$bundle_id))
+  if (!is.null(destination)) args <- c(args, paste0("--destination=", destination))
   report <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id, error)
   data <- report$data
   schemas <- backend$schemas
@@ -19,7 +21,8 @@ pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal
   } else {
     pairwise_verify_batch_crosswalk_audit(data, directory, audit_manifest, fail)
   }
-  pairwise_batch_crosswalk_rows(data, directory, report$artifacts[["crosswalk"]], schemas, fail)
+  pairwise_batch_crosswalk_rows(data, destination %||% directory,
+                                 report$artifacts[["crosswalk"]], schemas, fail)
 }
 
 pairwise_batch_crosswalk_rows <- function(data, directory, reported, schemas, fail) {

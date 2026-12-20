@@ -524,14 +524,15 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
       class = "pairwisellm_decisions_prepare_response_lost"
     ))
   }
+  run <- function(...) pairwise_run_backend_operation(if (operation == "start") ref, ...)
   tryCatch({
     if (length(gemini_env)) {
-      result <- run_backend_process(backend$executable, args, timeout = timeout, gemini_env = gemini_env)
+      result <- run(backend$executable, args, timeout = timeout, gemini_env = gemini_env)
     } else if (!is.null(typesafe_key)) {
-      result <- run_backend_process(backend$executable, args, timeout = timeout, typesafe_key = typesafe_key,
-                                     stderr_callback = stderr_callback)
+      result <- run(backend$executable, args, timeout = timeout, typesafe_key = typesafe_key,
+                    stderr_callback = stderr_callback)
     } else {
-      result <- run_backend_process(backend$executable, args, timeout = timeout, openai_key = key)
+      result <- run(backend$executable, args, timeout = timeout, openai_key = key)
     }
     list(exit_status = result$status, report = parse_backend_control(result$stdout, paste(command, collapse = " ")))
   }, pairwisellm_backend_process_error = lost, pairwisellm_invalid_backend_control = lost)
@@ -562,6 +563,15 @@ pairwise_decisions_complete_preparation <- function(reference, intent, backend, 
     preparation_identity = intent$preparation_identity)
   if (jev) ref$provider <- intent$provider
   target <- pairwise_decisions_run_target(ref, backend, status)
+  pairwise_decisions_verify_unstarted_preparation(intent, target)
+  ref$configuration_sha256 <- target$settings$configuration_sha256
+  ref$schedule_sha256 <- target$source$schedule_sha256
+  recovery <- pairwise_decisions_run_recovery(ref, target)
+  pairwise_decisions_write_unstarted(ref, reference)
+  recovery
+}
+
+pairwise_decisions_verify_unstarted_preparation <- function(intent, target) {
   if (!pairwise_decisions_unstarted(target)) {
     pairwise_decisions_start_blocked("The original preparation has no verified clean start state.")
   }
@@ -570,13 +580,8 @@ pairwise_decisions_complete_preparation <- function(reference, intent, backend, 
       !identical(config[[1L]][["original_location"]], intent$config) ||
       !identical(target$source$schedule_sha256, intent$schedule_sha256) ||
       !(target$settings$execution$request_grouping[["mode"]] %in%
-        if (jev || identical(pairwise_decisions_run_provider(ref), "gemini"))
+        if (pairwise_decisions_run_provider(intent) %in% c("typesafe", "gemini"))
           c("auto", "single") else "auto")) {
     pairwise_decisions_run_error("the original preparation configuration and schedule")
   }
-  ref$configuration_sha256 <- target$settings$configuration_sha256
-  ref$schedule_sha256 <- target$source$schedule_sha256
-  recovery <- pairwise_decisions_run_recovery(ref, target)
-  pairwise_decisions_write_unstarted(ref, reference)
-  recovery
 }

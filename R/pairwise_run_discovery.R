@@ -1,0 +1,284 @@
+#' List saved comparison runs in a study directory
+#'
+#' Find recognized saved references in a project. Choose a verified location
+#' explicitly when reopening a run with its existing reader.
+#'
+#' @param path An existing project or original run directory.
+#' @param backend `NULL` for ordinary [pairwisellm_backend()] discovery, or
+#'   the installed JudgmentLLM console path.
+#' @return A data frame with the location, verification, last verified status,
+#'   original run ID, provider, model, mode, creation time, planned and completed
+#'   tasks, interruption and unresolved outcome indicators, and diagnostic.
+#'   `interrupted` is `TRUE` when pairwiseLLM retained evidence of a local
+#'   interruption for this run, and `NA` when no such evidence is available.
+#'   It is separate from the current outcome of provider requests. Task counts
+#'   describe execution. Use scientific coverage to count admitted judgments.
+#' @details Discovery is local and does not contact providers, collect, resume,
+#'   retry, or select a run. It visits at most 2,048 directories up to four
+#'   levels below `path`, without following child directory links. An original
+#'   Batch store is identified by its `pairwise-batch.json` reference. Bound
+#'   Decisions references are identified through their saved preparation record.
+#'   Pass a verified Decisions reference location to [pairwise_decisions_status()].
+#'   If the verified location is a preparation record ending in `.prepare.json`,
+#'   remove that suffix and pass the reference path to
+#'   [recover_pairwise_decisions_preparation()] for explicit local reopening.
+#'   Discovery does not create that reference on its own.
+#'   An ordinary synthetic reference without its saved seal is unverifiable
+#'   in the listing. Explicit preparation recovery verifies its original proof
+#'   and clean pre-dispatch state before saving a seal.
+#'   For Batch, the location is its original store, where the existing
+#'   preparation reference and result-cut files can be reopened explicitly.
+#'   Moved or copied executable stores may fail original verification. Use
+#'   [replay_pairwise_batch_results()] for supported portable research exports.
+#' @export
+list_pairwise_runs <- function(path, backend = NULL) {
+  require_backend_package("fs")
+  root <- pairwise_saved_run_real_path(pairwise_path(path, "path"))
+  if (is.na(root) || !dir.exists(root) || identical(dirname(root), root)) {
+    stop("Supply an existing project or run directory in `path`.", call. = FALSE)
+  }
+  candidates <- pairwise_saved_run_locations(root)
+  if (!length(candidates)) {
+    empty <- pairwise_saved_run_row()
+    return(empty[FALSE, names(empty) != ".store", drop = FALSE])
+  }
+
+  selected <- tryCatch({
+    console <- if (is.list(backend)) backend[["executable"]] else backend
+    pairwisellm_backend(console)
+  }, error = identity)
+  rows <- lapply(candidates, pairwise_saved_run_inspect, root = root, backend = selected)
+  result <- do.call(rbind, rows)
+  verified <- which(result$verification == "verified")
+  duplicates <- verified[duplicated(result[verified, c(".store", "run_id")])]
+  result <- result[!seq_len(nrow(result)) %in% duplicates, names(result) != ".store", drop = FALSE]
+  row.names(result) <- NULL
+  result
+}
+
+pairwise_saved_run_real_path <- function(path) {
+  tryCatch(pairwise_path_utf8(normalizePath(pairwise_os_path(path), winslash = "/", mustWork = TRUE)),
+           error = function(e) NA_character_, warning = function(w) NA_character_)
+}
+
+pairwise_saved_run_locations <- function(root) {
+  candidates <- character()
+  visited <- 0L
+  truncated <- FALSE
+  visit <- function(directory, depth) {
+    visited <<- visited + 1L
+    batch <- file.path(directory, "pairwise-batch.json")
+    if (!is.na(backend_file_type(batch))) {
+      candidates <<- c(candidates, batch)
+      return(invisible(NULL))
+    }
+    entries <- tryCatch(fs::dir_ls(pairwise_os_path(directory), all = TRUE),
+                        error = function(e) NULL)
+    if (is.null(entries)) {
+      candidates <<- c(candidates, directory)
+      return(invisible(NULL))
+    }
+    intents <- endsWith(entries, ".prepare.json") | pairwise_is_ordinary_decisions_reference(entries)
+    remaining <- 128L - length(candidates)
+    candidates <<- c(candidates, utils::head(as.character(entries[intents]), remaining))
+    if (sum(intents) > remaining) truncated <<- TRUE
+    if (!is.na(backend_file_type(file.path(directory, "registry.sqlite3")))) return(invisible(NULL))
+    directories <- entries[fs::file_info(entries, follow = FALSE, fail = FALSE)$type %in% "directory"]
+    for (child in as.character(directories)) {
+      if (depth >= 4L || visited >= 2048L || length(candidates) >= 128L) {
+        truncated <<- TRUE
+        break
+      }
+      child <- pairwise_path_utf8(child)
+      if (identical(pairwise_saved_run_real_path(child), child)) visit(child, depth + 1L)
+    }
+    invisible(NULL)
+  }
+  visit(root, 0L)
+  if (truncated) {
+    warning("Saved-run discovery reached its search limit. Choose a narrower directory.", call. = FALSE)
+  }
+  unique(candidates)
+}
+
+pairwise_saved_run_row <- function(location = NA_character_, verification = "unverifiable",
+                                   detail = NA_character_) {
+  data.frame(location = location, verification = verification, status = NA_character_,
+    run_id = NA_character_, provider = NA_character_, model = NA_character_, mode = NA_character_,
+    created_at = NA_character_, planned_tasks = NA_real_, completed_tasks = NA_real_,
+    interrupted = NA, provider_outcome_unresolved = NA, detail = detail, .store = NA_character_)
+}
+
+pairwise_saved_run_inspect <- function(candidate, root, backend) {
+  batch <- identical(basename(candidate), "pairwise-batch.json")
+  ordinary <- pairwise_is_ordinary_decisions_reference(candidate)
+  location <- if (batch) dirname(candidate) else sub("\\.prepare\\.json$", "", candidate)
+  if (file.access(pairwise_os_path(candidate), mode = 4L) != 0L || dir.exists(candidate)) {
+    return(pairwise_saved_run_row(location, "unreadable", "Could not read the saved run record."))
+  }
+  read_record <- function(path) {
+    if (!isTRUE(backend_file_type(path) == "file")) return(NULL)
+    tryCatch(pairwise_decisions_read_manifest(path, limit = 8192L), error = function(e) NULL)
+  }
+  record <- read_record(candidate)
+  expected_kind <- if (batch) vapply(pairwise_native_batch_routes, `[[`, "", "kind") else
+    if (ordinary) "pairwise_ordinary_decisions_run" else "pairwise_grouped_decisions_preparation"
+  if (!backend_json_object(record) || !pairwise_id(record[["kind"]]) ||
+      !record$kind %in% expected_kind || !pairwise_id(record[["run_id"]]) ||
+      !pairwise_string(record[["store"]])) {
+    return(pairwise_saved_run_row(location, "invalid_record", "The saved run record is missing or invalid."))
+  }
+  store <- pairwise_saved_run_real_path(record$store)
+  within_project <- !is.na(store) && (identical(store, root) || startsWith(store, paste0(root, "/")))
+  if (!within_project || !identical(store, record$store) || (batch && !identical(store, location))) {
+    return(pairwise_saved_run_row(location, "location_mismatch",
+      "This location does not match the original saved run store. Portable exports use their own reader."))
+  }
+  if (ordinary && (!identical(record$schema_version, 2L) ||
+      !pairwise_decisions_record_exists(pairwise_ordinary_decisions_seal_path(list(reference = candidate))))) {
+    row <- pairwise_saved_run_row(location, "unverifiable", paste(
+      "This ordinary Decisions reference lacks a seal recorded before dispatch.",
+      if (identical(record$schema_version, 2L)) "Use recover_pairwise_decisions_run() to prove the original preparation without starting."
+      else "Open a previously saved cut by digest or inspect it with an independently saved original seal.",
+      "Keep the original store and do not reuse its run ID."))
+    row$run_id <- record$run_id
+    return(row)
+  }
+  if (inherits(backend, "error")) {
+    verification <- if (inherits(backend, "pairwisellm_backend_not_found")) "unverifiable" else "incompatible"
+    return(pairwise_saved_run_row(location, verification, "Select the reviewed JudgmentLLM installation for this run."))
+  }
+  result <- tryCatch({
+    if (batch) {
+      pairwise_saved_batch_status(store, backend)
+    } else if (ordinary) {
+      intent <- pairwise_read_ordinary_decisions(candidate)
+      seal <- pairwise_saved_ordinary_decisions_seal(intent)
+      checked <- pairwise_ordinary_decisions_backend(backend$executable, intent)
+      target <- pairwise_ordinary_decisions_status(intent, checked$backend, seal)
+      list(report = target$report, reference = target$status$reference, mode = target$status$reference$mode)
+    } else {
+      pairwise_saved_decisions_status(candidate, location, store, backend)
+    }
+  }, error = identity)
+  if (inherits(result, "error")) {
+    incompatible <- identical(result$category, "unsupported_capability") ||
+      any(grepl("build_mismatch$|identity_unavailable$", class(result)))
+    verification <- if (incompatible) "incompatible" else "unverifiable"
+    return(pairwise_saved_run_row(location, verification,
+      "Could not verify the original saved run with the selected backend and location."))
+  }
+  data <- result$report$data
+  count <- function(value) if (pairwise_batch_count(value)) as.double(value) else NA_real_
+  field <- function(value) if (pairwise_string(value)) value else NA_character_
+  row <- pairwise_saved_run_row(result$location %||% location, "verified", result$detail %||% NA_character_)
+  row$.store <- store
+  row$status <- result$report$run_status
+  row$run_id <- field(result$report$run_id)
+  row$provider <- field(data$provider)
+  row$model <- field(data$model)
+  row$mode <- field(result$mode)
+  row$created_at <- field(data$created_at)
+  row$planned_tasks <- count(data$planned_tasks)
+  row$completed_tasks <- count(data$completed_tasks)
+  row$interrupted <- pairwise_saved_run_interrupted(result$reference)
+  unresolved <- if (batch) data$batch[["unresolved_operations"]] else
+    data$submission_certainty[["unknown"]]
+  row$provider_outcome_unresolved <- count(unresolved) > 0
+  row
+}
+
+# A local observation bound to the original reference. It is never used as
+# evidence about provider acceptance or as authority to resume a run.
+pairwise_run_interruption_path <- function(ref) {
+  file.path(ref$store, paste0("pairwise-interrupted-", ref$source_manifest_sha256, ".json"))
+}
+
+pairwise_run_interruption_record <- function(ref) {
+  c(list(kind = "pairwise_local_interruption", schema_version = 1L),
+    ref[c("run_id", "store", "source_manifest_sha256")])
+}
+
+pairwise_record_run_interruption <- function(ref) {
+  if (!pairwise_sha256(ref$source_manifest_sha256) || !pairwise_id(ref$run_id) ||
+      !pairwise_string(ref$store)) return(invisible(NULL))
+  path <- pairwise_run_interruption_path(ref)
+  # A diagnostic write failure must not replace the original interruption.
+  tryCatch({
+    if (is.na(backend_file_type(pairwise_os_path(path)))) {
+      write_pairwise_wire(pairwise_run_interruption_record(ref), path)
+    }
+  }, error = function(e) NULL)
+  invisible(NULL)
+}
+
+pairwise_saved_run_interrupted <- function(ref) {
+  path <- pairwise_run_interruption_path(ref)
+  bytes <- pairwise_batch_read_bytes(path, 8192L)
+  record <- tryCatch(pairwise_decisions_decode_manifest(bytes, limit = 8192L),
+                     error = function(e) NULL)
+  if (identical(record, pairwise_run_interruption_record(ref))) TRUE else NA
+}
+
+pairwise_saved_batch_status <- function(store, backend) {
+  reference <- pairwise_read_native_batch_ref(store)
+  checked <- setup_build_status(backend$executable, backend$version, read_backend_pin(), details = TRUE)
+  if (!identical(checked$status, "verified") ||
+      !identical(checked$package_payload_sha256, reference$backend$package_payload_sha256)) {
+    stop(errorCondition("The installed JudgmentLLM build does not match the Batch reference.",
+                        class = "pairwisellm_saved_run_build_mismatch"))
+  }
+  args <- pairwise_native_batch_args(reference)
+  report <- pairwise_batch_query(backend, c("runs", "status"), args, reference$run_id)
+  directory <- pairwise_native_batch_directory(report, store)
+  manifest <- pairwise_batch_source_manifest(directory, reference$run_id,
+                                              reference$source_manifest_sha256)$manifest
+  if (is.null(report$run_status) ||
+      !pairwise_batch_same(report$data, manifest$generation, c("provider", "endpoint", "model"))) {
+    pairwise_batch_import_error("original saved run status")
+  }
+  pairwise_batch_outside_store(pairwise_base_dir(tempdir()), store, "tempdir")
+  scratch <- pairwise_tempdir()
+  on.exit(unlink(scratch, recursive = TRUE), add = TRUE)
+  destination <- pairwise_base_dir(scratch)
+  crosswalk <- pairwise_batch_file_crosswalk(backend, args, reference$run_id, directory,
+                                             reference$source_manifest_sha256, destination = destination)
+  pairwise_verify_native_batch_crosswalk(crosswalk, manifest, reference)
+  list(report = report, reference = reference, mode = "batch_native")
+}
+
+pairwise_saved_decisions_status <- function(candidate, reference_path, store, backend) {
+  intent <- pairwise_decisions_read_preparation_intent(candidate)
+  if (!identical(intent$store, store) || is.null(intent$preparation_identity)) {
+    pairwise_decisions_run_error("the original preparation identity")
+  }
+  target <- pairwise_decisions_run_backend(intent, backend$executable)
+  reference_type <- backend_file_type(reference_path)
+  if (!is.na(reference_type) && reference_type != "file") {
+    pairwise_decisions_run_error("a regular saved reference file")
+  }
+  seal_written <- !is.na(reference_type)
+  if (!seal_written) {
+    require_backend_package("filelock", "1.0.2")
+    pairwise_decisions_require_no_start(intent)
+  }
+  seal <- pairwise_decisions_original_preparation_seal(intent, target)
+  if (seal_written) {
+    ref <- pairwise_decisions_read_run_ref(reference_path)
+    fields <- c("run_id", "store", "backend", "provider", "preparation_identity", "schedule_file", "schedule_sha256")
+    if (!pairwise_batch_same(ref, intent, fields) ||
+        !identical(ref$source_manifest_sha256, seal)) pairwise_decisions_run_error("the saved reference seal")
+  } else {
+    ref <- intent
+    ref$source_manifest_sha256 <- seal
+  }
+  report <- pairwise_decisions_run_query(target, intent, c("runs", "status"))
+  if (!identical(pairwise_decisions_preparation_seal(report, intent, target), seal)) {
+    pairwise_decisions_run_error("the original preparation seal")
+  }
+  verified <- pairwise_decisions_run_target(ref, target, report)
+  if (!seal_written) pairwise_decisions_verify_unstarted_preparation(intent, verified)
+  list(report = report, reference = ref, mode = verified$settings$execution$mode,
+       location = if (seal_written) reference_path else candidate,
+       detail = if (!seal_written) "Original preparation verified. The local reference has not been saved.")
+}

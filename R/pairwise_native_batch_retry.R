@@ -383,7 +383,7 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     args <- c(args, "--request-uid-file", path)
   }
   process <- tryCatch(
-    run_backend_process(backend$executable, args,
+    pairwise_run_backend_operation(ref, backend$executable, args,
                         timeout = timeout, openai_key = if (!anthropic) key,
                         anthropic_key = if (anthropic) key),
     pairwisellm_backend_process_error = lost

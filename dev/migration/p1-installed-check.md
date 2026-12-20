@@ -9,7 +9,8 @@ evidence. This slice starts from the [merged P1-B commit][p1b]
 `04cb09eefe201b5850539b9118b7c1b453434799`.
 
 The job adopts [rubricLLM #8's locked wheel build][rubric-ci]. It checks out
-the JudgmentLLM `backend` and `gemini_comparative_batch_preview` commits from
+the JudgmentLLM `backend`, `gemini_comparative_batch_preview` and
+`comparative_study_batch` commits from
 the [compatibility record][pin], builds each with the upstream lockfile's
 hashed build constraints and verifies each wheel's SHA-256 before installation.
 The base console retains the locked OpenAI and Anthropic extras for the existing
@@ -35,6 +36,9 @@ the package install, R tests and their subprocesses. The existing tests
 exercise the installed launcher, synthetic credential sentinels, both
 presentation orders, and offline preview and preparation, including
 [native Anthropic comparative Batch](p4-anthropic-native-preparation.md).
+The same job runs the installed `0092` Decisions lifecycle tests under
+`C.UTF-8` with the current `comparative_study_batch` pin. The historical-wheel
+test runs separately when the previous reviewed console is available.
 See the recorded
 [P1-B evidence and public contract gaps](p1-typed-config.md#installed-acceptance-and-remaining-public-contracts).
 
@@ -43,13 +47,13 @@ See the recorded
 Use x86-64 Linux with `libseccomp.so.2`, `C.UTF-8`, the R C toolchain,
 R 4.6.2 with the package imports and `filelock` (>= 1.0.2), `fs`, `processx`, `testthat` and
 `withr`, plus Bash, jq, and uv 0.13.6. Use clean JudgmentLLM checkouts at
-both recorded commits and a credential-free account. With Python 3.11.18
+the three recorded commits and a credential-free account. With Python 3.11.18
 and the locked build and runtime wheels in uv's local cache, run the command
 below from the committed pairwiseLLM candidate.
 
 ```sh
 UV_OFFLINE=1 bash .github/scripts/check-installed-backend.sh \
-  /path/to/pinned/judgmentllm /path/to/pinned/judgmentllm-preview
+  /path/to/pinned/judgmentllm /path/to/pinned/judgmentllm-preview /path/to/pinned/judgmentllm-study
 ```
 
 Provide any separate R dependency library through `R_LIBS_USER`,

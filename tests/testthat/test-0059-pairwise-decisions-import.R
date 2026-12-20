@@ -198,6 +198,32 @@ test_that("Decisions joins use exact identity independently of row and answer or
   expect_false(p2_decisions_map(empty)$cut_complete)
 })
 
+test_that("coverage counts Decisions outcomes against the original scientific schedule", {
+  d <- p2_decisions_seal_rows(p2_decisions_fixture())
+  as_import <- function(x) {
+    x$mapping_version <- 1L
+    x$provenance <- list(source = list(role = "pair",
+      raw_sha256 = pairwise_batch_schedule_commitment(d$schedule$wires)$sha256),
+      manifest = list(totals = list(logical_tasks = nrow(d$pairs))))
+    x
+  }
+  partial <- as_import(p2_decisions_map(d, 2L))
+  coverage <- pairwise_coverage(d$pairs, partial, condition = "Decisions")
+  expect_identical(sum(coverage$comparisons$planned), 2L)
+  expect_identical(sum(coverage$comparisons$admitted), 1L)
+  expect_identical(coverage$gaps$pair_uid, "0001")
+  expect_identical(coverage$gaps$presentation, "reversed")
+  expect_identical(coverage$gaps$condition, "Decisions")
+  expect_identical(sum(pairwise_coverage(d$pairs, as_import(p2_decisions_map(d)))$comparisons$admitted), 2L)
+  expect_identical(sum(pairwise_coverage(d$pairs, as_import(p2_decisions_map(d, integer())))$comparisons$admitted), 0L)
+  expect_error(pairwise_coverage(d$pairs[2:1, ], partial), "original schedule")
+  truncated <- partial
+  truncated$scientific <- truncated$scientific[2L, , drop = FALSE]
+  expect_error(pairwise_coverage(d$pairs[2L, , drop = FALSE], truncated), "original schedule")
+  partial$model$better_id <- "002"
+  expect_error(pairwise_coverage(d$pairs, partial), "consistent scientific and model views")
+})
+
 test_that("a Decision requires a supplied Choice, two probabilities and independent confidence", {
   for (field in c("winner_id", "confidence", "p_left", "p_right", "tie", "allow_ties", "p_tie")) {
     d <- p2_decisions_fixture()

@@ -1,12 +1,17 @@
 pairwise_study_batch_role <- "comparative_study_batch"
+pairwise_study_batch_roles <- c(pairwise_study_batch_role, "comparative_study_batch_7669a86",
+                                "comparative_study_batch_013fdc5")
 
-pairwise_is_study_batch <- function(ref, pin) {
-  !is.null(pin[[pairwise_study_batch_role]]) &&
-    identical(ref$backend, pin[[pairwise_study_batch_role]])
+pairwise_saved_study_batch_role <- function(ref, pin) {
+  roles <- intersect(pairwise_study_batch_roles, names(pin))
+  roles[vapply(pin[roles], identical, logical(1L), y = ref$backend)]
 }
 
-pairwise_study_batch_backend <- function(executable, pin, probe = FALSE) {
-  role <- pairwise_study_batch_role
+pairwise_is_study_batch <- function(ref, pin) length(pairwise_saved_study_batch_role(ref, pin)) == 1L
+
+pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = NULL) {
+  role <- if (is.null(ref)) pairwise_study_batch_role else pairwise_saved_study_batch_role(ref, pin)
+  if (length(role) != 1L) pairwise_native_batch_error("the saved study Batch backend identity")
   if (probe) {
     if (is.null(pin[[role]])) return(NULL)
     executable <- find_backend_executable(executable)
@@ -135,7 +140,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
                                           deadline_seconds = NULL, max_result_rows = NULL,
                                           advance_waves = FALSE, original_only = FALSE, progress = NULL) {
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
-  checked <- pairwise_study_batch_backend(executable, read_backend_pin())
+  checked <- pairwise_study_batch_backend(executable, read_backend_pin(), ref = ref)
   backend <- checked$backend
   target <- pairwise_study_batch_target(ref, backend)
   manifest <- target$manifest
@@ -167,7 +172,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
       "The Batch response is unavailable. Inspect or recover the saved run before continuing.",
       class = "pairwisellm_batch_study_response_lost", reference = ref, action = action))
   }
-  process <- tryCatch(run_backend_process(backend$executable, args, timeout = timeout,
+  process <- tryCatch(pairwise_run_backend_operation(ref, backend$executable, args, timeout = timeout,
     openai_key = if (provider == "openai") pairwise_batch_openai_key(),
     anthropic_key = if (provider == "anthropic") pairwise_batch_key("ANTHROPIC_API_KEY"),
     anthropic_wave = provider == "anthropic",

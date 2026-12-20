@@ -1,6 +1,96 @@
-# Gemini Batch: a writing comparison in RStudio
+# Planned comparisons and saved results in RStudio
 
-For a new run on the common wheel, see [Study Batch with OpenAI, Anthropic or Gemini Developer](#study-batch-with-openai-anthropic-or-gemini-developer). The walkthrough below uses the earlier Gemini V19 build.
+## Offline Decisions from plan to saved results in RStudio
+
+Install pairwiseLLM and the reviewed common JudgmentLLM console before opening
+the project. `pairwiseLLM::check_setup(details = TRUE)` should show the build
+role `comparative_study_batch` for merged JudgmentLLM #290. Copy the installed
+script into a local RStudio project and edit the fictional writing or criteria.
+
+```r
+file.copy(system.file("examples", "study-handoff", "synthetic-study.R",
+  package = "pairwiseLLM", mustWork = TRUE), "synthetic-study.R")
+source("synthetic-study.R")
+cut <- run_synthetic_study()
+handoff_sha256 <- cut$provenance$handoff_sha256
+writeLines(handoff_sha256, "synthetic-writing-study/handoff.sha256")
+```
+
+The script plans and previews eight comparisons across two criteria, both
+orientations and two repetitions. It uses ordinary Decisions execution with
+the explicit `mock` provider and `synthetic` endpoint. That configuration
+cannot fall back to a live provider. Progress reports local responses on
+supported systems. Use `prepare_synthetic_study()` with a new folder to stop
+after planning and preview.
+
+Ordinary synthetic Decisions uses JSONL schedules. If your schedule is in a
+data frame, keep the item and occurrence IDs as character columns and use
+`write_pairwise_pairs()` to save a new `.jsonl` file. Then use that path as
+`pairs` in `pairwise_spec()` for a new run.
+
+For a fresh RStudio session in the same project, source the script and reopen
+the exact cut. Discovery lists recognized runs. The saved digest identifies the
+one cut to open. These steps use no credentials or provider connectivity.
+
+```r
+source("synthetic-study.R")
+handoff_sha256 <- readLines("synthetic-writing-study/handoff.sha256", n = 1L)
+cut <- reopen_synthetic_study("synthetic-writing-study", handoff_sha256)
+support <- synthetic_bt_data(cut, criterion = "support")
+clarity <- synthetic_bt_data(cut, criterion = "clarity")
+pairwiseLLM::pairwise_request_usage_summary(pairwiseLLM::pairwise_request_usage(cut))
+```
+
+Each analysis table contains four judgments for one criterion. The saved cut
+and exports retain all eight judgments and their criterion IDs.
+
+Keep the original store, inputs, saved configuration and reference files in
+place. If the local preparation reply was lost, run the first call below. It
+requires proof of the original preparation and of a clean pre-dispatch state.
+Discovery and this recovery call alone send no work. When the original seal is
+already saved, use `pairwise_decisions_status(ref)` for offline inspection.
+
+```r
+library(pairwiseLLM)
+ref <- "synthetic-writing-study/writing.decisions-run.json"
+recover_pairwise_decisions_run(ref)     # Only for a missing preparation seal.
+# resume_pairwise_decisions_run(ref)   # Explicitly continue untouched work.
+# cut <- save_synthetic_study()        # Save the outcomes after inspection.
+```
+
+If recovery cannot verify a clean original preparation, keep the saved
+materials and inspect the reported failure. Leave that run ID reserved.
+A legacy unsealed run can still be opened by its saved cut digest using its
+reviewed backend. An independently saved original preparation seal also
+permits status inspection or publication via
+`save_synthetic_study("synthetic-writing-study", source_manifest_sha256)`.
+
+The export includes one CSV row per planned presentation, one usage CSV row
+per physical attempt and an RDS with the analysis-ready result structures.
+Read CSV identifiers such as `001` and `007` as character columns. Usage in
+this example is simulated and can be unknown. The run incurs no provider
+charges. For an authorized provider study, choose its provider, endpoint,
+model, execution mode, grouping, controls and credentials in a new project
+folder. See [Study Batch with OpenAI, Anthropic or Gemini Developer](#study-batch-with-openai-anthropic-or-gemini-developer)
+for the provider Batch workflow.
+
+## Choose a saved-run action
+
+| Action | What it can do |
+| --- | --- |
+| Find or reopen saved results | `list_pairwise_runs()` shows recognized project runs and their last verified local status. Explicitly open the original saved reference or result cut. No credentials or provider connectivity are needed. |
+| Read original provider job status or collect | Use the existing accepted job and original credential. A collection-only pass reads provider status and results without submitting work. |
+| Continue original work | An explicit continuation can send authorized untouched work, such as another original Batch wave. An interruption does not by itself authorize continuing. Work with uncertain acceptance is held. |
+| Stop locally | A terminal local stop prevents later continuation of the stopped work. Provider cancellation, where available, is a separate action. |
+| Retry an eligible failure | Inspect verified eligibility first. Retrying is an explicit request for a new attempt on the selected eligible work. |
+
+If a folder was moved or copied, the verified executable reference may still
+require its original location. Open a portable research export with its replay
+reader for offline analysis after relocation.
+
+## Gemini Batch walkthrough
+
+This section uses the earlier Gemini V19 walkthrough build.
 
 This example starts with invented writings and three presentations: the original pair, its reversal, and a repeat. Find the installed file with `system.file("examples", "study-handoff", "walkthrough.R", package = "pairwiseLLM")`. Copy `walkthrough.R` into an RStudio project, edit the writings, criterion and schedule, then run it in a fresh R session. It creates a new local folder and an exact prepared preview. Sourcing the file does not submit or collect a job. It also prints model-ready rows for explicitly invented judgments; these are not provider results or coverage of a collected run. Choose a new folder each time you change the inputs; keep the original folder and its contents in place afterwards. If you change `study_dir` in the script, use that same chosen path in every later block, including when reopening the study in a fresh session.
 
@@ -106,7 +196,9 @@ pairwise_batch_status(s$reference)
 ```
 
 An interrupted command leaves the original store in place. In a new session,
-use `recover_pairwise_batch_receipt(s$reference)` for local recovery evidence.
+use `list_pairwise_runs("my-writing-study")` to find the saved store and
+`recover_pairwise_batch_receipt(s$reference)` for local recovery evidence.
+These local inspections use no provider credentials or connections.
 Use `collect_pairwise_batch()` with the original credential to read accepted
 jobs, or opt into advancement when ready. Use an Anthropic
 `original_only = TRUE` pass when you need its locked original-only audit.
@@ -117,7 +209,7 @@ to keep. If receipt recovery is pending, recover and collect again for a new cut
 # saveRDS(original$result_cut, "my-writing-study/original-cut.rds")
 # cut <- readRDS("my-writing-study/original-cut.rds")
 # results <- import_pairwise_batch_results(s$pairs, reference = s$reference, result_cut = cut)
-# pairwise_batch_coverage(results)
+# pairwise_batch_coverage(s$pairs, results)
 # pairwise_request_usage(results)
 # build_bt_data(results$model)
 ```
@@ -169,3 +261,20 @@ approved scoring run needs its own recorded design and provenance.
 The public audit exposes structured and screened codes where available.
 Provider message text can be unavailable. The diagnostic column describes the
 verified local state without copying raw provider text.
+
+## Offline cache inspection
+
+For supported OpenAI Responses and Anthropic Messages native Batch
+specifications, the default cache policy is OFF. For an offline comparison of
+prepared payloads, set `pairwise_execution(mode = "batch_native",
+cache_policy = "explicit", grouping = "independent")` and pass ordered
+semantic selectors through `pairwise_prompt(cache_breakpoints = ...)`.
+Then call `preview_pairwise(spec, pair_uid, prepared = TRUE)`. An example
+selector is `list(list(after = "output_instructions"))`. Anthropic preview
+also accepts `anthropic_cache_ttl = "5m"` or `"1h"`.
+
+The preview verifies the original and presented IDs, exact prompt and payload,
+and committed cache prefixes. Matching counts describe the bounded preview.
+Only reported usage establishes cache activity or cost. Explicit-cache Batch
+preparation through the R execution interface remains gated. Gemini Developer
+selected-member retry remains production-gated.

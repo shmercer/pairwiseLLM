@@ -1,3 +1,165 @@
+test_that("the merged Batch planner preserves default targets and large optional envelopes", {
+  console <- Sys.getenv("PAIRWISELLM_TEST_STUDY_BATCH")
+  skip_if(!nzchar(console), "Use the verified common study Batch console.")
+  withr::local_options(list(pairwisellm.backend = console))
+  study <- new.env()
+  sys.source(system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM",
+                         mustWork = TRUE), envir = study)
+  root <- withr::local_tempdir()
+  summarize <- function(name, ...) {
+    prepared <- study$prepare_native_comparisons(file.path(root, name), "openai", ...)
+    status <- pairwise_batch_status(prepared$reference)
+    expect_length(prepared$pairs$pair_uid, 4L)
+    expect_identical(status$data$batch$accepted_jobs, 0L)
+    status$data$openai_capacity
+  }
+  defaults <- summarize("defaults")
+  overridden <- summarize("larger", max_job_requests = 25000L, max_job_input_bytes = 134217728L)
+  expect_identical(defaults$requested_requests, 5000L)
+  expect_identical(defaults$requested_input_bytes, 33554432L)
+  expect_identical(overridden$requested_requests, 25000L)
+  expect_identical(overridden$requested_input_bytes, 134217728L)
+  expect_lte(overridden$request_ceiling_at_token_floor, overridden$max_requests)
+})
+
+test_that("study OpenAI and Anthropic named verification only opens an existing crosswalk", {
+  store <- withr::local_tempdir()
+  bundle_id <- strrep("a", 64L)
+  seal <- strrep("b", 64L)
+  provider <- "openai"
+  queried <- list()
+  local_mocked_bindings(
+    pairwise_verify_native_batch_reference = identity,
+    pairwise_is_study_batch = function(...) TRUE,
+    pairwise_study_batch_backend = function(...) list(backend = list(),
+      pin = list(named_batch_audit_verification_version = 1L, package_payload_sha256 = seal),
+      identity = list(named_batch_audit_verification = list(schema_version = 1L,
+        audit_schema_versions = list(2L, 3L)))),
+    pairwise_batch_source_manifest = function(...) list(manifest = list(generation = list(provider = provider))),
+    pairwise_verify_native_batch_manifest = function(...) invisible(NULL),
+    pairwise_batch_query = function(backend, command, ...) {
+      queried[[length(queried) + 1L]] <<- command
+      stop("The named cut has no existing crosswalk.")
+    }
+  )
+  for (route in c("openai", "anthropic")) {
+    provider <- route
+    ref <- list(store = store, run_id = "original-run", source_manifest_sha256 = seal)
+    expect_error(verify_pairwise_batch_result_cut(ref, bundle_id), "no existing crosswalk")
+  }
+  expect_identical(queried, rep(list(c("batch", "result-cut")), 2L))
+  expect_length(list.files(store, all.files = TRUE, no.. = TRUE), 0L)
+})
+
+test_that("the installed reader leaves a missing named crosswalk absent", {
+  console <- Sys.getenv("PAIRWISELLM_TEST_STUDY_BATCH")
+  skip_if(!nzchar(console), "Use the verified common study Batch console.")
+  withr::local_options(list(pairwisellm.backend = console))
+  study <- new.env()
+  sys.source(system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM",
+                         mustWork = TRUE), envir = study)
+  root <- withr::local_tempdir()
+  backend <- pairwisellm_backend()
+  for (provider in c("openai", "anthropic")) {
+    prepared <- study$prepare_native_comparisons(file.path(root, provider), provider)
+    ref <- prepared$reference
+    report <- pairwise_batch_query(backend, c("results", "provenance"),
+      pairwise_native_batch_args(ref), ref$run_id)
+    bundle_id <- report$data$manifest$bundle_id
+    published <- pairwise_open_study_cut(ref, console, bundle_id, prepare_crosswalk = TRUE)
+    expect_true(file.remove(published$crosswalk_path))
+    files <- function() list.files(ref$store, all.files = TRUE, recursive = TRUE, no.. = TRUE)
+    before <- files()
+    expect_error(verify_pairwise_batch_result_cut(ref, bundle_id), class = "pairwisellm_backend_command_error")
+    expect_identical(files(), before)
+    pairwise_open_study_cut(ref, console, bundle_id, prepare_crosswalk = TRUE)
+    after <- files()
+    expect_identical(verify_pairwise_batch_result_cut(ref, bundle_id), published$reference)
+    expect_identical(files(), after)
+  }
+})
+
+test_that("installed Gemini named verification and import require the retained external crosswalk", {
+  console <- Sys.getenv("PAIRWISELLM_TEST_STUDY_BATCH")
+  skip_if(!nzchar(console), "Use the verified common study Batch console.")
+  withr::local_options(list(pairwisellm.backend = console))
+  study <- new.env()
+  sys.source(system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM",
+                         mustWork = TRUE), envir = study)
+  root <- withr::local_tempdir()
+  external <- withr::local_tempdir()
+  prepared <- study$prepare_native_comparisons(file.path(root, "gemini"), "gemini")
+  ref <- prepared$reference
+  backend <- pairwisellm_backend()
+  report <- pairwise_batch_query(backend, c("results", "provenance"),
+    pairwise_native_batch_args(ref), ref$run_id)
+  bundle_id <- report$data$manifest$bundle_id
+  verify <- function() verify_pairwise_batch_result_cut(ref, bundle_id, crosswalk_store = external)
+  files <- function() list.files(external, all.files = TRUE, recursive = TRUE, no.. = TRUE)
+  expect_error(verify_pairwise_batch_result_cut(ref, bundle_id, crosswalk_store = dirname(ref$store)),
+               class = "pairwisellm_invalid_spec")
+  expect_error(verify(), class = "pairwisellm_unverified_batch_import")
+  expect_length(files(), 0L)
+  published <- pairwise_open_study_cut(ref, console, bundle_id, crosswalk_store = external,
+                                       prepare_crosswalk = TRUE)
+  expect_identical(verify(), published$reference)
+  reopen <- function() import_pairwise_batch_results(prepared$pairs, reference = ref,
+                                                     result_cut = published$reference)
+  expect_identical(reopen()$scientific$pair_uid, prepared$pairs$pair_uid)
+  path <- published$crosswalk_path
+  writeLines("corrupted", path)
+  expect_error(reopen(), class = "pairwisellm_unverified_batch_import")
+  expect_identical(readLines(path), "corrupted")
+  expect_true(file.remove(path))
+  expect_error(reopen(), class = "pairwisellm_unverified_batch_import")
+  expect_length(files(), 0L)
+})
+
+test_that("OpenAI absence requires both verified result sources to be closed", {
+  key <- strrep("a", 64L)
+  submission <- "job-submission"
+  output <- strrep("b", 64L)
+  error <- strrep("c", 64L)
+  fact <- function(kind, record, entity_id = key) list(schema_version = 1L, kind = kind,
+    record = record, entity_id = entity_id, receipt_sha256 = key)
+  ready <- function(role, id, job = submission) list(record_type = "openai_batch_ready_v1",
+    submission_id = job, source_id = id, role = role)
+  eof <- function(id, job = submission) fact("cursor", list(submission_id = job,
+    source_id = id, exhausted = TRUE))
+  output_ready <- ready("output", output)
+  error_ready <- ready("error", error)
+  terminal <- fact("status", list(submission_id = submission, state = "completed"))
+  link <- list(attempt_id = "attempt-1", request_uid = "request-1", pair_uid = "pair-1",
+    member_key = key, shard_id = "shard-1", attempt_number = 1L, task_id = "task-1")
+  fixture <- list(crosswalk = list(link), audit = list(members = list(list(preparation = link, result_ids = list())),
+    jobs = list(list(preparation = list(shard_id = link$shard_id), submission_id = submission)),
+    results = tibble::tibble(attempt_id = character(), disposition = character(), record = list())),
+    provenance = list(manifest = list(schema_version = 2L, cut = list(fact_high_water_mark = 10L))))
+  outcome <- function(...) {
+    controls <- list(terminal, fact("cursor", output_ready), eof(output), ...)
+    fixture$audit$controls <- Map(function(row, i) c(row, list(fact_seq = i)),
+                                 controls, seq_along(controls))
+    pairwise_study_attempt_outcomes(fixture, list(), tempdir())$outcome
+  }
+  expect_identical(outcome(fact("cursor", error_ready), eof(error)), "missing_result")
+  expect_identical(outcome(fact("cursor", list(record_type = "openai_batch_absent_v1", ready = error_ready))),
+                   "missing_result")
+  expect_identical(outcome(fact("cursor", error_ready)), "incomplete_collection")
+  expect_identical(outcome(fact("cursor", error_ready), eof(error, "another-job")), "incomplete_collection")
+  expect_identical(outcome(fact("cursor", error_ready), eof(error),
+    fact("withheld", list(code = "unsafe_evidence"), paste0(error, ":0"))), "incomplete_collection")
+  conflict <- list(schema_version = 1L, code = "conflicting_terminal")
+  expect_identical(outcome(fact("cursor", error_ready), eof(error),
+    fact("conflict", conflict, submission)), "unresolved")
+  expect_identical(outcome(fact("cursor", error_ready), eof(error),
+    fact("conflict", conflict, "another-job")), "missing_result")
+  fixture$audit$members[[1L]]$result_ids <- list("result-1")
+  fixture$audit$results <- tibble::tibble(attempt_id = link$attempt_id,
+    disposition = "selected", record = list(list(status = "ok")))
+  expect_identical(outcome(fact("cursor", error_ready), eof(error),
+    fact("conflict", conflict, submission)), "successful")
+})
+
 test_that("Anthropic absence is unverified when the exhausted source has a withheld position", {
   key <- strrep("a", 64)
   submission <- strrep("b", 64)
@@ -138,4 +300,190 @@ test_that("Gemini candidate output limits do not suppress verified outcomes", {
   expect_true(is.na(report$attempts$retry_candidate))
   expect_identical(report$attempts$retry_reason, "backend_inspection_output_limit")
   expect_false(report$comparisons$admitted)
+})
+
+test_that("screened terminal evidence adds diagnostics without changing occurrence outcomes", {
+  ref <- list(kind = pairwise_native_batch_routes$gemini$kind, store = withr::local_tempdir(),
+    run_id = "001", backend = list(terminal_outcomes_version = 1L))
+  cut <- list(scope = "original")
+  links <- lapply(1:5, function(i) list(attempt_id = paste0("attempt-", i),
+    request_uid = paste0("request-00", i), member_key = strrep(as.character(i), 64L)))
+  links[[5L]]$request_uid <- links[[3L]]$request_uid
+  attempts <- tibble::tibble(pair_uid = c("forward", "reverse", "repeat", "pending", "repeat"),
+    attempt_number = c(1L, 1L, 1L, 1L, 2L), request_uid = vapply(links, `[[`, "", "request_uid"),
+    attempt_id = vapply(links, `[[`, "", "attempt_id"),
+    outcome = c("terminal_failure", "terminal_failure", "unresolved", "pending", "successful"))
+  diagnostic <- function(i, code, label) c(links[[i]], list(outcome = "provider_error",
+    provider_code = code, provider_message = NULL, provider_reason = NULL, judgmentllm_diagnostic = label))
+  evidence <- list(provider = "gemini", rows = list(diagnostic(2L, 14L, "UNAVAILABLE (14)"),
+    diagnostic(1L, 13L, "INTERNAL (13)")))
+  local_mocked_bindings(
+    pairwise_verify_native_batch_reference = identity,
+    pairwise_is_study_batch = function(...) TRUE,
+    import_pairwise_batch_results = function(...) list(result_cut = cut, crosswalk = links,
+      scientific = tibble::tibble(pair_uid = attempts$pair_uid[1:4], status = c("errored", "errored", "unresolved", "missing")),
+      model = tibble::tibble(pair_uid = "repeat")),
+    pairwise_batch_jsonl = function(...) list(),
+    pairwise_study_attempt_outcomes = function(..., legacy_codes) {
+      expect_false(legacy_codes)
+      attempts
+    },
+    pairwise_study_batch_backend = function(...) list(backend = list()),
+    pairwise_read_terminal_outcomes = function(...) evidence,
+    retry_pairwise_batch = function(reference, cut, inspect, ...) {
+      expect_true(inspect)
+      list(request_uid = attempts$request_uid[1:2], provider_code = c(15L, 16L),
+        reason = rep("provider_candidate", 2), eligible = rep(TRUE, 2), dispatch_ready = rep(FALSE, 2))
+    }
+  )
+  inspected <- inspect_pairwise_batch(NULL, ref)
+  expect_identical(inspected$attempts$pair_uid, attempts$pair_uid)
+  expect_identical(inspected$attempts$outcome, attempts$outcome)
+  expect_identical(inspected$attempts$provider_code, c(13L, 14L, rep(NA_integer_, 3L)))
+  expect_identical(inspected$attempts$judgmentllm_diagnostic,
+    c("INTERNAL (13)", "UNAVAILABLE (14)", rep(NA_character_, 3L)))
+  expect_true(all(is.na(inspected$attempts$provider_message)))
+  expect_identical(inspected$comparisons$status, c("errored", "errored", "unresolved", "missing"))
+  expect_identical(inspected$comparisons$latest_attempt_id, attempts$attempt_id[c(1, 2, 5, 4)])
+  expect_true(all(inspected$attempts$retry_eligible == FALSE))
+
+  expect_identical(pairwise_join_terminal_outcomes(attempts, links,
+    list(provider = "gemini", rows = list()))$provider_code, rep(NA_integer_, 5L))
+  for (field in c("member_key", "request_uid", "attempt_id")) {
+    changed <- evidence
+    changed$rows[[1L]][[field]] <- "unrelated"
+    expect_error(pairwise_join_terminal_outcomes(attempts, links, changed), "outcome identities")
+  }
+  changed <- evidence
+  changed$rows <- c(changed$rows, changed$rows[1L])
+  expect_error(pairwise_join_terminal_outcomes(attempts, links, changed), "outcome identities")
+  changed$rows <- list(diagnostic(5L, 13L, "INTERNAL (13)"))
+  expect_error(pairwise_join_terminal_outcomes(attempts, links, changed), "outcome identities")
+})
+
+test_that("the terminal reader binds the exact named cut before reading screened JSONL", {
+  ref <- list(run_id = "001", store = withr::local_tempdir(), source_manifest_sha256 = strrep("a", 64L))
+  cut <- list(bundle_id = strrep("b", 64L), audit_manifest_sha256 = strrep("c", 64L))
+  manifest <- list(run_id = ref$run_id, bundle_id = cut$bundle_id, schema_version = 5L,
+    cut = list(schema_version = 1L, source_manifest_sha256 = ref$source_manifest_sha256,
+               result_high_water_mark = 3L))
+  provider <- "gemini"
+  row <- list(schema_version = 1L, request_uid = "request-001", attempt_id = "attempt-002",
+    member_key = strrep("d", 64L), outcome = "provider_error", provider_code = 13L,
+    provider_reason = NULL, provider_message = NULL, judgmentllm_diagnostic = "INTERNAL (13)")
+  rows <- list(row)
+  edit <- function(x) x
+  corrupt <- FALSE
+  exit_status <- 0L
+  local_mocked_bindings(run_backend_process = function(executable, args, ...) {
+    expect_identical(head(args, 2L), c("batch", "terminal-outcomes"))
+    args <- args[-(1:2)]
+    expect_identical(args[-length(args)], c(pairwise_native_batch_args(ref),
+      paste0("--source-manifest-sha256=", ref$source_manifest_sha256),
+      paste0("--bundle-id=", cut$bundle_id), paste0("--audit-manifest-sha256=", cut$audit_manifest_sha256)))
+    destination <- sub("^--destination=", "", tail(args, 1L))
+    expect_true(dir.exists(destination))
+    expect_false(startsWith(destination, paste0(ref$store, "/")))
+    bytes <- charToRaw(paste(vapply(rows, pairwise_jsonl_line, ""), collapse = ""))
+    digest <- paste0(openssl::sha256(bytes))
+    relative <- paste0("objects/", substr(digest, 1L, 2L), "/", digest)
+    path <- paste0(destination, "/", relative)
+    dir.create(dirname(path), recursive = TRUE)
+    if (corrupt) bytes[2L] <- charToRaw(" ")
+    writeBin(bytes, path)
+    report <- list(schema_version = read_backend_pin()$schemas$control_envelope,
+      command = "batch", status = "ok", run_id = ref$run_id, run_status = NULL, error = NULL,
+      artifacts = list(terminal_outcomes = path), data = list(
+      terminal_outcomes_version = 1L, row_schema = "batch-terminal-outcome-v1", provider = provider,
+      bundle_id = cut$bundle_id, audit_manifest_sha256 = cut$audit_manifest_sha256, cut = manifest$cut,
+      row_count = length(rows), file = list(schema_version = 1L, media_type = "application/x-ndjson",
+        sha256 = digest, relative_path = relative, byte_length = length(bytes))))
+    list(status = exit_status, stdout = pairwise_jsonl_line(edit(report)))
+  })
+  read <- function() pairwise_read_terminal_outcomes(list(), ref, cut, manifest)
+  expect_identical(read()$rows, rows)
+  exit_status <- 1L
+  expect_error(read(), class = "pairwisellm_backend_command_error")
+  exit_status <- 0L
+  edit <- function(report) {
+    report$run_id <- "002"
+    report
+  }
+  expect_error(read(), "run identity")
+  for (field in c("terminal_outcomes_version", "bundle_id", "audit_manifest_sha256", "row_count")) {
+    edit <- function(report) {
+      report$data[[field]] <- "different"
+      report
+    }
+    expect_error(read(), "screened terminal outcomes")
+  }
+  edit <- function(report) {
+    report$data$cut$result_high_water_mark <- 4L
+    report
+  }
+  expect_error(read(), "screened terminal outcomes")
+  for (field in c("relative_path", "byte_length")) {
+    edit <- function(report) {
+      report$data$file[[field]] <- if (field == "byte_length") 10L else "elsewhere"
+      report
+    }
+    expect_error(read(), "screened terminal outcomes")
+  }
+  edit <- identity
+  corrupt <- TRUE
+  expect_error(read(), "screened terminal outcomes")
+  corrupt <- FALSE
+  rows <- list()
+  expect_identical(read()$rows, list())
+  rows <- list(row)
+  rows[[1L]]$provider_code <- "13"
+  expect_error(read(), "screened terminal outcomes")
+  rows[[1L]]$provider_code <- "batch_expired"
+  rows[[1L]]["judgmentllm_diagnostic"] <- list(NULL)
+  manifest$schema_version <- 2L
+  provider <- "openai"
+  expect_identical(read()$rows[[1L]]$provider_code, "batch_expired")
+  rows[[1L]]$provider_code <- "api_error"
+  rows[[1L]]$provider_reason <- "errored"
+  manifest$schema_version <- 3L
+  provider <- "anthropic"
+  expect_identical(read()$rows[[1L]]$provider_reason, "errored")
+  rows[[1L]]$provider_reason <- list("errored")
+  expect_error(read(), "screened terminal outcomes")
+  rows[[1L]]$provider_reason <- "errored"
+  rows[[1L]]$provider_message <- "provider text"
+  expect_error(read(), "screened terminal outcomes")
+})
+
+test_that("common OpenAI and Messages previews verify offline cache metadata", {
+  console <- Sys.getenv("PAIRWISELLM_TEST_STUDY_BATCH")
+  skip_if(!nzchar(console), "Use the verified common study console and pinned provider SDKs.")
+  withr::local_options(list(pairwisellm.backend = console))
+  root <- withr::local_tempdir()
+  criteria <- data.frame(trait_id = "01", name = "Evidence", description = "Prefer concrete support.")
+  essays <- write_pairwise_responses(data.frame(item_id = c("001", "007"),
+    text = c("Keep the park for children.", "The town needs another open space.")),
+    file.path(root, "writing.jsonl"))
+  pairs <- make_pairwise_batch_schedule(data.frame(ID1 = "001", ID2 = "007"), criteria,
+                                       repetitions = 2L, include_reversals = TRUE)
+  schedule <- write_pairwise_pairs(pairs, file.path(root, "pairs.jsonl"))
+  for (provider in c("openai", "anthropic")) {
+    route <- switch(provider, openai = c("responses", "gpt-6-luna", "openai.responses.text.format"),
+      anthropic = c("messages", "claude-haiku-5-5", "anthropic.messages.output_config.format"))
+    spec <- pairwise_spec(provider, route[1], route[2], essays, criteria, pairs = schedule,
+      prompt = pairwise_prompt(preset = "pairwise_forced_choice", structured_output = "native",
+        native_mechanism = route[3], cache_breakpoints = list(list(after = "output_instructions"))),
+      generation = pairwise_generation(max_output_tokens = 2048L),
+      execution = pairwise_execution(mode = "batch_native", grouping = "independent",
+        explanations = FALSE, cache_policy = "explicit"), allow_ties = FALSE, capture = "full")
+    preview <- preview_pairwise(spec, pairs$pair_uid[[2L]], prepared = TRUE)
+    entry <- preview$data$requests[[1L]]
+    expect_identical(preview$data$availability, "exact")
+    expect_identical(entry$cache$qualification, "offline_candidate")
+    expect_identical(entry$batch_choice$original_order, as.list(pairs$original_order[[2L]]))
+    expect_identical(entry$batch_choice$presented_order, as.list(pairs$presented_order[[2L]]))
+    expect_identical(entry$cache$prefixes[[1L]]$matching_requests, 4L)
+    expect_error(prepare_pairwise_batch(spec, pairs, "explicit", file.path(root, provider)),
+                 class = "pairwisellm_invalid_spec")
+  }
 })

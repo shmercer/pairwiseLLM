@@ -13,6 +13,16 @@ backend_process_error <- function(message, class, ...) {
   stop(errorCondition(message, class = c(class, "pairwisellm_backend_process_error"), ...))
 }
 
+# Retain an observed interrupt for discovery while leaving the transport's
+# exit status and interrupt handling unchanged.
+pairwise_run_backend_operation <- function(reference, ...) {
+  if (is.null(reference)) return(run_backend_process(...))
+  retain <- function() suspendInterrupts(pairwise_record_run_interruption(reference))
+  result <- withCallingHandlers(run_backend_process(...), interrupt = function(e) retain())
+  if (isTRUE(result$status %in% c(130L, -2L))) retain()
+  result
+}
+
 # Separate arbitrarily fragmented stderr reads into bounded LF-terminated lines.
 backend_stderr_line_reader <- function(render, max_bytes) {
   pending <- raw()

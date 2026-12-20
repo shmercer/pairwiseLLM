@@ -1,6 +1,6 @@
 # Source this script in RStudio. It defines an offline preparation function.
 prepare_native_comparisons <- function(folder, provider = c("openai", "anthropic", "gemini"),
-                                       max_job_requests = NULL) {
+                                       max_job_requests = NULL, max_job_input_bytes = NULL) {
   provider <- match.arg(provider)
   route <- switch(provider,
     openai = c("responses", "gpt-6-luna", "openai.responses.text.format"),
@@ -28,7 +28,7 @@ prepare_native_comparisons <- function(folder, provider = c("openai", "anthropic
     execution = pairwiseLLM::pairwise_execution(mode = "batch_native", grouping = "independent",
       explanations = FALSE, cache_policy = "off"), allow_ties = FALSE, capture = "full")
   run <- pairwiseLLM::prepare_pairwise_batch(spec, pairs, "writing-study", path("store"),
-    max_job_requests = max_job_requests)
+    max_job_requests = max_job_requests, max_job_input_bytes = max_job_input_bytes)
   saved <- list(reference = run$reference, pairs = pairs)
   saveRDS(saved, path("prepared.rds"))
   print(run$data$batch)
