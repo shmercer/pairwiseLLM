@@ -54,11 +54,14 @@ only to failures verified in the displayed cut. A partial eligibility
 cut can leave retry eligibility unavailable while the report still
 displays the outcome at its original evidence watermark.
 
-\code{provider_code} uses screened structured fields where available.
-\code{provider_message} is unavailable when JudgmentLLM withholds the original
-error text. The diagnostic is a local description. Gemini Developer
-exposes verified candidate codes including 13 and 14. Its production
-retry eligibility is false while provider qualification is pending.
+With a compatible reader, \code{terminal_outcome}, \code{provider_code},
+\code{provider_reason}, and \code{judgmentllm_diagnostic} describe screened original
+failures and cancellations from the displayed cut. Codes are integer for
+Gemini Developer and character for OpenAI and Anthropic. The provider
+message is missing for this projection. The \code{judgmentllm_diagnostic} label
+comes from JudgmentLLM. Earlier reader builds retain their existing
+diagnostic fields. Gemini Developer retry eligibility is false while
+provider qualification is pending.
 If the pinned console's Gemini candidate response exceeds its output
 limit, the report retains the saved outcomes and marks candidate
 inspection unavailable.

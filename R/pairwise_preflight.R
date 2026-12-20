@@ -1,7 +1,10 @@
-#' Validate and preview pairwise comparisons offline
+#' Validate, plan, and preview pairwise comparisons offline
 #'
 #' @param spec A [pairwise_spec()] configuration.
 #' @param executable Installed console path for [pairwisellm_backend()].
+#' @param schedule Optional authored schedule for `plan_pairwise()`. Supply
+#'   the data frame written by [write_pairwise_pairs()], or the schedule file
+#'   returned by [write_pairwise_decisions_schedule()] for a presentation source.
 #' @param pair_uid Exact character occurrence ID as selected by the installed
 #'   CLI. For explicit V4 presentation sources, use the backend's scheduled
 #'   member occurrence UID.
@@ -9,7 +12,17 @@
 #'   request for supported V4 comparative Decisions and V3 Gemini Developer
 #'   native Batch forced-choice routes.
 #' @return `validate_pairwise()` returns validity, known counts, and
-#'   content-free issue codes. `preview_pairwise()` returns the exact installed
+#'   content-free issue codes. `plan_pairwise()` returns the selected route,
+#'   requested grouping, inline criterion IDs and the backend's preparation
+#'   counts. `logical_tasks` counts scheduled comparative judgments, while
+#'   `requests` counts initial physical requests. `presentations` is the
+#'   backend's presentation count when available. Supplying `schedule` adds
+#'   `orientation` (forward and reversed counts) and `intentional_repeats`
+#'   (repeated judgments across both orientations). Repetition is unavailable
+#'   when the authored schedule lacks occurrence indices. Estimates of tokens and cost
+#'   are `NULL` when the installed backend does not supply them. These estimates
+#'   apply to physical requests and are separate from reported provider charges.
+#'   `preview_pairwise()` returns the exact installed
 #'   CLI preview in `data`, with the backend version, requested occurrence ID,
 #'   a local configuration SHA-256, and a custom template SHA-256 when available.
 #'   V3 data includes rendered text, output schema and the output commitment
@@ -20,7 +33,10 @@
 #'   digest-verified `payload_text`, its decoded JSON `body`, and
 #'   `choice_alias_map` keyed by the Decisions question name or the Gemini Batch
 #'   field `winner_id`. Each map names the presented item IDs by their wire
-#'   aliases. Gemini Batch also returns the digest-verified `prompt_text`,
+#'   aliases. When Decisions supplies `prompt_text`, it is the retained display
+#'   for the complete physical request. Its UTF-8 bytes are verified against the
+#'   separate `prompt` commitment. Historical reports may omit this text or
+#'   return `NULL`. Gemini Batch also returns the digest-verified `prompt_text`,
 #'   original and presented orders in `batch_choice`, and the keyed JSONL row
 #'   commitment in `batch_member`. Minimal capture and withheld previews have
 #'   empty request arrays. A withheld preview returns `NULL` for `pair_uid`.
@@ -45,9 +61,9 @@
 #'   preparer. Inspect the native winner schema at
 #'   `body$generationConfig$responseJsonSchema`. Live Gemini comparative Batch
 #'   remains gated.
-#'   Preview allows up to 8 MiB of standard output for its JSON envelope.
-#'   This includes JSON escaping and the V4 shared input in both shared input
-#'   and combined display text. Preview standard error and each validation
+#'   Rendered preview allows up to 8 MiB of standard output. Prepared preview
+#'   allows up to 16 MiB, including JSON escaping, metadata and framing for the
+#'   separate retained display and provider payload. Preview standard error and each validation
 #'   stream are limited to 1 MiB. Exceeding a limit raises a
 #'   `pairwisellm_backend_output_limit` error without returning partial output.
 #' @seealso [pairwise_template()]
@@ -55,6 +71,23 @@
 #' @export
 validate_pairwise <- function(spec, executable = NULL) {
   run_pairwise_preflight(spec, executable, "validate")
+}
+
+#' @rdname validate_pairwise
+#' @export
+plan_pairwise <- function(spec, executable = NULL, schedule = NULL) {
+  plan <- run_pairwise_preflight(spec, executable, "plan")
+  if (!is.null(schedule)) {
+    wire <- pairwise_spec_wire(spec)
+    pairs <- pairwise_plan_schedule(wire, schedule, plan$logical_tasks)
+    reversed <- vapply(pairs, function(pair) {
+      !identical(pair$presented_order, pair$original_order)
+    }, logical(1L))
+    repetitions <- vapply(pairs, function(pair) pair$repetition_index %||% NA_integer_, integer(1L))
+    plan$orientation <- c(forward = sum(!reversed), reversed = sum(reversed))
+    plan$intentional_repeats <- if (anyNA(repetitions)) NA_integer_ else sum(repetitions > 0L)
+  }
+  plan
 }
 
 #' @rdname validate_pairwise
@@ -74,7 +107,9 @@ run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, p
       class = "pairwisellm_preview_unavailable"
     ))
   }
-  backend <- pairwisellm_backend(executable)
+  backend <- if (identical(wire$execution$cache_policy, "explicit")) {
+    pairwise_study_batch_backend(executable, read_backend_pin())$backend
+  } else pairwisellm_backend(executable)
   directory <- pairwise_tempdir()
   on.exit(unlink(directory, recursive = TRUE), add = TRUE)
   config <- file.path(directory, "pairwise.json")
@@ -105,8 +140,9 @@ run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, p
   process <- if (is.null(pair_uid)) {
     run_backend_process(backend$executable, args)
   } else {
+    stdout_limit <- if (prepared) 16L else 8L
     run_backend_process(backend$executable, c(args, paste0("--pair-uid=", pair_uid)),
-                        max_stdout_bytes = 8L * 1024L * 1024L)
+                        max_stdout_bytes = stdout_limit * 1024L * 1024L)
   }
   data <- parse_pairwise_preflight(process, paste(command, collapse = " "), wire, pair_uid, prepared)
   if (is.null(pair_uid)) return(data)
@@ -132,6 +168,7 @@ pairwise_backend_protocol_error <- function(command, status) {
 pairwise_backend_command_error <- function(command, status, category = NULL) {
   hint <- switch(command,
     validate = " Check the local sources, template and route settings.",
+    plan = " Check the local sources, template and route with validate_pairwise().",
     `templates preview` = " Check the occurrence ID, template and route with validate_pairwise().",
     ""
   )
@@ -160,9 +197,63 @@ parse_pairwise_preflight <- function(process, command, wire, pair_uid = NULL, pr
   }
   data <- result$data
   if (identical(command, "validate")) return(pairwise_validation_result(data, success, fail))
+  if (identical(command, "plan")) return(pairwise_plan_result(data, wire, fail))
   if (prepared) return(read_pairwise_prepared_preview(data, wire, pair_uid, fail))
   if (!valid_pairwise_preview(data, wire, pair_uid)) fail()
   data
+}
+
+pairwise_plan_result <- function(data, wire, fail) {
+  decisions <- wire$schema_version == 4L
+  count_fields <- c("response_count", "pair_count", "source_count", "logical_tasks", "requests")
+  token_fields <- c("estimated_input_tokens", "estimated_output_tokens")
+  required <- c("task_kind", count_fields, token_fields, "estimated_cost", "pricing")
+  count <- function(x) is.integer(x) && pairwise_batch_count(x)
+  nullable_count <- function(x) is.null(x) || count(x)
+  fields <- if (decisions) c("run_spec_version", "plan_version", "presentations") else character()
+  if (!all(c(required, fields) %in% names(data)) ||
+      !identical(data$task_kind, "pairwise") ||
+      !all(vapply(data[count_fields], count, logical(1L))) || data$requests > data$logical_tasks ||
+      !all(vapply(data[token_fields], nullable_count, logical(1L))) ||
+      !(is.null(data$estimated_cost) ||
+        (pairwise_number(data$estimated_cost) && data$estimated_cost >= 0)) ||
+      !pairwise_id(data$pricing)) fail()
+  if (decisions) {
+    if (!identical(data$run_spec_version, 4L) || !count(data$plan_version) ||
+        !data$plan_version %in% c(1L, 2L, 3L) || !nullable_count(data$presentations)) fail()
+  } else if (any(c("run_spec_version", "plan_version") %in% names(data))) {
+    fail()
+  }
+
+  criterion_ids <- if (is.list(wire$criteria)) vapply(wire$criteria, `[[`, "", "trait_id")
+  c(wire[c("provider", "endpoint", "model")],
+    list(mode = wire$execution$mode %||% "live",
+         requested_grouping = wire$execution$request_grouping %||% wire$execution$grouping,
+         criterion_ids = criterion_ids), data[count_fields],
+    list(presentations = data[["presentations"]]), data[c(token_fields, "estimated_cost", "pricing")])
+}
+
+pairwise_plan_schedule <- function(wire, schedule, count) {
+  fail <- function() pairwise_config_error("schedule", "supply the authored schedule for this specification")
+  if (!is.null(wire$pair_presentations)) {
+    path <- pairwise_path(schedule, "schedule")
+    bytes <- pairwise_decisions_file_bytes(path)
+    saved <- pairwise_decisions_decode_manifest(bytes, limit = length(bytes))
+    expected <- pairwise_decisions_bound_filename(bytes, tools::file_ext(wire$pair_presentations))
+    source <- pairwise_native_batch_file_commitment(wire$pair_presentations, "presentation source")
+    if (!identical(basename(wire$pair_presentations), expected) ||
+        !identical(source$raw_sha256, saved$source[["sha256"]]) ||
+        !isTRUE(source$byte_length == saved$source[["byte_length"]])) fail()
+    pairs <- pairwise_grouped_decisions_schedule(pairwise_decode_decisions_schedule(bytes))$wires
+  } else {
+    pairs <- pairwise_batch_schedule(schedule)
+    expected <- pairwise_batch_schedule_commitment(pairs)
+    source <- pairwise_native_batch_file_commitment(wire$pairs, "pair source")
+    if (!identical(source$raw_sha256, expected$sha256) ||
+        !isTRUE(source$byte_length == expected$byte_length)) fail()
+  }
+  if (length(pairs) != count) fail()
+  pairs
 }
 
 read_pairwise_prepared_preview <- function(data, wire, pair_uid, fail) {
@@ -181,6 +272,9 @@ read_pairwise_prepared_preview <- function(data, wire, pair_uid, fail) {
       identical(wire$execution$mode, "batch_native")) {
     return(read_pairwise_gemini_prepared_preview(data, wire, pair_uid, identity, fail))
   }
+  if (identical(wire$execution$cache_policy, "explicit")) {
+    return(read_pairwise_cache_preview(data, wire, pair_uid, identity, fail))
+  }
   protocol <- switch(paste(wire$provider, wire$endpoint, sep = "/"),
     "openai/decisions" = "openai-decisions-production-v1",
     "typesafe/systemone" = "typesafe-systemone-production-v1",
@@ -198,6 +292,8 @@ read_pairwise_prepared_preview <- function(data, wire, pair_uid, fail) {
       !("batch_member" %in% names(entry)) || !is.null(entry[["batch_member"]]) ||
       !pairwise_id(entry[["request_uid"]]) || !pairwise_id(entry[["attempt_id"]]) ||
       !pairwise_prepared_bytes_match(entry[["payload_text"]], entry[["payload"]])) fail()
+  if (!is.null(entry[["prompt_text"]]) &&
+      !pairwise_prepared_bytes_match(entry[["prompt_text"]], entry[["prompt"]])) fail()
   # Hash the decoded string's UTF-8 bytes before interpreting the body JSON.
   body <- tryCatch(jsonlite::parse_json(entry$payload_text), error = function(e) NULL)
   partition <- entry[["decisions"]]
@@ -437,4 +533,66 @@ valid_pairwise_preview <- function(data, wire, pair_uid) {
     identical(selection[["policy"]], requested) &&
     identical(selection[["requested_mechanism"]], wire$prompt$native_mechanism) &&
     switch(requested, text = text, native = native, auto = text || native)
+}
+
+
+read_pairwise_cache_preview <- function(data, wire, pair_uid, identity, fail) {
+  openai <- identical(wire$provider, "openai")
+  protocol <- if (openai) "openai-native-batch-v1" else "anthropic-native-batch-v1"
+  expected <- list(preparation_run_id = "preview", provider = wire$provider, endpoint = wire$endpoint,
+                   model = wire$model, mode = "batch_native", task_kind = "pairwise", wire_format = protocol)
+  if (!identical(data$availability, "exact") || !identical(data[identity], expected) ||
+      length(data$requests) != 1L || identical(wire$capture, "minimal")) fail()
+  entry <- data$requests[[1L]]
+  choice <- entry$batch_choice
+  tasks <- entry$tasks
+  original <- choice$original_order
+  presented <- choice$presented_order
+  aliases <- list("essay_01", "essay_02")
+  if (!identical(entry$output_format, "native_json_schema") || !is.null(entry$decisions) ||
+      !pairwise_id(entry$request_uid) || !pairwise_id(entry$attempt_id) ||
+      !pairwise_prepared_bytes_match(entry$prompt_text, entry$prompt) ||
+      !pairwise_prepared_bytes_match(entry$payload_text, entry$payload) ||
+      !pairwise_batch_array(tasks) || length(tasks) != 1L ||
+      !identical(tasks[[1L]]$pair_uid, pair_uid) || !pairwise_id(tasks[[1L]]$task_id) ||
+      !pairwise_batch_array(original) || length(original) != 2L || anyDuplicated(original) ||
+      !all(vapply(original, pairwise_id, logical(1L))) ||
+      !(identical(presented, original) || identical(presented, rev(original))) ||
+      !identical(choice$choice_aliases, aliases) ||
+      !pairwise_sha256(entry$batch_member$member_key) || !pairwise_sha256(entry$batch_member$row_sha256)) fail()
+  cache <- entry$cache
+  expected_ttl <- if (openai) "30m" else wire$prompt$anthropic_cache_ttl %||% "5m"
+  markers <- wire$prompt$cache_breakpoints
+  if (!identical(cache$version, 1L) || !identical(cache$policy, "explicit") ||
+      !identical(cache$qualification, "offline_candidate") ||
+      !identical(cache$effective_ttl, expected_ttl) ||
+      !identical(cache$provider_reference_tokens, if (openai) 1024L else 512L) ||
+      !pairwise_batch_array(cache$prefixes) || length(cache$prefixes) != length(markers)) fail()
+  prompt <- charToRaw(enc2utf8(entry$prompt_text))
+  previous <- 0L
+  for (i in seq_along(markers)) {
+    prefix <- cache$prefixes[[i]]
+    length_bytes <- prefix$prefix$byte_length
+    if (!pairwise_batch_json_same(prefix$marker, markers[[i]]) ||
+        !pairwise_batch_count(length_bytes) || length_bytes <= previous || length_bytes >= length(prompt) ||
+        !pairwise_sha256(prefix$prefix$sha256) ||
+        !pairwise_batch_matches_sha(prompt[seq_len(length_bytes)], prefix$prefix$sha256) ||
+        !pairwise_sha256(prefix$cohort_sha256) ||
+        !pairwise_batch_count(prefix$matching_requests) || !(prefix$matching_requests %in% 1:64) ||
+        (!is.null(prefix$estimated_tokens) && !pairwise_batch_count(prefix$estimated_tokens)) ||
+        (!is.null(prefix$wire_block_estimated_tokens) && !pairwise_batch_count(prefix$wire_block_estimated_tokens))) fail()
+    previous <- length_bytes
+  }
+  body <- tryCatch(jsonlite::parse_json(entry$payload_text), error = function(e) NULL)
+  schema <- if (openai) body$text$format$schema else body$output_config$format$schema
+  if (!backend_json_object(body) || !identical(body$model, wire$model) ||
+      !identical(schema$type, "object") || !identical(schema$required, list("winner_id")) ||
+      !identical(names(schema$properties), "winner_id") ||
+      !identical(schema$properties$winner_id$type, "string") ||
+      !identical(schema$properties$winner_id$enum, aliases) ||
+      !identical(schema$additionalProperties, FALSE)) fail()
+  entry$body <- body
+  entry$choice_alias_map <- list(winner_id = stats::setNames(unlist(presented), unlist(aliases)))
+  data$requests[[1L]] <- entry
+  data
 }

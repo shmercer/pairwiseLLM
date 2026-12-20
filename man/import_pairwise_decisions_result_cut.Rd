@@ -47,6 +47,8 @@ count toward completeness.
 Import a saved grouped Decisions result cut
 }
 \details{
+Ordinary synthetic runs use the original \code{.decisions-run.json} reference and the saved V5 handoff digest. Keep the original store available for verified cut delivery.
+
 On a supported Linux filesystem, the backend verifies the original
 store and reopens the published cut without opening the registry database
 or writing artifacts. A result reference records the verified handoff

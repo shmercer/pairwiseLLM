@@ -28,11 +28,14 @@
 #'   cut can leave retry eligibility unavailable while the report still
 #'   displays the outcome at its original evidence watermark.
 #'
-#'   `provider_code` uses screened structured fields where available.
-#'   `provider_message` is unavailable when JudgmentLLM withholds the original
-#'   error text. The diagnostic is a local description. Gemini Developer
-#'   exposes verified candidate codes including 13 and 14. Its production
-#'   retry eligibility is false while provider qualification is pending.
+#'   With a compatible reader, `terminal_outcome`, `provider_code`,
+#'   `provider_reason`, and `judgmentllm_diagnostic` describe screened original
+#'   failures and cancellations from the displayed cut. Codes are integer for
+#'   Gemini Developer and character for OpenAI and Anthropic. The provider
+#'   message is missing for this projection. The `judgmentllm_diagnostic` label
+#'   comes from JudgmentLLM. Earlier reader builds retain their existing
+#'   diagnostic fields. Gemini Developer retry eligibility is false while
+#'   provider qualification is pending.
 #'   If the pinned console's Gemini candidate response exceeds its output
 #'   limit, the report retains the saved outcomes and marks candidate
 #'   inspection unavailable.
@@ -45,7 +48,8 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
                                    executable = NULL, quiet = !interactive()) {
   quiet <- pairwise_value(quiet, "logical", "quiet")
   ref <- pairwise_verify_native_batch_reference(reference)
-  if (!pairwise_is_study_batch(ref, read_backend_pin())) {
+  pin <- read_backend_pin()
+  if (!pairwise_is_study_batch(ref, pin)) {
     pairwise_config_error("reference", "use a study Batch preparation reference")
   }
   imported <- import_pairwise_batch_results(pairs, reference = ref, result_cut = result_cut,
@@ -57,7 +61,14 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
   operations <- pairwise_batch_jsonl(bundle, "operations.jsonl", project = function(row) {
     list(shard_id = row$intent$shard_id, kind = row$intent$kind, outcome = row$receipt$outcome)
   })
-  attempts <- pairwise_study_attempt_outcomes(imported, operations, directory)
+  # Enable this contract only for a study wheel whose coordinated pin declares it.
+  screened <- identical(ref$backend[["terminal_outcomes_version"]], 1L)
+  attempts <- pairwise_study_attempt_outcomes(imported, operations, directory, legacy_codes = !screened)
+  if (screened) {
+    backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
+    evidence <- pairwise_read_terminal_outcomes(backend, ref, cut, audit_manifest)
+    attempts <- pairwise_join_terminal_outcomes(attempts, imported$crosswalk, evidence)
+  }
   initial <- attempts$attempt_number == 1L
   gemini <- identical(ref$kind, pairwise_native_batch_routes$gemini$kind)
   inspect_cut <- original_cut %||% if (identical(cut$scope, "original")) cut
@@ -100,9 +111,11 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
       "current_inspection_differs_from_cut", reason[unavailable])
     attempts$retry_reason[rows] <- eligibility$reason[idx]
     attempts$retry_reason_basis[target[reason != "original_cut_incomplete"]] <- "current_backend_inspection"
-    code <- if (gemini) as.character(eligibility$provider_code[idx]) else eligibility$failure_category[idx]
-    absent <- is.na(attempts$provider_code[rows])
-    attempts$provider_code[rows[absent]] <- code[absent]
+    if (!screened) {
+      code <- if (gemini) as.character(eligibility$provider_code[idx]) else eligibility$failure_category[idx]
+      absent <- is.na(attempts$provider_code[rows])
+      attempts$provider_code[rows[absent]] <- code[absent]
+    }
     if (gemini) {
       attempts$retry_reason[rows[eligibility$eligible[idx]]] <- "provider_qualification_required"
     }
@@ -131,7 +144,7 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
   list(comparisons = comparisons, attempts = attempts, counts = counts, result_cut = cut)
 }
 
-pairwise_study_attempt_outcomes <- function(imported, operations, directory) {
+pairwise_study_attempt_outcomes <- function(imported, operations, directory, legacy_codes = TRUE) {
   links <- imported$crosswalk
   audit <- imported$audit
   ids <- function(rows, getter) vapply(rows, function(row) getter(row) %||% NA_character_, "")
@@ -149,12 +162,22 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory) {
     ids(statuses, function(x) x$record$submission_id))]
   exhausted <- Filter(function(x) identical(x$kind, "cursor") &&
     isTRUE(x$record$exhausted) && pairwise_id(x$record$submission_id), records)
+  withheld <- Filter(function(x) identical(x$kind, "withheld"), records)
+  withheld_ids <- ids(withheld, function(x) x$entity_id)
+  withheld_sources <- sub(":[0-9]+$", "", withheld_ids)
   # Gemini Developer and Messages have one member-result source per job.
   # OpenAI can have both output and error Files, each with its own cursor.
-  single_source <- imported$provenance$manifest$schema_version %in% c(3L, 5L)
-  at_eof <- single_source & state %in% "completed" &
-    submissions %in% ids(exhausted, function(x) x$record$submission_id)
-  if (identical(imported$provenance$manifest$schema_version, 5L)) {
+  schema <- imported$provenance$manifest$schema_version
+  closed <- switch(as.character(schema),
+    `2` = pairwise_openai_closed_result_sources(records, exhausted, withheld_sources),
+    `3` = {
+      affected <- Filter(function(x) x$record[["source_id"]] %in% withheld_sources, exhausted)
+      setdiff(ids(exhausted, function(x) x$record$submission_id),
+              ids(affected, function(x) x$record$submission_id))
+    },
+    `5` = ids(exhausted, function(x) x$record$submission_id), character())
+  at_eof <- state %in% "completed" & submissions %in% closed
+  if (identical(schema, 5L)) {
     media <- Filter(function(x) startsWith(x$entity_id, "gemini-study-media:") &&
       identical(x$record$incomplete, FALSE), records)
     complete_media <- sub("^gemini-study-media:", "", ids(media, function(x) x$entity_id))
@@ -165,17 +188,14 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory) {
   uncertain <- is.na(submissions) & shards %in% ids(sends, function(x) x$shard_id)
   conflicts <- pairwise_batch_conflict_members(records, ids(links, function(x) x$member_key),
     imported$provenance$manifest$cut$fact_high_water_mark)
+  terminal_conflicts <- Filter(function(x) identical(x$kind, "conflict") &&
+    identical(x$record$code, "conflicting_terminal"), records)
+  disputed <- submissions %in% ids(terminal_conflicts, function(x) x$entity_id)
   outcomes <- rep("pending", length(links))
   outcomes[uncertain] <- "uncertain_acceptance"
   outcomes[state %in% c("completed", "failed", "cancelled")] <- "incomplete_collection"
-  withheld <- Filter(function(x) identical(x$kind, "withheld"), records)
-  if (identical(imported$provenance$manifest$schema_version, 3L)) {
-    source <- sub(":[0-9]+$", "", ids(withheld, function(x) x$entity_id))
-    affected <- Filter(function(x) x$record[["source_id"]] %in% source, exhausted)
-    at_eof <- at_eof & !submissions %in% ids(affected, function(x) x$record$submission_id)
-  }
   outcomes[at_eof] <- "missing_result"
-  outcomes[ids(links, function(x) x$member_key) %in% ids(withheld, function(x) x$entity_id)] <-
+  outcomes[ids(links, function(x) x$member_key) %in% withheld_ids] <-
     "incomplete_collection"
   code <- normalized <- rep(NA_character_, length(links))
   result <- audit$results
@@ -193,10 +213,10 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory) {
       if (outcomes[[i]] %in% c("successful", "terminal_failure")) {
         normalized[[i]] <- result$record[[j]]$status
       }
-      if (outcomes[[i]] == "terminal_failure") {
+      if (legacy_codes && outcomes[[i]] == "terminal_failure") {
         code[[i]] <- pairwise_study_provider_code(members[[i]]$evidence, links[[i]], directory)
       }
-    } else if (n > 0L || !is.na(j) || !is.null(members[[i]]$evidence)) {
+    } else if (disputed[[i]] || n > 0L || !is.na(j) || !is.null(members[[i]]$evidence)) {
       outcomes[[i]] <- "unresolved"
     }
   }
@@ -210,6 +230,22 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory) {
     submission_id = submissions, job_state = state, outcome = outcomes,
     normalized_outcome = normalized, provider_code = code, provider_message = NA_character_,
     diagnostic = unname(labels[outcomes]))
+}
+
+pairwise_openai_closed_result_sources <- function(controls, exhausted, withheld_sources) {
+  cursors <- lapply(Filter(function(x) identical(x$kind, "cursor"), controls), `[[`, "record")
+  ready <- Filter(function(x) identical(x$record_type, "openai_batch_ready_v1"), cursors)
+  absent <- Filter(function(x) identical(x$record_type, "openai_batch_absent_v1"), cursors)
+  absent <- lapply(absent, `[[`, "ready")
+  sources <- c(ready, absent)
+  key <- function(x) paste(x$submission_id, x$source_id, sep = ":")
+  closed <- vapply(c(lapply(exhausted, `[[`, "record"), absent), key, "")
+  available <- vapply(sources, key, "") %in% closed &
+    !vapply(sources, `[[`, "", "source_id") %in% withheld_sources
+  by_submission <- split(seq_along(sources), vapply(sources, `[[`, "", "submission_id"))
+  names(Filter(function(rows) {
+    all(available[rows]) && setequal(vapply(sources[rows], `[[`, "", "role"), c("output", "error"))
+  }, by_submission))
 }
 
 pairwise_study_provider_code <- function(evidence, link, directory) {

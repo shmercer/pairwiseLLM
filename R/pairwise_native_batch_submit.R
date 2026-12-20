@@ -155,12 +155,12 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL, pr
   }
   process <- tryCatch(
     if (gemini) {
-      run_backend_process(backend$executable, args, timeout = 60, gemini_env = env)
+      pairwise_run_backend_operation(ref, backend$executable, args, timeout = 60, gemini_env = env)
     } else if (anthropic) {
       key <- if (is.null(original)) pairwise_batch_key(key_name)
-      run_backend_process(backend$executable, args, timeout = 60, anthropic_key = key)
-    } else run_backend_process(backend$executable, args,
-                               timeout = 60, openai_key = pairwise_batch_openai_key()),
+      pairwise_run_backend_operation(ref, backend$executable, args, timeout = 60, anthropic_key = key)
+    } else pairwise_run_backend_operation(ref, backend$executable, args,
+                                         timeout = 60, openai_key = pairwise_batch_openai_key()),
     pairwisellm_backend_process_error = lost
   )
   report <- tryCatch(pairwise_native_batch_control(process, command, ref, target),

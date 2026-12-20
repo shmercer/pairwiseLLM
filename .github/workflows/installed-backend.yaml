@@ -35,6 +35,8 @@ jobs:
           printf 'backend=%s\n' "$pin" >> "$GITHUB_OUTPUT"
           preview=$(jq -er '.gemini_comparative_batch_preview.commit | select(test("^[0-9a-f]{40}$"))' inst/judgmentllm-compatibility.json)
           printf 'gemini_preview=%s\n' "$preview" >> "$GITHUB_OUTPUT"
+          study=$(jq -er '.comparative_study_batch.commit | select(test("^[0-9a-f]{40}$"))' inst/judgmentllm-compatibility.json)
+          printf 'study=%s\n' "$study" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: shmercer/judgmentllm
@@ -46,6 +48,12 @@ jobs:
           repository: shmercer/judgmentllm
           ref: ${{ steps.candidate.outputs.gemini_preview }}
           path: judgmentllm-preview
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: shmercer/judgmentllm
+          ref: ${{ steps.candidate.outputs.study }}
+          path: judgmentllm-study
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
@@ -65,4 +73,4 @@ jobs:
           cache: false
       - name: Verify the wheels and run the focused installed tests offline
         working-directory: pairwisellm
-        run: bash .github/scripts/check-installed-backend.sh "$GITHUB_WORKSPACE/judgmentllm" "$GITHUB_WORKSPACE/judgmentllm-preview"
+        run: bash .github/scripts/check-installed-backend.sh "$GITHUB_WORKSPACE/judgmentllm" "$GITHUB_WORKSPACE/judgmentllm-preview" "$GITHUB_WORKSPACE/judgmentllm-study"

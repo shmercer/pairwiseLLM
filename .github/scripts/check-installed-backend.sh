@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 ]]; then
-  echo "Usage: bash .github/scripts/check-installed-backend.sh JUDGMENTLLM_CHECKOUT GEMINI_PREVIEW_CHECKOUT" >&2
+if [[ $# != 3 ]]; then
+  echo "Usage: bash .github/scripts/check-installed-backend.sh JUDGMENTLLM_CHECKOUT GEMINI_PREVIEW_CHECKOUT STUDY_CHECKOUT" >&2
   exit 2
 fi
 backend_source=$(realpath -- "$1")
 preview_source=$(realpath -- "$2")
+study_source=$(realpath -- "$3")
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 if ! git diff --quiet HEAD --; then
   echo "Commit the pairwiseLLM candidate before running the installed check." >&2
@@ -59,10 +60,14 @@ build_backend() (
 # Exercise literal paths through the uv launcher and the R POSIX helper.
 backend_env="$lane/backend café space ; literal"
 preview_env="$lane/gemini-preview"
+study_env="$lane/study"
 build_backend backend "$backend_source" "$backend_env" --extra openai --extra anthropic
 build_backend gemini_comparative_batch_preview "$preview_source" "$preview_env" --extra google
+study_epoch=$(jq -er '.wheel_build_source_date_epochs[.comparative_study_batch.commit] | select(type == "number")' "$pin")
+SOURCE_DATE_EPOCH="$study_epoch" \
+  build_backend comparative_study_batch "$study_source" "$study_env"
 
 env -i HOME="$lane/home" TMPDIR="$lane/home" PATH="$PATH" LC_ALL=C.UTF-8 \
   R_LIBS="$lane/r-library${R_LIBS:+:$R_LIBS}" R_LIBS_USER="${R_LIBS_USER-}" R_LIBS_SITE="${R_LIBS_SITE-}" \
   "$backend_env/bin/python" -IB "$lane/source/.github/scripts/check-installed-backend.py" \
-    "$lane" "$preview_env/bin/judgmentllm"
+    "$lane" "$preview_env/bin/judgmentllm" "$study_env/bin/judgmentllm"

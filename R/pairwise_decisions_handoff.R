@@ -49,6 +49,9 @@
 #' @export
 import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NULL, executable = NULL,
                                                  reference_out = NULL) {
+  if (pairwise_has_ordinary_decisions_reference(reference)) {
+    return(pairwise_read_ordinary_decisions_cut(reference, handoff_sha256, executable))
+  }
   pairwise_decisions_cut_linux("reference")
   if (!is.null(handoff_sha256) && !pairwise_sha256(handoff_sha256)) {
     pairwise_config_error("handoff_sha256", "supply the saved SHA-256 of a published Decisions handoff")

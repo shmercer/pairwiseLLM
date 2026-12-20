@@ -170,6 +170,12 @@ test_that("installed prepared Decisions previews expose exact comparative bodies
       expect_identical(entry$payload$sha256, p1b_sha(bytes))
       expect_identical(entry$payload$byte_length, length(bytes))
       expect_identical(entry$body, jsonlite::parse_json(entry$payload_text))
+      if (!is.null(entry$prompt_text)) {
+        text_bytes <- charToRaw(enc2utf8(entry$prompt_text))
+        expect_identical(entry$prompt$sha256, p1b_sha(text_bytes))
+        expect_identical(entry$prompt$byte_length, length(text_bytes))
+        expect_identical(entry$prompt_text, display$data$text)
+      }
       questions <- entry$decisions$questions
       keys <- vapply(questions, `[[`, "", "key")
       expect_identical(keys, vapply(display$data$questions, `[[`, "", "key"))
@@ -225,14 +231,29 @@ test_that("installed prepared Decisions previews expose exact comparative bodies
   data <- view$data
   entry <- data$requests[[1L]]
   entry[c("body", "choice_alias_map")] <- NULL
-  entry$payload_text <- sub("First sample", "Other sample", entry$payload_text, fixed = TRUE)
-  data$requests[[1L]] <- entry
-  process <- list(status = 0L, stdout = pairwiseLLM:::pairwise_encode_json(list(
-    schema_version = 1L, command = "templates preview", status = "ok", run_id = NULL,
-    run_status = NULL, artifacts = stats::setNames(list(), character()), data = data, error = NULL)))
-  error <- expect_error(pairwiseLLM:::parse_pairwise_preflight(
-    process, "templates preview", pairwiseLLM:::pairwise_spec_wire(spec), selector, prepared = TRUE
-  ), class = "pairwisellm_invalid_backend_control")
+  wire <- pairwiseLLM:::pairwise_spec_wire(spec)
+  read_entry <- function(entry) {
+    data$requests[[1L]] <- entry
+    process <- list(status = 0L, stdout = pairwiseLLM:::pairwise_encode_json(list(
+      schema_version = 1L, command = "templates preview", status = "ok", run_id = NULL,
+      run_status = NULL, artifacts = stats::setNames(list(), character()), data = data, error = NULL)))
+    pairwiseLLM:::parse_pairwise_preflight(process, "templates preview", wire, selector,
+                                         prepared = TRUE)$requests[[1L]]
+  }
+  bad_payload <- entry
+  bad_payload$payload_text <- sub("First sample", "Other sample", entry$payload_text, fixed = TRUE)
+  error <- expect_error(read_entry(bad_payload), class = "pairwisellm_invalid_backend_control")
+  expect_false(grepl("Other sample", conditionMessage(error), fixed = TRUE))
+
+  expect_false("prompt_text" %in% names(read_entry(entry[setdiff(names(entry), "prompt_text")])))
+  entry["prompt_text"] <- list(NULL)
+  expect_true("prompt_text" %in% names(read_entry(entry)))
+  entry$prompt_text <- display$data$text
+  bytes <- charToRaw(enc2utf8(entry$prompt_text))
+  entry$prompt <- list(sha256 = p1b_sha(bytes), byte_length = length(bytes))
+  expect_identical(read_entry(entry)$prompt_text, display$data$text)
+  entry$prompt_text <- sub("First sample", "Other sample", entry$prompt_text, fixed = TRUE)
+  error <- expect_error(read_entry(entry), class = "pairwisellm_invalid_backend_control")
   expect_false(grepl("Other sample", conditionMessage(error), fixed = TRUE))
 })
 
@@ -259,7 +280,6 @@ test_that("installed withheld prepared previews omit the screened selector", {
 })
 
 test_that("preview bounds its larger stdout while retaining the ordinary stderr and validation limits", {
-  p1b_console()
   skip_on_os("windows")
   folder <- withr::local_tempdir()
   executable <- file.path(folder, "output-limit-console")
@@ -271,6 +291,7 @@ test_that("preview bounds its larger stdout while retaining the ordinary stderr 
     '  validate) printf private-output-sentinel; emit_kib 1024 ;;',
     '  templates) case "$*" in',
     '    *--pair-uid=00002) { printf private-output-sentinel; emit_kib 1024; } >&2 ;;',
+    '    *--prepared*--pair-uid=00001) printf private-output-sentinel; emit_kib 16384 ;;',
     '    *) printf private-output-sentinel; emit_kib 8192 ;;',
     '  esac ;;',
     'esac'
@@ -295,6 +316,38 @@ test_that("preview bounds its larger stdout while retaining the ordinary stderr 
     expect_null(error$call)
     expect_false(grepl("private-output-sentinel", conditionMessage(error), fixed = TRUE))
   }
+})
+
+test_that("installed planning keeps grouped requests and comparative presentations distinct", {
+  executable <- p1b_console()
+  folder <- withr::local_tempdir()
+  source <- p1b_sources(folder)
+  criteria <- rbind(source$criteria, data.frame(
+    trait_id = "02", name = "Detail", description = "Choose the more detailed sample."))
+  saved <- write_pairwise_decisions_schedule(data.frame(ID1 = "001", ID2 = "002"),
+    store = folder, path = file.path(folder, "schedule.jsonl"), criteria = criteria,
+    repetitions = 2L, include_reversals = TRUE)
+  spec <- pairwise_spec("mock", "synthetic", "offline-decisions", "sample data.jsonl", criteria,
+    base_dir = folder, pair_presentations = saved$pair_presentations,
+    execution = pairwise_execution(request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
+
+  plan <- plan_pairwise(spec, executable, schedule = saved$schedule_file)
+  expect_identical(plan$criterion_ids, c("01", "02"))
+  expect_identical(plan$mode, "live")
+  expect_identical(plan$presentations, 4L)
+  expect_identical(plan$logical_tasks, 8L)
+  expect_identical(plan$requests, 4L)
+  expect_identical(plan$orientation, c(forward = 4L, reversed = 4L))
+  expect_identical(plan$intentional_repeats, 4L)
+  expect_null(plan$estimated_input_tokens)
+  expect_null(plan$estimated_output_tokens)
+  expect_null(plan$estimated_cost)
+
+  spec$execution <- pairwise_execution(request_grouping = list(mode = "single"))
+  single <- plan_pairwise(spec, executable)
+  expect_identical(single$logical_tasks, plan$logical_tasks)
+  expect_identical(single$presentations, plan$presentations)
+  expect_identical(single$requests, 8L)
 })
 
 test_that("installed validation enforces protected blocks, selectors and versioned sources", {

@@ -87,7 +87,12 @@ write_pairwise_spec <- function(spec, path) {
 #' @param concurrency,requests_per_minute Optional positive whole-number
 #'   limits. Requests per minute requires `"bulk_live"`.
 #' @param tier Optional V3 service tier. The backend checks route support.
-#' @param cache_policy Optional `"off"`, the backend default for new runs.
+#' @param cache_policy Optional `"off"`, the backend default for new runs,
+#'   or `"explicit"` for offline prepared OpenAI and Anthropic Batch preview.
+#' @param cache_breakpoints Optional ordered list of one to four semantic
+#'   selectors with `after` equal to `"assessment"`, `"output_instructions"`
+#'   or `"exemplar"`. Exemplar selectors also require `exemplar_id`.
+#' @param anthropic_cache_ttl Optional `"5m"` or `"1h"` for explicit Messages Batch preview.
 #' @param request_grouping Optional V4 list with `mode` (`"single"` or `"auto"`)
 #'   optional `grouping_version = 1` and `max_questions_per_request`
 #'   (positive and required for auto, 1 for
@@ -142,7 +147,7 @@ pairwise_execution <- function(mode = NULL, explanations = NULL, concurrency = N
 pairwise_prompt <- function(preset = NULL, file = NULL, template = NULL, advanced = NULL,
                             limits = NULL, structured_output = NULL, native_mechanism = NULL,
                             output_instructions = NULL, exemplar_ids_by_trait = NULL,
-                            output_order = NULL) {
+                            output_order = NULL, cache_breakpoints = NULL, anthropic_cache_ttl = NULL) {
   pairwise_section(as.list(environment()), "prompt")
 }
 
@@ -236,7 +241,7 @@ pairwise_section_wire <- function(value, section) {
     execution = {
       rules <- list(mode = c("choice", "live", "bulk_live", "batch_native"),
                     explanations = "logical", concurrency = "integer", tier = "id",
-                    cache_policy = c("choice", "off"), grouping = c("choice", "independent"))
+                    cache_policy = c("choice", "off", "explicit"), grouping = c("choice", "independent"))
       pairwise_object(fields, section, optional = c(names(rules), "bulk_limits", "request_grouping"))
       out <- pairwise_fields(fields[intersect(names(rules), names(fields))], rules, section)
       if ("bulk_limits" %in% names(fields)) {
@@ -276,14 +281,29 @@ pairwise_prompt_wire <- function(fields) {
   rules <- list(preset = c("choice", "pairwise_forced_choice"), file = "nonblank",
                 advanced = "logical", structured_output = c("choice", "text", "auto", "native"),
                 native_mechanism = c("choice", mechanisms), output_instructions = "nonblank",
-                output_order = c("choice", "together"))
+                output_order = c("choice", "together"), anthropic_cache_ttl = c("choice", "5m", "1h"))
   pairwise_object(fields, "prompt", optional = c(names(rules), "template", "limits",
-                                                "exemplar_ids_by_trait"))
+                                                "exemplar_ids_by_trait", "cache_breakpoints"))
   out <- pairwise_fields(fields[intersect(names(rules), names(fields))], rules, "prompt")
   if (sum(c("preset", "file", "template") %in% names(fields)) > 1L ||
       (isTRUE(out$advanced) && is.null(out$file)) ||
       ("template" %in% names(fields) && "advanced" %in% names(fields))) {
     pairwise_config_error("prompt", "choose one template source and set advanced on that source")
+  }
+  if ("cache_breakpoints" %in% names(fields)) {
+    marks <- fields$cache_breakpoints
+    if (!pairwise_batch_array(marks) || !length(marks) || length(marks) > 4L) {
+      pairwise_config_error("prompt.cache_breakpoints", "supply one to four ordered semantic selectors")
+    }
+    out$cache_breakpoints <- lapply(marks, function(mark) {
+      mark <- pairwise_fields(mark, list(after = c("choice", "assessment", "exemplar", "output_instructions"),
+        exemplar_id = "id"), "prompt.cache_breakpoints", required = "after")
+      if (identical(mark$after, "exemplar") != !is.null(mark$exemplar_id)) {
+        pairwise_config_error("prompt.cache_breakpoints", "only exemplar selectors require exemplar_id")
+      }
+      mark
+    })
+    if (anyDuplicated(out$cache_breakpoints)) pairwise_config_error("prompt.cache_breakpoints", "use distinct selectors")
   }
   if ("template" %in% names(fields)) out$template <- validate_pairwise_template(fields$template)
   if ("limits" %in% names(fields)) {
@@ -358,6 +378,19 @@ pairwise_spec_wire <- function(spec) {
 pairwise_check_version <- function(wire) {
   prompt <- wire$prompt
   execution <- wire$execution
+  explicit <- identical(execution$cache_policy, "explicit")
+  if (explicit || !is.null(prompt$cache_breakpoints) || !is.null(prompt$anthropic_cache_ttl)) {
+    route <- switch(paste(wire$provider, wire$endpoint, sep = "/"),
+      "openai/responses" = list(models = c("gpt-6-luna", "gpt-6.1-terra"), mechanism = "openai.responses.text.format"),
+      "anthropic/messages" = list(models = c("claude-haiku-5-5", "claude-sonnet-5-5"),
+                                   mechanism = "anthropic.messages.output_config.format"))
+    if (!explicit || wire$schema_version != 3L || !identical(execution$mode, "batch_native") ||
+        is.null(prompt$cache_breakpoints) || !wire$model %in% route$models ||
+        !identical(prompt$native_mechanism, route$mechanism) || !identical(prompt$structured_output, "native") ||
+        (!is.null(prompt$anthropic_cache_ttl) && wire$provider != "anthropic")) {
+      pairwise_config_error("cache_policy", "use supported explicit OpenAI or Anthropic native Batch preview with semantic selectors")
+    }
+  }
   if (wire$schema_version == 3L) {
     if (!is.null(wire$pair_presentations) || !is.null(execution$request_grouping) ||
         !is.null(prompt$output_instructions) || !is.null(prompt$exemplar_ids_by_trait)) {

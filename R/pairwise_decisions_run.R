@@ -62,7 +62,16 @@ write_pairwise_decisions_run_ref <- function(run_id, store, source_manifest_sha2
 
 #' @rdname write_pairwise_decisions_run_ref
 #' @export
-pairwise_decisions_status <- function(reference, executable = NULL) {
+pairwise_decisions_status <- function(reference, executable = NULL, source_manifest_sha256 = NULL) {
+  if (pairwise_has_ordinary_decisions_reference(reference)) {
+    intent <- pairwise_read_ordinary_decisions(reference)
+    seal <- pairwise_saved_ordinary_decisions_seal(intent, source_manifest_sha256)
+    backend <- pairwise_ordinary_decisions_backend(executable, intent)$backend
+    return(pairwise_ordinary_decisions_status(intent, backend, seal)$status)
+  }
+  if (!is.null(source_manifest_sha256)) {
+    pairwise_config_error("source_manifest_sha256", "use only with an archived ordinary Decisions reference")
+  }
   ref <- pairwise_decisions_read_run_ref(reference)
   target <- pairwise_decisions_run_target(ref, pairwise_decisions_run_backend(ref, executable))
   pairwise_decisions_run_status(ref, target)
@@ -70,7 +79,25 @@ pairwise_decisions_status <- function(reference, executable = NULL) {
 
 #' @rdname write_pairwise_decisions_run_ref
 #' @export
-recover_pairwise_decisions_run <- function(reference, executable = NULL) {
+recover_pairwise_decisions_run <- function(reference, executable = NULL, source_manifest_sha256 = NULL) {
+  if (pairwise_has_ordinary_decisions_reference(reference)) {
+    intent <- pairwise_read_ordinary_decisions(reference)
+    pending <- identical(intent$schema_version, 2L) &&
+      !pairwise_decisions_record_exists(pairwise_ordinary_decisions_seal_path(intent))
+    if (pending) {
+      if (!is.null(source_manifest_sha256)) pairwise_ordinary_decisions_unverified()
+      backend <- pairwise_sealed_synthetic_backend(executable, intent)$backend
+      target <- pairwise_save_ordinary_decisions_seal(intent, backend)
+    } else {
+      seal <- pairwise_saved_ordinary_decisions_seal(intent, source_manifest_sha256)
+      backend <- pairwise_ordinary_decisions_backend(executable, intent)$backend
+      target <- pairwise_ordinary_decisions_status(intent, backend, seal)
+    }
+    return(list(status = target$status, pairs = pairwise_ordinary_decisions_schedule(target)$pairs))
+  }
+  if (!is.null(source_manifest_sha256)) {
+    pairwise_config_error("source_manifest_sha256", "use only with an archived ordinary Decisions reference")
+  }
   ref <- pairwise_decisions_read_run_ref(reference)
   target <- pairwise_decisions_run_target(ref, pairwise_decisions_run_backend(ref, executable))
   pairwise_decisions_run_recovery(ref, target)

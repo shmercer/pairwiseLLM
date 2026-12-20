@@ -109,8 +109,9 @@ with the original reference and schedule.}
 manifest. An earlier and a later cut of the same run have separate IDs.}
 
 \item{crosswalk_store}{An optional, separate existing directory containing
-the crosswalk previously exported for the chosen cut. The default reads
-the existing crosswalk in the original run directory.}
+the crosswalk previously exported for the chosen cut. When omitted, the
+reader uses the original run directory, except for study Gemini Batch,
+where it reconstructs the crosswalk in private temporary storage.}
 
 \item{include_retries}{For named verification of a run prepared with
 \code{"anthropic_comparative_large_input_retry"}, set \code{TRUE} for a cumulative

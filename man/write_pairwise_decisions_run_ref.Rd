@@ -15,9 +15,9 @@ write_pairwise_decisions_run_ref(
   executable = NULL
 )
 
-pairwise_decisions_status(reference, executable = NULL)
+pairwise_decisions_status(reference, executable = NULL, source_manifest_sha256 = NULL)
 
-recover_pairwise_decisions_run(reference, executable = NULL)
+recover_pairwise_decisions_run(reference, executable = NULL, source_manifest_sha256 = NULL)
 }
 \arguments{
 \item{run_id}{Exact JudgmentLLM run ID recorded for the original dispatch.}

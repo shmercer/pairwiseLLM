@@ -207,6 +207,7 @@ pairwise_decisions_grouped_source <- function(manifest, source, schedule, store,
   if (!identical(basename(source$original_location), expected) || !identical(bytes, saved)) fail()
   list(requested_model = manifest$generation$model, role = "pair_presentations",
        raw_sha256 = source$raw_sha256, schedule_sha256 = paste0(openssl::sha256(bytes)),
+       byte_length = size, format = format,
        presentation_count = manifest$presentation_count, initial_transport_count = manifest$initial_transport_count)
 }
 

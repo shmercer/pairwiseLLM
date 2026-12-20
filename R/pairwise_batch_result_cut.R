@@ -40,8 +40,7 @@ pairwise_open_batch_result_cut <- function(ref, bundle_id, executable, crosswalk
   pin <- read_backend_pin()
   if (pairwise_is_study_batch(ref, pin)) {
     opened <- pairwise_open_study_cut(ref, executable, bundle_id, saved,
-      digest = emitted_audit_sha256, crosswalk_store = crosswalk_store,
-      prepare_crosswalk = is.null(saved))
+      digest = emitted_audit_sha256, crosswalk_store = crosswalk_store)
     if (include_retries && opened$reference$scope != "cumulative") fail()
     return(opened)
   }
@@ -207,12 +206,14 @@ pairwise_verify_original_cut <- function(audit, manifest, provider) {
   }
 }
 
-pairwise_batch_outside_store <- function(path, store, field) {
+pairwise_batch_outside_store <- function(path, store, field, separate = FALSE) {
   if (.Platform$OS.type == "windows") {
     path <- tolower(path)
     store <- tolower(store)
   }
-  if (startsWith(paste0(sub("/$", "", path), "/"), paste0(sub("/$", "", store), "/"))) {
+  path <- paste0(sub("/$", "", path), "/")
+  store <- paste0(sub("/$", "", store), "/")
+  if (startsWith(path, store) || (separate && startsWith(store, path))) {
     pairwise_config_error(field, "use a directory outside the original execution store")
   }
 }
@@ -229,7 +230,7 @@ pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, di
                                      crosswalk_store = NULL, prepare_crosswalk = FALSE) {
   fail <- function() pairwise_batch_import_error("named study Batch cut")
   if (!pairwise_sha256(bundle_id)) fail()
-  checked <- pairwise_study_batch_backend(executable, read_backend_pin())
+  checked <- pairwise_study_batch_backend(executable, read_backend_pin(), ref = ref)
   backend <- checked$backend
   args <- pairwise_native_batch_args(ref)
   named <- c(args, paste0("--bundle-id=", bundle_id))
@@ -254,15 +255,19 @@ pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, di
     # This wheel's dedicated result-cut control advertises V1 through V4.
     report <- pairwise_batch_query(backend, c("results", "provenance"), named, ref$run_id)
     bundle <- pairwise_batch_bundle(report, backend$schemas, ref$store, ref$source_manifest_sha256)
-    if (is.null(crosswalk_store)) {
+    if (!is.null(crosswalk_store)) {
+      pairwise_batch_outside_store(crosswalk_store, ref$store, "crosswalk_store", separate = TRUE)
+    }
+    export_directory <- crosswalk_store
+    if (is.null(crosswalk_store) || !prepare_crosswalk) {
+      pairwise_batch_outside_store(pairwise_base_dir(tempdir()), ref$store, "tempdir")
       scratch <- pairwise_tempdir()
       on.exit(unlink(scratch, recursive = TRUE), add = TRUE)
-      crosswalk_directory <- pairwise_base_dir(scratch)
-      pairwise_batch_outside_store(crosswalk_directory, ref$store, "tempdir")
-      destination <- paste0("--destination=", crosswalk_directory)
-    } else crosswalk_directory <- crosswalk_store
+      export_directory <- pairwise_base_dir(scratch)
+    }
+    crosswalk_directory <- crosswalk_store %||% export_directory
     report <- pairwise_batch_query(backend, c("batch", "crosswalk"),
-      c(named, "--file", destination), ref$run_id)
+      c(named, "--file", paste0("--destination=", export_directory)), ref$run_id)
     crosswalk <- report$data
   } else {
     if (prepare_crosswalk) {
@@ -304,6 +309,12 @@ pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, di
   if (!is.null(saved) && !pairwise_batch_json_same(saved, cut)) fail()
   path <- report$artifacts[["crosswalk"]]
   if (provider == "gemini") {
+    relative <- crosswalk$file$relative_path
+    if (!pairwise_string(path) || !identical(pairwise_path(path, "crosswalk"),
+                                            paste0(export_directory, "/", relative))) fail()
+    # For an explicitly named crosswalk store, verify the retained object there
+    # against the descriptor derived from the original run in private scratch.
+    path <- paste0(crosswalk_directory, "/", relative)
     crosswalk_rows <- pairwise_batch_crosswalk_rows(crosswalk, crosswalk_directory, path, backend$schemas, fail)
   } else if (!pairwise_string(path) || !identical(pairwise_path(path, "crosswalk"),
       paste0(crosswalk_directory, "/", crosswalk$file$relative_path))) fail()

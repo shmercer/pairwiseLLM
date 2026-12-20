@@ -64,8 +64,9 @@
 #'   cut. The default verifies an original-only cut for this role. The saved
 #'   reference records the scope and keeps it bound to the bundle ID and digest.
 #' @param crosswalk_store An optional, separate existing directory containing
-#'   the crosswalk previously exported for the chosen cut. The default reads
-#'   the existing crosswalk in the original run directory.
+#'   the crosswalk previously exported for the chosen cut. When omitted, the
+#'   reader uses the original run directory, except for study Gemini Batch,
+#'   where it reconstructs the crosswalk in private temporary storage.
 #' @return A versioned list with `provenance`, the verified `crosswalk` for the
 #'   cut, `audit` records (results, members, jobs and controls), a `scientific`
 #'   data frame in schedule order, and `model` rows suitable for [build_bt_data()].
@@ -184,7 +185,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
   }
   if (study && !saved) {
-    backend <- pairwise_study_batch_backend(executable, pin)$backend
+    backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
     result_cut <- pairwise_publish_study_cut(ref, backend)
     saved <- TRUE
   }
@@ -397,11 +398,12 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
 }
 
 pairwise_batch_query <- function(backend, command, args, run_id,
-                                 import_error = pairwise_batch_import_error, timeout = 30) {
+                                 import_error = pairwise_batch_import_error, timeout = 30,
+                                 envelope_command = NULL) {
   process <- run_backend_process(backend$executable, c(command, args), timeout = timeout,
                                  max_stdout_bytes = 8L * 1024L * 1024L)
   command <- paste(command, collapse = " ")
-  report <- parse_backend_control(process$stdout, command)
+  report <- parse_backend_control(process$stdout, envelope_command %||% command)
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
     pairwise_backend_command_error(command, process$status, report$error$category)
   }

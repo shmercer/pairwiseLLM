@@ -383,20 +383,20 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   process <- if (gemini) {
     tryCatch(
-      run_backend_process(backend$executable, args, timeout = timeout,
+      pairwise_run_backend_operation(ref, backend$executable, args, timeout = timeout,
                           gemini_env = pairwise_gemini_batch_env(), stderr_callback = reader),
       pairwisellm_backend_process_error = lost
     )
   } else if (anthropic) {
     tryCatch(
-      run_backend_process(backend$executable, args, timeout = timeout,
+      pairwise_run_backend_operation(ref, backend$executable, args, timeout = timeout,
                           anthropic_key = key, anthropic_wave = anthropic_waves && partitioned,
                           stderr_callback = reader),
       pairwisellm_backend_process_error = lost
     )
   } else {
     tryCatch(
-      run_backend_process(backend$executable, args, timeout = timeout, openai_key = key,
+      pairwise_run_backend_operation(ref, backend$executable, args, timeout = timeout, openai_key = key,
                           openai_batch_keyring = keyring, stderr_callback = reader),
       pairwisellm_backend_process_error = lost
     )

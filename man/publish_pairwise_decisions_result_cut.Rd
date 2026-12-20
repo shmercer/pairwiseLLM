@@ -73,6 +73,8 @@ and original run and schedule seals for a fresh R session.
 Publish a grouped comparative Decisions research cut
 }
 \details{
+Supply the original ordinary synthetic run with \code{reference} and the independently recorded \code{source_manifest_sha256} to publish a verified V5 snapshot. Save the returned provenance handoff digest with the original reference.
+
 Bound Jev publication verifies the original stored run and writes
 the settled cut in that store. The backend refuses unsettled execution.
 Reopen a saved result reference with \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}.
