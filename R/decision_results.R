@@ -106,8 +106,10 @@
 #'     \item{p_sample_1, p_sample_2}{Probabilities for the presented IDs, never
 #'       sorted IDs. Reversed presentations therefore reverse their ID mapping.}
 #'     \item{p_chosen}{Probability for the explicitly returned choice.}
-#'     \item{decision_confidence}{Independent provider confidence, never inferred
-#'       from `p_chosen` or the distribution. Both current wire schemas require it.}
+#'     \item{decision_confidence}{Provider-supplied confidence, retained separately
+#'       from the probabilities. The provider may derive it from probabilities.
+#'       pairwiseLLM does not infer it from `p_chosen` or the distribution.
+#'       Both current wire schemas require it.}
 #'     \item{probabilities_json}{Complete binary map in SAMPLE_1/SAMPLE_2 order,
 #'       preserving numeric values. For malformed containers, the original
 #'       probability representation is kept when serializable.}
