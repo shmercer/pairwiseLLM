@@ -1,5 +1,5 @@
 test_that("empty projects and unreadable or malformed records do not require a console", {
-  project <- withr::local_tempdir()
+  project <- pairwise_base_dir(withr::local_tempdir())
   missing_console <- file.path(project, "missing-console")
   empty <- list_pairwise_runs(project, backend = missing_console)
   expect_identical(nrow(empty), 0L)
@@ -25,14 +25,21 @@ test_that("empty projects and unreadable or malformed records do not require a c
     withr::defer(Sys.chmod(inaccessible, "0700"))
     Sys.chmod(inaccessible, "0000")
     if (file.access(inaccessible, mode = 5L) != 0L) {
-      records <- list_pairwise_runs(project, backend = missing_console)
+      expect_no_warning(records <- list_pairwise_runs(project, backend = missing_console))
       expect_identical(records$verification[records$location == inaccessible], "unreadable")
     }
   }
 })
 
 test_that("saved run discovery reports retained local interruptions independently of unresolved sends", {
-  project <- withr::local_tempdir()
+  project <- pairwise_base_dir(withr::local_tempdir())
+  listing_path <- project
+  outside <- pairwise_base_dir(withr::local_tempdir())
+  if (.Platform$OS.type == "unix") {
+    listing_path <- file.path(outside, "project-alias")
+    expect_true(file.symlink(project, listing_path))
+    expect_true(file.symlink(outside, file.path(project, "external-alias")))
+  }
   batch_store <- file.path(project, "batch")
   decisions_store <- file.path(project, "decisions")
   dir.create(batch_store)
@@ -44,22 +51,27 @@ test_that("saved run discovery reports retained local interruptions independentl
   decisions_ref <- make_ref(decisions_store, "decisions-run", "b", "pairwise_grouped_decisions_preparation")
   pairwiseLLM:::write_pairwise_wire(batch_ref, file.path(batch_store, "pairwise-batch.json"))
   pairwiseLLM:::write_pairwise_wire(decisions_ref, file.path(project, "decisions.json.prepare.json"))
+  pairwiseLLM:::write_pairwise_wire(decisions_ref, file.path(project, "duplicate.json.prepare.json"))
   status <- function(ref, mode) list(reference = ref, mode = mode, report = list(
     run_id = ref$run_id, run_status = "partial", data = list(provider = "openai", model = "gpt-6-luna",
       batch = list(unresolved_operations = 1L), submission_certainty = list(unknown = 1L))))
   exit <- 3L
+  launches <- 0L
   local_mocked_bindings(
     pairwisellm_backend = function(...) list(executable = "console"),
     pairwise_saved_batch_status = function(...) status(batch_ref, "batch_native"),
     pairwise_saved_decisions_status = function(...) status(decisions_ref, "live"),
     run_backend_process = function(...) {
+      launches <<- launches + 1L
       if (is.null(exit)) signalCondition(structure(list(message = "Test interrupt"),
         class = c("interrupt", "condition")))
       list(status = exit, stdout = "")
     }
   )
   expect_identical(pairwise_run_backend_operation(batch_ref, "console")$status, 3L)
-  before <- list_pairwise_runs(project)
+  before <- list_pairwise_runs(listing_path)
+  expect_identical(before$verification, rep("verified", 2L))
+  expect_setequal(before$run_id, c(batch_ref$run_id, decisions_ref$run_id))
   expect_true(all(is.na(before$interrupted)))
   expect_true(all(before$provider_outcome_unresolved))
   exit <- 130L
@@ -69,20 +81,47 @@ test_that("saved run discovery reports retained local interruptions independentl
   expect_s3_class(interrupted, "interrupt")
 
   # Discovery reads the records in a separate call without changing run state.
-  after <- list_pairwise_runs(project)
+  after <- list_pairwise_runs(listing_path)
   expect_identical(after$interrupted, c(TRUE, TRUE))
   expect_identical(after$provider_outcome_unresolved, before$provider_outcome_unresolved)
   expect_identical(after$status, before$status)
+  expected <- after$run_id == decisions_ref$run_id
+  expected[!expected] <- NA
   marker <- pairwise_run_interruption_path(batch_ref)
+  if (.Platform$OS.type == "unix") {
+    outside_marker <- file.path(outside, "marker.json")
+    expect_true(file.rename(marker, outside_marker))
+    expect_true(file.symlink(outside_marker, marker))
+    outside_before <- readLines(outside_marker)
+    linked <- list_pairwise_runs(listing_path)
+    expect_identical(linked$interrupted, expected)
+    expect_true(file.remove(marker))
+    expect_identical(readLines(outside_marker), outside_before)
+  }
   writeLines('{"kind":"pairwise_local_interruption"}', marker)
-  tampered <- list_pairwise_runs(project)
-  expect_true(is.na(tampered$interrupted[tampered$run_id == batch_ref$run_id]))
+  tampered <- list_pairwise_runs(listing_path)
+  expect_identical(tampered$interrupted, expected)
+
+  external <- make_ref(outside, "outside-run", "c", decisions_ref$kind)
+  pairwiseLLM:::write_pairwise_wire(external, file.path(project, "outside.json.prepare.json"))
+  if (.Platform$OS.type == "unix") {
+    alias_ref <- decisions_ref
+    alias_ref$store <- file.path(listing_path, "decisions")
+    pairwiseLLM:::write_pairwise_wire(alias_ref, file.path(project, "aliased.json.prepare.json"))
+  }
+  contained <- list_pairwise_runs(listing_path)
+  expect_identical(contained$run_id[contained$verification == "verified"], before$run_id)
+  expect_identical(contained$verification[basename(contained$location) == "outside.json"], "location_mismatch")
+  if (.Platform$OS.type == "unix") {
+    expect_identical(contained$verification[basename(contained$location) == "aliased.json"], "location_mismatch")
+  }
+  expect_identical(launches, 3L)
 })
 
 test_that("installed discovery distinguishes original Batch stores and relocated copies", {
   console <- Sys.getenv("PAIRWISELLM_TEST_STUDY_BATCH")
   skip_if(!nzchar(console), "Use the verified common study Batch console.")
-  project <- withr::local_tempdir()
+  project <- pairwise_base_dir(withr::local_tempdir())
   helper <- system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM",
                         mustWork = TRUE)
   example <- new.env()
@@ -94,11 +133,14 @@ test_that("installed discovery distinguishes original Batch stores and relocated
   copy_dir <- file.path(project, "copied")
   dir.create(copy_dir)
   expect_true(file.copy(first$reference$store, copy_dir, recursive = TRUE))
+  listing_path <- project
   if (.Platform$OS.type == "unix") {
     expect_true(file.symlink(first$reference$store, file.path(project, "alias")))
+    listing_path <- file.path(withr::local_tempdir(), "project-alias")
+    expect_true(file.symlink(project, listing_path))
   }
   expected_locations <- c(first$reference$store, second$reference$store)
-  records <- list_pairwise_runs(project)
+  records <- list_pairwise_runs(listing_path)
   verified <- records[records$verification == "verified", ]
   expect_setequal(verified$location, expected_locations)
   expect_identical(verified$run_id, rep("writing-study", 2L))

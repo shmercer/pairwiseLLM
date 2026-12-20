@@ -67,6 +67,13 @@ pairwise_saved_run_locations <- function(root) {
   truncated <- FALSE
   visit <- function(directory, depth) {
     visited <<- visited + 1L
+    if (.Platform$OS.type == "unix" && file.access(pairwise_os_path(directory), mode = 5L) != 0L) {
+      candidates <<- c(candidates, directory)
+      return(invisible(NULL))
+    }
+    if (depth > 0L && !identical(pairwise_saved_run_real_path(directory), directory)) {
+      return(invisible(NULL))
+    }
     batch <- file.path(directory, "pairwise-batch.json")
     if (!is.na(backend_file_type(batch))) {
       candidates <<- c(candidates, batch)
@@ -89,8 +96,7 @@ pairwise_saved_run_locations <- function(root) {
         truncated <<- TRUE
         break
       }
-      child <- pairwise_path_utf8(child)
-      if (identical(pairwise_saved_run_real_path(child), child)) visit(child, depth + 1L)
+      visit(pairwise_path_utf8(child), depth + 1L)
     }
     invisible(NULL)
   }

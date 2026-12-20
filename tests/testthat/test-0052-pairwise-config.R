@@ -40,7 +40,8 @@ test_that("invalid controls and mutations fail without echoing supplied values",
   }
   expect_error(pairwise_generation(top_p = 1.01), class = "pairwisellm_invalid_spec")
   expect_error(pairwise_execution(requests_per_minute = 1L), class = "pairwisellm_invalid_spec")
-  expect_error(pairwise_execution(cache_policy = "explicit"), class = "pairwisellm_invalid_spec")
+  expect_identical(pairwise_execution(cache_policy = "explicit")$cache_policy, "explicit")
+  expect_error(pairwise_execution(cache_policy = "invented"), class = "pairwisellm_invalid_spec")
   expect_error(pairwise_prompt(preset = "private-config-marker", file = "x"),
                class = "pairwisellm_invalid_spec")
   expect_error(pairwise_prompt(native_mechanism = "invented"), class = "pairwisellm_invalid_spec")
@@ -53,6 +54,8 @@ test_that("invalid controls and mutations fail without echoing supplied values",
   expect_error(make(prompt = pairwise_prompt(structured_output = "text"), allow_ties = TRUE),
                class = "pairwisellm_invalid_spec")
   native <- pairwise_prompt(structured_output = "native", native_mechanism = "openai.responses.text.format")
+  expect_error(make(prompt = native, execution = pairwise_execution(cache_policy = "explicit")),
+               class = "pairwisellm_invalid_spec")
   spec <- make(prompt = native)
   expect_identical(jsonlite::parse_json(pairwise_spec_json(spec))$prompt$structured_output, "native")
   spec$generation <- structure(list(private_field = "private-config-marker"), class = "pairwise_generation")
