@@ -89,6 +89,10 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
     }
     source <- pairwise_decisions_cut_source(opened$cut$manifest, m, schedule, ref$store, ref$schedule_file)
     pairwise_decisions_check_run_seals(ref, m, source)
+    source$mode <- m$execution$mode
+    source$bound_jev <- identical(provider, "typesafe")
+    source$bound_gemini <- identical(provider, "gemini")
+    source$independent <- identical(m$execution$request_grouping$mode, "single")
     mapped <- pairwise_map_decisions_result_cut(opened, pairs, schedule, source, backend$schemas, ref)
     if (!is.null(reference_out)) pairwise_managed_cut_reference(reference_out, ref, opened)
     result <- pairwise_decisions_result_cut_value(mapped, opened, ref, source, backend, pin)

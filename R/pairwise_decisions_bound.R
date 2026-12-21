@@ -92,6 +92,9 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
                                           executable = NULL, provider = "openai") {
   require_backend_package("filelock", "1.0.2")
   provider <- pairwise_value(provider, c("choice", "openai", "gemini", "typesafe"), "provider")
+  config <- pairwise_path(config, "config")
+  config <- pairwise_path_utf8(normalizePath(pairwise_os_path(config), winslash = "/", mustWork = TRUE))
+  config_sha256 <- pairwise_decisions_prepare_config(config, provider)
   pin <- read_backend_pin()
   jev <- identical(provider, "typesafe")
   selected <- find_backend_executable(executable)
@@ -102,9 +105,6 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
     pairwise_config_error("provider", "bound Jev requires a reviewed installed backend in the compatibility record")
   }
   if (jev && !managed) pairwise_decisions_cut_linux("provider")
-  config <- pairwise_path(config, "config")
-  config <- pairwise_path_utf8(normalizePath(pairwise_os_path(config), winslash = "/", mustWork = TRUE))
-  config_sha256 <- pairwise_decisions_prepare_config(config, provider)
   gemini_role <- if (identical(provider, "gemini")) {
     document <- if (tolower(tools::file_ext(config)) == "json") {
       jsonlite::parse_json(rawToChar(pairwise_decisions_file_bytes(config)))
