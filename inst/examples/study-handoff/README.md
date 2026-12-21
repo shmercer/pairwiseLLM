@@ -2,10 +2,11 @@
 
 ## Offline Decisions from plan to saved results in RStudio
 
-Install pairwiseLLM and the reviewed common JudgmentLLM console before opening
-the project. `pairwiseLLM::check_setup(details = TRUE)` should show the build
-role `comparative_study_batch` for merged JudgmentLLM #290. Copy the installed
-script into a local RStudio project and edit the fictional writing or criteria.
+Install pairwiseLLM and a reviewed JudgmentLLM console before opening the
+project. Run `pairwiseLLM::check_setup(details = TRUE)` and check that the build
+is verified. The managed build also reports its qualified runtime. Copy the
+installed script into a local RStudio project and edit the fictional writing
+or criteria.
 
 ```r
 file.copy(system.file("examples", "study-handoff", "synthetic-study.R",
@@ -42,7 +43,16 @@ pairwiseLLM::pairwise_request_usage_summary(pairwiseLLM::pairwise_request_usage(
 ```
 
 Each analysis table contains four judgments for one criterion. The saved cut
-and exports retain all eight judgments and their criterion IDs.
+and exports retain all eight judgments and their criterion IDs. Managed runs
+keep the portable handoff in `cut-<handoff_sha256>/handoff`. Keep that folder
+with the original run reference and saved digest.
+
+If R loses the publication reply, retain the reserved export directory printed
+by the script. Recover that exact receipt with
+`recover_pairwise_decisions_result_cut(reference = reference, destination = reserved)`.
+If JudgmentLLM reports a sealed cut ID, use it as `cut_id` in
+`publish_pairwise_decisions_result_cut()` with the original reference and a
+separate export directory.
 
 Keep the original store, inputs, saved configuration and reference files in
 place. If the local preparation reply was lost, run the first call below. It

@@ -79,7 +79,9 @@ pairwise_decisions_status <- function(reference, executable = NULL, source_manif
 
 #' @rdname write_pairwise_decisions_run_ref
 #' @details Stop an idle managed run with `stop_pairwise_decisions_run()`.
-#'   Uncertain submissions remain in the original store for reconciliation.
+#'   Completed runs keep their status. Uncertain submissions remain in the
+#'   original store. Explicit continuation can reconcile outstanding synthetic
+#'   submissions on the original mock service after a stop.
 #' @export
 stop_pairwise_decisions_run <- function(reference, executable = NULL) {
   if (pairwise_has_ordinary_decisions_reference(reference)) {
@@ -95,7 +97,9 @@ stop_pairwise_decisions_run <- function(reference, executable = NULL) {
   }
   if (is.null(backend$managed)) pairwise_config_error("reference", "use an original managed Decisions run")
   reply <- pairwise_decisions_run_query(backend, ref, c("runs", "cancel"))
-  if (!identical(reply$run_status, "cancelled")) pairwise_decisions_run_error("local scheduling stop")
+  if (!reply$run_status %in% c("cancelled", "completed")) {
+    pairwise_decisions_run_error("local scheduling stop")
+  }
   pairwise_decisions_status(reference, executable)
 }
 

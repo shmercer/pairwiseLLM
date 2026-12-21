@@ -133,7 +133,7 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
     pairwise_decisions_run_error("a new reference and preparation intent path")
   }
   pairwise_decisions_require_no_start(intent)
-  if (managed) pairwise_initialize_managed_store(backend, intent$store)
+  if (managed) pairwise_prepare_managed_decisions_store(backend, intent$store)
   binding_args <- pairwise_decisions_prepare_binding_args(backend, intent, provider)
   identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"))
   if (!pairwise_decisions_reply_store_matches(identity, intent$store) ||

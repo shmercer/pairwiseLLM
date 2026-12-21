@@ -61,17 +61,36 @@ run_synthetic_study <- function(folder = "synthetic-writing-study", progress = i
 
 save_synthetic_study <- function(folder = "synthetic-writing-study", source_manifest_sha256 = NULL) {
   reference <- file.path(folder, "writing.decisions-run.json")
-  cut <- pairwiseLLM::publish_pairwise_decisions_result_cut(reference = reference,
+  setup <- pairwiseLLM::check_setup(quiet = TRUE, details = TRUE)
+  stopifnot(identical(setup$build$status, "verified"))
+  managed <- !is.null(setup$build$managed)
+  cut <- if (managed) {
+    destination <- tempfile("managed-decisions-", tmpdir = folder)
+    message("Reserved managed export directory: ", destination)
+    pairwiseLLM::publish_pairwise_decisions_result_cut(reference = reference,
+      source_manifest_sha256 = source_manifest_sha256, destination = destination)
+  } else pairwiseLLM::publish_pairwise_decisions_result_cut(reference = reference,
     source_manifest_sha256 = source_manifest_sha256)
   path <- file.path(folder, paste0("cut-", cut$provenance$handoff_sha256))
   if (!dir.create(path, mode = "0700")) stop("The selected cut already has an export.")
+  if (managed) {
+    handoff <- file.path(path, "handoff")
+    if (!file.rename(cut$provenance$destination, handoff)) {
+      stop("Could not move the verified handoff into the evidence folder. Keep the reserved export directory.")
+    }
+    cut$provenance$destination <- normalizePath(handoff, winslash = "/", mustWork = TRUE)
+  }
   export_synthetic_study(cut, path)
 }
 
 reopen_synthetic_study <- function(folder = "synthetic-writing-study", handoff_sha256) {
+  stopifnot(is.character(handoff_sha256), length(handoff_sha256) == 1L,
+            grepl("^[0-9a-f]{64}$", handoff_sha256))
   reference <- file.path(folder, "writing.decisions-run.json")
   print(pairwiseLLM::list_pairwise_runs(folder))
-  cut <- pairwiseLLM::import_pairwise_decisions_result_cut(reference, handoff_sha256)
+  handoff <- file.path(folder, paste0("cut-", handoff_sha256), "handoff")
+  cut <- pairwiseLLM::import_pairwise_decisions_result_cut(reference, handoff_sha256,
+    destination = if (dir.exists(handoff)) handoff)
   print(cut$provenance$coverage)
   print(cut$scientific[c("pair_uid", "trait_id", "presented_order", "repetition_index", "winner_id")])
   invisible(cut)

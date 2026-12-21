@@ -4,7 +4,8 @@
 #'   independent scheduled pairs in a `.jsonl` file. Use
 #'   [write_pairwise_pairs()] to save a schedule from a data frame.
 #' @param run_id A new character run ID.
-#' @param store An existing local directory for the execution store.
+#' @param store An existing local directory for the execution store. With the
+#'   managed backend, supply an empty directory or the original active catalog.
 #' @param reference Path to a new `.decisions-run.json` reference, or the
 #'   original reference path when continuing.
 #' @param executable Installed console path. Omit for ordinary discovery.
@@ -44,7 +45,7 @@ run_pairwise_decisions <- function(spec, run_id, store, reference, executable = 
     pairwise_config_error("reference", "choose a new .decisions-run.json file in its original directory")
   }
   backend <- checked$backend
-  if (!is.null(backend$managed)) pairwise_initialize_managed_store(backend, store)
+  if (!is.null(backend$managed)) pairwise_prepare_managed_decisions_store(backend, store)
   config <- pairwise_ordinary_decisions_config_path(reference)
   write_pairwise_spec(spec, config)
   intent <- list(kind = "pairwise_ordinary_decisions_run", schema_version = 2L,
@@ -143,7 +144,10 @@ pairwise_save_ordinary_decisions_seal <- function(intent, backend, expected = NU
 pairwise_start_ordinary_decisions <- function(intent, backend, target, progress, timeout) {
   ref <- target$status$reference
   seal <- pairwise_saved_ordinary_decisions_seal(intent, ref$source_manifest_sha256)
-  if (!target$status$run_status %in% c("completed", "cancelled")) {
+  reconcile_cancelled <- !is.null(backend$managed) &&
+    identical(target$status$run_status, "cancelled") &&
+    isTRUE(target$status$data$unresolved_submissions > 0L)
+  if (!target$status$run_status %in% c("completed", "cancelled") || reconcile_cancelled) {
     pairwise_ordinary_decisions_pair_source(target)
     config <- pairwise_ordinary_decisions_config_path(intent$reference)
     if (!identical(pairwise_saved_run_real_path(config), config) ||

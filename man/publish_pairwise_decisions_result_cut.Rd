@@ -14,7 +14,8 @@ publish_pairwise_decisions_result_cut(
   reference_out,
   source_quiescent = FALSE,
   executable = NULL,
-  reference = NULL
+  reference = NULL,
+  cut_id = NULL
 )
 
 recover_pairwise_decisions_result_cut(
@@ -25,7 +26,8 @@ recover_pairwise_decisions_result_cut(
   destination,
   reference_out,
   handoff_sha256 = NULL,
-  executable = NULL
+  executable = NULL,
+  reference = NULL
 )
 }
 \arguments{
@@ -57,6 +59,10 @@ and \code{source_quiescent} to publish a settled cut in the original store.
 \code{reference_out} is optional in this form. For Jev, use the exact
 installation recorded in the run reference for publication and reopen.}
 
+\item{cut_id}{Optional exact managed cut ID reported by JudgmentLLM when
+publication did not complete. Use it with the original run reference
+and a separate export directory to regenerate the sealed selection.}
+
 \item{handoff_sha256}{Optional exact digest from the original publication
 reply. When omitted for recovery, hash the bounded \code{handoff.json} in the
 trusted directory reserved exclusively for the original attempt. The cut
@@ -73,13 +79,16 @@ and original run and schedule seals for a fresh R session.
 Publish a grouped comparative Decisions research cut
 }
 \details{
-Supply the original ordinary synthetic run with \code{reference} and the independently recorded \code{source_manifest_sha256} to publish a verified V5 snapshot. Save the returned provenance handoff digest with the original reference.
+Managed publication uses the original run reference and a separate
+output directory. Supply the independently recorded
+\code{source_manifest_sha256} if using an earlier ordinary synthetic reference.
+Save the returned digest with the original reference and export.
 
-Bound Jev publication verifies the original stored run and writes
+Historical bound Jev publication verifies the original stored run and writes
 the settled cut in that store. The backend refuses unsettled execution.
 Reopen a saved result reference with \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}.
 
-Separate-directory publication uses the original, checkpointed registry for one
+Historical separate-directory publication uses the original, checkpointed registry for one
 immutable read transaction. The registry and its directory must already be
 non-writable by the publishing process and free of WAL, SHM and rollback
 journals. Stop writers and cleanly close the store before publication.
@@ -105,9 +114,16 @@ SQLite access nor provider execution.
 
 If the reply or reference save is interrupted after publication, recover
 the exact surviving cut with \code{recover_pairwise_decisions_result_cut()}.
-Recovery requires the original identifiers and reserved destination. It
-verifies the pinned receipt and files, then saves a new reference. If the
-cut directory is absent, an explicit publication can use that new path.
+For a managed export, pass the original run \code{reference} and its reserved
+\code{destination}. This verifies the named receipt and files without scoring
+or selecting a new cut. For a bound run, \code{reference_out} can save the
+verified result reference. For an ordinary synthetic run, keep its
+original reference, recovered digest and destination together.
+When publication reports a sealed \code{cut_id} before a receipt is available,
+pass that ID to regenerate exactly that selection. If neither a receipt
+nor a sealed cut ID is available, keep the original store and destination
+for reconciliation. Historical external recovery uses the original run
+coordinates and reserved destination.
 }
 \seealso{
 \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}, \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}}

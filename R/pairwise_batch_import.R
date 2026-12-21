@@ -399,12 +399,13 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
 
 pairwise_batch_query <- function(backend, command, args, run_id,
                                  import_error = pairwise_batch_import_error, timeout = 30,
-                                 envelope_command = NULL) {
+                                 envelope_command = NULL, on_error = NULL) {
   process <- run_backend_process(backend$executable, c(command, args), timeout = timeout,
                                  max_stdout_bytes = 8L * 1024L * 1024L)
   command <- paste(command, collapse = " ")
   report <- parse_backend_control(process$stdout, envelope_command %||% command)
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
+    if (!is.null(on_error)) on_error(report, process$status)
     pairwise_backend_command_error(command, process$status, report$error$category)
   }
   if (!identical(report$run_id, run_id)) import_error("run identity")

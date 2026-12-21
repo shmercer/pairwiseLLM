@@ -152,10 +152,6 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   if (original_only && provider != "anthropic") {
     pairwise_config_error("original_only", "use an Anthropic Messages study Batch reference")
   }
-  managed_original <- original_only && !is.null(backend$managed)
-  if (managed_original && target$status$data$batch$jobs > manifest$batch_shard_count) {
-    pairwise_config_error("original_only", "reopen the saved original cut after a managed retry is registered")
-  }
   if (advance_waves && is.null(wait_seconds)) pairwise_config_error("advance_waves", "supply wait_seconds")
   if (!is.null(deadline_seconds) && (!pairwise_number(deadline_seconds) ||
       deadline_seconds <= 0 || deadline_seconds > 86400)) {
@@ -169,7 +165,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   }
   args <- c("batch", action, target$args, config,
     if (provider == "gemini") paste0("--gemini-developer-seal=", ref$source_manifest_sha256),
-    if (original_only && !managed_original) "--original-only",
+    if (original_only) "--original-only",
     if (advance_waves) "--advance-waves",
     if (!is.null(wait_seconds)) c("--wait", "--wait-seconds", pairwise_encode_json(wait_seconds),
       "--poll-interval-seconds", pairwise_encode_json(poll_interval_seconds)),
@@ -191,21 +187,17 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
     pairwisellm_backend_process_error = lost)
   command <- paste("batch", action)
   report <- tryCatch(pairwise_native_batch_control(process, command, ref, target,
-    study = TRUE, original_only = original_only && !managed_original), pairwisellm_invalid_backend_control = lost)
+    study = TRUE, original_only = original_only), pairwisellm_invalid_backend_control = lost)
   data <- report$data
   result <- list(reference = ref, exit_status = process$status, status = report$status,
     run_status = report$run_status, data = data)
   result[[paste0(switch(action, submit = "submission", collect = "collection", resume = "resume"),
     "_backend")]] <- checked$pin
   if (action != "submit") {
-    result["result_cut"] <- list(if (original_only && !managed_original) {
+    result["result_cut"] <- list(if (original_only) {
       pairwise_study_original_audit(ref, backend, report)
     } else if (data$batch$accepted_jobs > 0L) {
-      cut <- pairwise_publish_study_cut(ref, backend)
-      if (managed_original && !identical(cut[["scope"]], "original")) {
-        pairwise_config_error("original_only", "reopen the saved original cut committed before retry")
-      }
-      cut
+      pairwise_publish_study_cut(ref, backend)
     })
   }
   if (stream) message(sprintf("Batch: %s. Accepted jobs %d/%d, members without a local result %d.",

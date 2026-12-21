@@ -53,7 +53,10 @@ backend \code{occurrences} and the V5 \code{provenance} cut manifest.
 Inspect and recover an original grouped comparative Decisions run
 }
 \details{
-Stop an idle managed run with \code{stop_pairwise_decisions_run()}. Uncertain submissions remain in the original store for reconciliation.
+Stop an idle managed run with \code{stop_pairwise_decisions_run()}.
+Completed runs keep their status. Uncertain submissions remain in the
+original store. Explicit continuation can reconcile outstanding synthetic
+submissions on the original mock service after a stop.
 
 Keep the reference, schedule and original store together. The
 reference records their absolute locations and the seals for the
