@@ -69,7 +69,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
     }
     if (is.null(destination)) pairwise_config_error("destination", "supply the separate managed export directory")
     backend <- pairwise_decisions_run_backend(ref, executable)
-    pin <- read_backend_pin()[[pairwise_managed_backend_role]]
+    pin <- ref$backend
     provider <- pairwise_decisions_run_provider(ref)
     opened <- pairwise_open_decisions_result_cut(ref, handoff_sha256, backend,
       pin$decisions_snapshot_version, provider, destination)

@@ -9,8 +9,8 @@
 #'   CLI. For explicit V4 presentation sources, use the backend's scheduled
 #'   member occurrence UID.
 #' @param prepared Logical. Set to `TRUE` to inspect the initial prepared
-#'   request for supported V4 comparative Decisions and V3 Gemini Developer
-#'   native Batch forced-choice routes.
+#'   request for supported V4 comparative Decisions and V3 OpenAI Responses,
+#'   Anthropic Messages and Gemini Developer native Batch forced-choice routes.
 #' @return `validate_pairwise()` returns validity, known counts, and
 #'   content-free issue codes. `plan_pairwise()` returns the selected route,
 #'   requested grouping, inline criterion IDs and the backend's preparation
@@ -59,8 +59,10 @@
 #'   `judgmentllm-compatibility.json` and the exact scheduled occurrence ID.
 #'   The backend compiles the initial request in memory using its offline Batch
 #'   preparer. Inspect the native winner schema at
-#'   `body$generationConfig$responseJsonSchema`. Live Gemini comparative Batch
-#'   remains gated.
+#'   `body$generationConfig$responseJsonSchema`. On the current managed
+#'   wheel, Responses and Messages also provide exact native schemas.
+#'   Cache-enabled dispatch and Gemini Developer selected-member retry require
+#'   separate qualification.
 #'   Rendered preview allows up to 8 MiB of standard output. Prepared preview
 #'   allows up to 16 MiB, including JSON escaping, metadata and framing for the
 #'   separate retained display and provider payload. Preview standard error and each validation
@@ -272,8 +274,10 @@ read_pairwise_prepared_preview <- function(data, wire, pair_uid, fail) {
       identical(wire$execution$mode, "batch_native")) {
     return(read_pairwise_gemini_prepared_preview(data, wire, pair_uid, identity, fail))
   }
-  if (identical(wire$execution$cache_policy, "explicit")) {
-    return(read_pairwise_cache_preview(data, wire, pair_uid, identity, fail))
+  if (wire$schema_version == 3L && identical(wire$execution$mode, "batch_native") &&
+      (identical(wire$provider, "openai") && identical(wire$endpoint, "responses") ||
+       identical(wire$provider, "anthropic") && identical(wire$endpoint, "messages"))) {
+    return(read_pairwise_responses_or_messages_preview(data, wire, pair_uid, identity, fail))
   }
   protocol <- switch(paste(wire$provider, wire$endpoint, sep = "/"),
     "openai/decisions" = "openai-decisions-production-v1",
@@ -536,12 +540,15 @@ valid_pairwise_preview <- function(data, wire, pair_uid) {
 }
 
 
-read_pairwise_cache_preview <- function(data, wire, pair_uid, identity, fail) {
+read_pairwise_responses_or_messages_preview <- function(data, wire, pair_uid, identity, fail) {
   openai <- identical(wire$provider, "openai")
   protocol <- if (openai) "openai-native-batch-v1" else "anthropic-native-batch-v1"
+  mechanism <- if (openai) "openai.responses.text.format" else "anthropic.messages.output_config.format"
   expected <- list(preparation_run_id = "preview", provider = wire$provider, endpoint = wire$endpoint,
                    model = wire$model, mode = "batch_native", task_kind = "pairwise", wire_format = protocol)
   if (!identical(data$availability, "exact") || !identical(data[identity], expected) ||
+      !identical(wire$prompt$structured_output, "native") ||
+      !identical(wire$prompt$native_mechanism, mechanism) ||
       length(data$requests) != 1L || identical(wire$capture, "minimal")) fail()
   entry <- data$requests[[1L]]
   choice <- entry$batch_choice
@@ -549,48 +556,99 @@ read_pairwise_cache_preview <- function(data, wire, pair_uid, identity, fail) {
   original <- choice$original_order
   presented <- choice$presented_order
   aliases <- list("essay_01", "essay_02")
-  if (!identical(entry$output_format, "native_json_schema") || !is.null(entry$decisions) ||
+  if (!backend_json_object(entry) || !identical(entry$output_format, "native_json_schema") ||
+      !("decisions" %in% names(entry)) || !is.null(entry$decisions) ||
       !pairwise_id(entry$request_uid) || !pairwise_id(entry$attempt_id) ||
+      !pairwise_sha256(entry$dependency_sha256) || !pairwise_sha256(entry$membership_sha256) ||
+      !pairwise_sha256(entry$left_response_sha256) || !pairwise_sha256(entry$right_response_sha256) ||
       !pairwise_prepared_bytes_match(entry$prompt_text, entry$prompt) ||
       !pairwise_prepared_bytes_match(entry$payload_text, entry$payload) ||
       !pairwise_batch_array(tasks) || length(tasks) != 1L ||
+      !backend_json_object(tasks[[1L]]) || !identical(tasks[[1L]]$schema_version, 1L) ||
       !identical(tasks[[1L]]$pair_uid, pair_uid) || !pairwise_id(tasks[[1L]]$task_id) ||
+      !pairwise_id(tasks[[1L]]$pair_id) || !pairwise_id(tasks[[1L]]$trait_id) ||
       !pairwise_batch_array(original) || length(original) != 2L || anyDuplicated(original) ||
       !all(vapply(original, pairwise_id, logical(1L))) ||
       !(identical(presented, original) || identical(presented, rev(original))) ||
       !identical(choice$choice_aliases, aliases) ||
       !pairwise_sha256(entry$batch_member$member_key) || !pairwise_sha256(entry$batch_member$row_sha256)) fail()
-  cache <- entry$cache
-  expected_ttl <- if (openai) "30m" else wire$prompt$anthropic_cache_ttl %||% "5m"
+  explicit <- identical(wire$execution$cache_policy, "explicit")
   markers <- wire$prompt$cache_breakpoints
-  if (!identical(cache$version, 1L) || !identical(cache$policy, "explicit") ||
-      !identical(cache$qualification, "offline_candidate") ||
-      !identical(cache$effective_ttl, expected_ttl) ||
-      !identical(cache$provider_reference_tokens, if (openai) 1024L else 512L) ||
-      !pairwise_batch_array(cache$prefixes) || length(cache$prefixes) != length(markers)) fail()
-  prompt <- charToRaw(enc2utf8(entry$prompt_text))
-  previous <- 0L
-  for (i in seq_along(markers)) {
-    prefix <- cache$prefixes[[i]]
-    length_bytes <- prefix$prefix$byte_length
-    if (!pairwise_batch_json_same(prefix$marker, markers[[i]]) ||
-        !pairwise_batch_count(length_bytes) || length_bytes <= previous || length_bytes >= length(prompt) ||
-        !pairwise_sha256(prefix$prefix$sha256) ||
-        !pairwise_batch_matches_sha(prompt[seq_len(length_bytes)], prefix$prefix$sha256) ||
-        !pairwise_sha256(prefix$cohort_sha256) ||
-        !pairwise_batch_count(prefix$matching_requests) || !(prefix$matching_requests %in% 1:64) ||
-        (!is.null(prefix$estimated_tokens) && !pairwise_batch_count(prefix$estimated_tokens)) ||
-        (!is.null(prefix$wire_block_estimated_tokens) && !pairwise_batch_count(prefix$wire_block_estimated_tokens))) fail()
-    previous <- length_bytes
+  if (explicit) {
+    cache <- entry$cache
+    expected_ttl <- if (openai) "30m" else wire$prompt$anthropic_cache_ttl %||% "5m"
+    if (!identical(cache$version, 1L) || !identical(cache$policy, "explicit") ||
+        !identical(cache$qualification, "offline_candidate") ||
+        !identical(cache$effective_ttl, expected_ttl) ||
+        !identical(cache$provider_reference_tokens, if (openai) 1024L else 512L) ||
+        !pairwise_batch_array(cache$prefixes) || length(cache$prefixes) != length(markers)) fail()
+    prompt <- charToRaw(enc2utf8(entry$prompt_text))
+    previous <- 0L
+    for (i in seq_along(markers)) {
+      prefix <- cache$prefixes[[i]]
+      length_bytes <- prefix$prefix$byte_length
+      if (!pairwise_batch_json_same(prefix$marker, markers[[i]]) ||
+          !pairwise_batch_count(length_bytes) || length_bytes <= previous || length_bytes >= length(prompt) ||
+          !pairwise_sha256(prefix$prefix$sha256) ||
+          !pairwise_batch_matches_sha(prompt[seq_len(length_bytes)], prefix$prefix$sha256) ||
+          !pairwise_sha256(prefix$cohort_sha256) ||
+          !pairwise_batch_count(prefix$matching_requests) || !(prefix$matching_requests %in% 1:64) ||
+          (!is.null(prefix$estimated_tokens) && !pairwise_batch_count(prefix$estimated_tokens)) ||
+          (!is.null(prefix$wire_block_estimated_tokens) && !pairwise_batch_count(prefix$wire_block_estimated_tokens))) fail()
+      previous <- length_bytes
+    }
+  } else if (!is.null(entry$cache) || length(markers)) {
+    fail()
   }
   body <- tryCatch(jsonlite::parse_json(entry$payload_text), error = function(e) NULL)
-  schema <- if (openai) body$text$format$schema else body$output_config$format$schema
+  format <- if (openai) body$text$format else body$output_config$format
+  schema <- format$schema
   if (!backend_json_object(body) || !identical(body$model, wire$model) ||
-      !identical(schema$type, "object") || !identical(schema$required, list("winner_id")) ||
+      !backend_json_object(format) || !identical(format$type, "json_schema") ||
+      (openai && !identical(format$strict, TRUE)) ||
+      !backend_json_object(schema) || !identical(schema$type, "object") || !identical(schema$required, list("winner_id")) ||
       !identical(names(schema$properties), "winner_id") ||
       !identical(schema$properties$winner_id$type, "string") ||
       !identical(schema$properties$winner_id$enum, aliases) ||
       !identical(schema$additionalProperties, FALSE)) fail()
+  member <- entry$batch_member
+  if (!pairwise_id(member$shard_id) || !pairwise_batch_count(member$position) ||
+      !pairwise_batch_count(member$row_bytes)) fail()
+  row <- if (openai) {
+    paste0('{"custom_id":"', member$member_key, '","method":"POST","url":"/v1/responses","body":',
+           entry$payload_text, "}\n")
+  } else {
+    paste0('{"custom_id":"', member$member_key, '","params":', entry$payload_text, "}")
+  }
+  if (!pairwise_prepared_bytes_match(row,
+      list(sha256 = member$row_sha256, byte_length = member$row_bytes))) fail()
+
+  messages <- body[[if (openai) "input" else "messages"]]
+  if (!pairwise_batch_array(messages) || length(messages) != 1L ||
+      !identical(messages[[1L]][["role"]], "user")) fail()
+  content <- messages[[1L]][["content"]]
+  if (!openai && !explicit && pairwise_string(content)) {
+    content <- list(list(type = "text", text = content))
+  }
+  marker <- if (openai) "prompt_cache_breakpoint" else "cache_control"
+  block_type <- if (openai) "input_text" else "text"
+  if (!pairwise_batch_array(content) || length(content) != length(markers) + 1L ||
+      !all(vapply(content, function(block) {
+        backend_json_object(block) && identical(block[["type"]], block_type) &&
+          pairwise_string(block[["text"]])
+      }, logical(1L))) ||
+      !identical(enc2utf8(paste0(vapply(content, `[[`, "", "text"), collapse = "")),
+                 enc2utf8(entry$prompt_text)) ||
+      !is.null(content[[length(content)]][[marker]]) || !is.null(body[["cache_control"]]) ||
+      openai && !identical(body[["prompt_cache_options"]], list(mode = "explicit"))) fail()
+  if (explicit) {
+    setting <- if (openai) list(mode = "explicit") else list(type = "ephemeral", ttl = expected_ttl)
+    for (i in seq_along(markers)) {
+      prefix <- paste0(vapply(content[seq_len(i)], `[[`, "", "text"), collapse = "")
+      if (!identical(content[[i]][[marker]], setting) ||
+          !pairwise_prepared_bytes_match(prefix, cache$prefixes[[i]]$prefix)) fail()
+    }
+  }
   entry$body <- body
   entry$choice_alias_map <- list(winner_id = stats::setNames(unlist(presented), unlist(aliases)))
   data$requests[[1L]] <- entry

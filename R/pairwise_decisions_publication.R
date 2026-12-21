@@ -98,7 +98,7 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
       opened <- pairwise_publish_managed_decisions(saved, backend, destination, cut_id)
       mapped <- pairwise_map_decisions_result_cut(opened, target$pairs, target$schedule,
                                                  target$source, backend$schemas, saved)
-      pin <- read_backend_pin()[[pairwise_managed_backend_role]]
+      pin <- saved$backend
       result <- pairwise_decisions_result_cut_value(mapped, opened, saved, target$source, backend, pin)
       result$provenance$destination <- opened$cut$directory
       if (!missing(reference_out)) {

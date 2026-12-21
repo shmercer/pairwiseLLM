@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* Inspect exact Responses and Messages Batch requests. Prepare applicable
+  explicit cache settings locally. Distinguish a Gemini terminal job without
+  a result File from a verified member failure, and retain the Package E
+  backend for recovering its saved runs.
+
 * Document the shared RStudio setup and separate original-run continuation,
   collect-only Batch reads and detached result recovery. Hosted installed
   tests cover these paths with synthetic Decisions and Messages Batch.

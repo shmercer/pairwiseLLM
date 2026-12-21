@@ -26,8 +26,8 @@ CLI. For explicit V4 presentation sources, use the backend's scheduled
 member occurrence UID.}
 
 \item{prepared}{Logical. Set to \code{TRUE} to inspect the initial prepared
-request for supported V4 comparative Decisions and V3 Gemini Developer
-native Batch forced-choice routes.}
+request for supported V4 comparative Decisions and V3 OpenAI Responses,
+Anthropic Messages and Gemini Developer native Batch forced-choice routes.}
 }
 \value{
 \code{validate_pairwise()} returns validity, known counts, and
@@ -66,8 +66,6 @@ Unsupported routes raise
 Validate, plan, and preview pairwise comparisons offline
 }
 \details{
-For supported OpenAI and Anthropic Batch routes, an explicit cache specification can request a verified offline prepared preview. This exposes nullable token estimates and the exact semantic prefix commitments.
-
 These operations call only the installed CLI's offline commands.
 They use the restricted launcher environment and temporary configuration
 and template files, which are removed on return. The preview result
@@ -85,8 +83,10 @@ For Gemini Developer native Batch on \code{gemini-3.5-flash-lite} or
 \code{judgmentllm-compatibility.json} and the exact scheduled occurrence ID.
 The backend compiles the initial request in memory using its offline Batch
 preparer. Inspect the native winner schema at
-\code{body$generationConfig$responseJsonSchema}. Live Gemini comparative Batch
-remains gated.
+\code{body$generationConfig$responseJsonSchema}. On the current managed
+wheel, Responses and Messages also provide exact native schemas.
+Cache-enabled dispatch and Gemini Developer selected-member retry require
+separate qualification.
 Rendered preview allows up to 8 MiB of standard output. Prepared preview
 allows up to 16 MiB, including JSON escaping, metadata and framing for the
 separate retained display and provider payload. Preview standard error and each validation

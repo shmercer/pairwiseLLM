@@ -1,4 +1,5 @@
 pairwise_managed_backend_role <- "managed_study_backend"
+pairwise_managed_backend_roles <- c(pairwise_managed_backend_role, "managed_study_backend_package_e")
 
 pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[pairwise_managed_backend_role]]) {
   process <- run_backend_process(backend$executable, c("installed-identity", "--managed", "--json"),
@@ -84,7 +85,7 @@ pairwise_publish_managed_decisions <- function(ref, backend, destination, cut_id
   destination <- pairwise_external_decisions_destination(destination, ref$store)
   reply <- pairwise_managed_decisions_publication(ref, backend, destination, cut_id)
   digest <- reply$data$handoff_sha256
-  version <- read_backend_pin()[[pairwise_managed_backend_role]]$decisions_snapshot_version
+  version <- ref$backend$decisions_snapshot_version
   pairwise_open_decisions_result_cut(ref, digest, backend, version,
     provider = pairwise_decisions_run_provider(ref), destination = destination)
 }

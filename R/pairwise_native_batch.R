@@ -212,6 +212,11 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   anthropic_waves <- !is.null(anthropic_wave_role)
   anthropic <- anthropic_waves || anthropic_retry ||
     identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
+  explicit <- identical(wire$execution$cache_policy, "explicit")
+  if (explicit && (!study ||
+      !identical(study_backend$pin, pin[[pairwise_managed_backend_role]]))) {
+    pairwise_config_error("spec", "explicit caching requires the verified managed Batch backend for offline preparation")
+  }
   route <- pairwise_native_batch_check_spec(wire, anthropic || (study && wire$provider == "anthropic"),
     gemini || (study && wire$provider == "gemini"), study = study)
   if (waves && (!identical(wire$capture %||% "full", "full") ||
@@ -301,6 +306,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   if (gemini && !study) pairwise_verify_gemini_batch_scope(manifest)
   pairwise_verify_native_batch_status(prepared, manifest)
   if (!identical(prepared$data[["source_manifest_sha256"]], source$sha256) ||
+      !identical(manifest$execution$cache_policy, wire$execution$cache_policy) ||
       !identical(manifest$generation$model, wire$model) ||
       (gemini && !pairwise_batch_json_same(manifest$generation$settings, wire$generation)) ||
       !identical(prepared$data$batch$jobs, manifest$batch_shard_count) ||
@@ -467,9 +473,12 @@ pairwise_native_batch_check_spec <- function(wire, ordinary_anthropic = FALSE, o
       pairwise_gemini_batch_settings(wire$generation, study = study)
   } else if (study) pairwise_study_output_cap(wire$generation)
   else identical(wire$generation, list(max_output_tokens = 2048L))
+  cache_ok <- identical(wire$execution$cache_policy, "off") ||
+    study && wire$provider %in% c("openai", "anthropic") &&
+      identical(wire$execution$cache_policy, "explicit") && length(wire$prompt$cache_breakpoints) > 0L
   if (isTRUE(wire$allow_ties) || isTRUE(wire$execution$explanations) ||
       !identical(wire$execution$grouping %||% "independent", "independent") ||
-      !identical(wire$execution$cache_policy, "off") || !is.null(wire$execution$tier) ||
+      !cache_ok || !is.null(wire$execution$tier) ||
       !is.null(wire$exemplars) || isTRUE(wire$prompt$advanced) ||
       !settings_ok) {
     pairwise_config_error("spec", if (ordinary_anthropic) {
@@ -583,6 +592,10 @@ pairwise_verify_native_batch_manifest <- function(manifest, kind, materials = NU
   else identical(settings, list(max_output_tokens = 2048L))
   manifest_version <- if (gemini_stream) 19L else if (study &&
     identical(kind, pairwise_native_batch_routes$gemini$kind)) 20L else route$manifest_version
+  cache_ok <- identical(execution[["cache_policy"]], "off") ||
+    study && generation[["provider"]] %in% c("openai", "anthropic") &&
+      identical(execution[["cache_policy"]], "explicit") &&
+      identical(manifest[["cache_policy_version"]], 3L)
   if (is.null(route) || !identical(kind, route$kind) ||
       !identical(manifest[["schema_version"]], manifest_version) ||
       (gemini_stream && (!identical(kind, pairwise_native_batch_routes$gemini$kind) ||
@@ -594,7 +607,7 @@ pairwise_verify_native_batch_manifest <- function(manifest, kind, materials = NU
       !backend_json_object(execution) || !backend_json_object(context) ||
       !settings_ok ||
       !identical(execution[["mode"]], "batch_native") || !identical(execution[["grouping"]], "independent") ||
-      !identical(execution[["explanations"]], FALSE) || !identical(execution[["cache_policy"]], "off") ||
+      !identical(execution[["explanations"]], FALSE) || !cache_ok ||
       !is.null(execution[["tier"]]) || !identical(context[["protocol"]], route$protocol) ||
       !pairwise_batch_same(context, generation, c("endpoint", "model"))) {
     pairwise_native_batch_error("the sealed native route and settings")

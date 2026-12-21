@@ -40,12 +40,20 @@ Inspect comparative Batch outcomes for the original schedule
 }
 \details{
 This reads verified local evidence without a provider credential.
-A terminal failure has a verified unsuccessful result. Pending work
+\code{terminal_failure} has a verified unsuccessful member result. Pending work
 includes waiting jobs and accepted jobs without terminal evidence.
 Incomplete collection means a terminal job lacks its verified member
-outcome. A missing result requires an exhausted original source that
-establishes absence. An unresolved send has a durable operation without
-a verified acceptance. Conflicts and invalid evidence stay unresolved.
+outcome even though a source may be available. A verified Gemini terminal
+job with no output File has outcome \code{terminal_job_failure}. Its individual
+member outcomes remain unknown. A missing result requires an exhausted
+original source that establishes absence. An unresolved send has a durable
+operation without a verified acceptance. Conflicts and invalid evidence
+stay unresolved.
+In \code{counts}, \code{failed} counts verified unsuccessful member results.
+\code{terminal_job_failures} counts distinct accepted jobs with affected
+attempts, and \code{terminal_job_affected_attempts} counts those attempts.
+\code{unresolved} is the total of \code{pending}, \code{incomplete_collection},
+\code{missing_result}, \code{uncertain_acceptance} and \code{unverified_or_disputed}.
 Earlier named cuts retain their own execution evidence. Retry eligibility
 is checked locally when the original evidence permits inspection and can
 change after a retry selection is registered. \code{retry_reason_basis} marks
@@ -56,9 +64,11 @@ displays the outcome at its original evidence watermark.
 
 With a compatible reader, \code{terminal_outcome}, \code{provider_code},
 \code{provider_reason}, and \code{judgmentllm_diagnostic} describe screened original
-failures and cancellations from the displayed cut. Codes are integer for
-Gemini Developer and character for OpenAI and Anthropic. The provider
-message is missing for this projection. The \code{judgmentllm_diagnostic} label
+failures and cancellations from the displayed cut. Member codes are integer
+for Gemini Developer and character for OpenAI and Anthropic. The separate
+integer \code{job_error_code} holds the verified Gemini Job code when supplied.
+Job evidence alone supplies neither a member result nor a retry candidate.
+The provider message is missing for this projection. The \code{judgmentllm_diagnostic} label
 comes from JudgmentLLM. Earlier reader builds retain their existing
 diagnostic fields. Gemini Developer retry eligibility is false while
 provider qualification is pending.

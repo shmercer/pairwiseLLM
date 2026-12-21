@@ -14,12 +14,20 @@
 #'   by request and attempt ID, physical `counts`, and the named `result_cut`.
 #'   The `admitted` flag identifies the comparisons in the verified model input.
 #' @details This reads verified local evidence without a provider credential.
-#'   A terminal failure has a verified unsuccessful result. Pending work
+#'   `terminal_failure` has a verified unsuccessful member result. Pending work
 #'   includes waiting jobs and accepted jobs without terminal evidence.
 #'   Incomplete collection means a terminal job lacks its verified member
-#'   outcome. A missing result requires an exhausted original source that
-#'   establishes absence. An unresolved send has a durable operation without
-#'   a verified acceptance. Conflicts and invalid evidence stay unresolved.
+#'   outcome even though a source may be available. A verified Gemini terminal
+#'   job with no output File has outcome `terminal_job_failure`. Its individual
+#'   member outcomes remain unknown. A missing result requires an exhausted
+#'   original source that establishes absence. An unresolved send has a durable
+#'   operation without a verified acceptance. Conflicts and invalid evidence
+#'   stay unresolved.
+#'   In `counts`, `failed` counts verified unsuccessful member results.
+#'   `terminal_job_failures` counts distinct accepted jobs with affected
+#'   attempts, and `terminal_job_affected_attempts` counts those attempts.
+#'   `unresolved` is the total of `pending`, `incomplete_collection`,
+#'   `missing_result`, `uncertain_acceptance` and `unverified_or_disputed`.
 #'   Earlier named cuts retain their own execution evidence. Retry eligibility
 #'   is checked locally when the original evidence permits inspection and can
 #'   change after a retry selection is registered. `retry_reason_basis` marks
@@ -30,9 +38,11 @@
 #'
 #'   With a compatible reader, `terminal_outcome`, `provider_code`,
 #'   `provider_reason`, and `judgmentllm_diagnostic` describe screened original
-#'   failures and cancellations from the displayed cut. Codes are integer for
-#'   Gemini Developer and character for OpenAI and Anthropic. The provider
-#'   message is missing for this projection. The `judgmentllm_diagnostic` label
+#'   failures and cancellations from the displayed cut. Member codes are integer
+#'   for Gemini Developer and character for OpenAI and Anthropic. The separate
+#'   integer `job_error_code` holds the verified Gemini Job code when supplied.
+#'   Job evidence alone supplies neither a member result nor a retry candidate.
+#'   The provider message is missing for this projection. The `judgmentllm_diagnostic` label
 #'   comes from JudgmentLLM. Earlier reader builds retain their existing
 #'   diagnostic fields. Gemini Developer retry eligibility is false while
 #'   provider qualification is pending.
@@ -78,13 +88,15 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
       pairwise_config_error("original_cut", "supply the saved original result cut")
     }
   }
-  verified <- attempts$outcome %in% c("successful", "terminal_failure")
+  verified <- attempts$outcome %in% c("successful", "terminal_failure", "terminal_job_failure")
   attempts$retry_candidate <- ifelse(!initial | attempts$outcome == "successful", FALSE, NA)
   attempts$retry_eligible <- if (gemini) rep(FALSE, nrow(attempts)) else rep(NA, nrow(attempts))
   attempts$retry_reason <- ifelse(!initial, "follow_up_attempt",
     ifelse(attempts$outcome == "successful", "successful",
            if (is.null(inspect_cut)) "original_cut_required" else "awaiting_verified_original_settlement"))
   attempts$retry_eligible[!initial | attempts$outcome == "successful"] <- FALSE
+  failed_job <- attempts$outcome == "terminal_job_failure"
+  attempts$retry_reason[initial & failed_job] <- "job_failed_without_verified_member_outcome"
   attempts$retry_reason_basis <- rep("saved_cut", nrow(attempts))
   target <- which(initial & attempts$outcome == "terminal_failure")
   eligibility <- if (!is.null(inspect_cut) && length(target)) {
@@ -129,17 +141,30 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
   comparisons$latest_request_uid <- attempts$request_uid[latest]
   comparisons$latest_attempt_id <- attempts$attempt_id[latest]
   comparisons$execution_outcome <- attempts$outcome[latest]
+  comparisons$job_state <- (attempts[["job_state"]] %||% rep(NA_character_, nrow(attempts)))[latest]
+  comparisons$job_error_code <- attempts$job_error_code[latest]
   comparisons$admitted <- comparisons$pair_uid %in% imported$model$pair_uid
   counts <- tibble::tibble(
     physical_attempts = nrow(attempts), successful = sum(attempts$outcome == "successful"),
-    failed = sum(attempts$outcome == "terminal_failure"), unresolved = sum(!verified),
+    failed = sum(attempts$outcome == "terminal_failure"),
+    terminal_job_failures = length(unique(attempts$submission_id[failed_job])),
+    terminal_job_affected_attempts = sum(failed_job), unresolved = sum(!verified),
+    pending = sum(attempts$outcome == "pending"),
+    incomplete_collection = sum(attempts$outcome == "incomplete_collection"),
+    missing_result = sum(attempts$outcome == "missing_result"),
+    uncertain_acceptance = sum(attempts$outcome == "uncertain_acceptance"),
+    unverified_or_disputed = sum(attempts$outcome == "unresolved"),
     retry_eligible = sum(attempts$retry_eligible %in% TRUE),
     eligibility_unavailable = sum(initial & is.na(attempts$retry_eligible)))
   if (!quiet) {
-    message(sprintf(paste("Batch named cut physical request attempts: %d successful, %d failed,",
-      "%d unresolved, %d retry-eligible. Original eligibility unavailable for %d."),
-      counts$successful, counts$failed, counts$unresolved, counts$retry_eligible,
-      counts$eligibility_unavailable))
+    message(sprintf(paste("Batch named cut has %d successful attempts and %d verified unsuccessful member results.",
+      "Terminal jobs without verified member outcomes total %d and affect %d physical attempts.",
+      "There are %d pending attempts, %d with incomplete collection, %d with missing results,",
+      "%d with uncertain acceptance and %d with unverified or disputed evidence.",
+      "%d retry-eligible attempts. Original eligibility unavailable for %d."),
+      counts$successful, counts$failed, counts$terminal_job_failures, counts$terminal_job_affected_attempts,
+      counts$pending, counts$incomplete_collection, counts$missing_result, counts$uncertain_acceptance,
+      counts$unverified_or_disputed, counts$retry_eligible, counts$eligibility_unavailable))
   }
   list(comparisons = comparisons, attempts = attempts, counts = counts, result_cut = cut)
 }
@@ -158,8 +183,8 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory, leg
     pairwise_id(x$record$submission_id) &&
     isTRUE(x$record$state %in% c("running", "completed", "failed", "cancelled")), records)
   statuses <- rev(statuses)
-  state <- ids(statuses, function(x) x$record$state)[match(submissions,
-    ids(statuses, function(x) x$record$submission_id))]
+  matching_status <- match(submissions, ids(statuses, function(x) x$record$submission_id))
+  state <- ids(statuses, function(x) x$record$state)[matching_status]
   exhausted <- Filter(function(x) identical(x$kind, "cursor") &&
     isTRUE(x$record$exhausted) && pairwise_id(x$record$submission_id), records)
   withheld <- Filter(function(x) identical(x$kind, "withheld"), records)
@@ -194,6 +219,30 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory, leg
   outcomes <- rep("pending", length(links))
   outcomes[uncertain] <- "uncertain_acceptance"
   outcomes[state %in% c("completed", "failed", "cancelled")] <- "incomplete_collection"
+  job_error_code <- rep(NA_integer_, length(links))
+  if (identical(schema, 5L)) {
+    no_file <- vapply(statuses, function(row) {
+      record <- row$record
+      identical(record[["record_type"]], "gemini_study_batch_job_v1") &&
+        !any(vapply(record[c("output_file_id", "error_file_id", "output_file", "results_url")],
+                    pairwise_id, logical(1L)))
+    }, logical(1L))
+    job_failed <- state %in% c("failed", "cancelled") & no_file[matching_status] %in% TRUE
+    outcomes[job_failed] <- "terminal_job_failure"
+    codes <- rep(NA_integer_, length(statuses))
+    codes[no_file] <- vapply(statuses[no_file], function(row) {
+      record <- row$record
+      value <- record[["error_code"]]
+      if (is.null(value)) return(NA_integer_)
+      if (!is.integer(value) || !pairwise_batch_count(value) || !value %in% 1:16 ||
+          !record[["state"]] %in% c("failed", "cancelled")) {
+        pairwise_batch_import_error("Gemini Batch Job error code")
+      }
+      value
+    }, integer(1L))
+    verified_job <- job_failed & !disputed
+    job_error_code[verified_job] <- codes[matching_status[verified_job]]
+  }
   outcomes[at_eof] <- "missing_result"
   outcomes[ids(links, function(x) x$member_key) %in% withheld_ids] <-
     "incomplete_collection"
@@ -221,13 +270,14 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory, leg
     }
   }
   labels <- c(successful = "Verified comparative result", terminal_failure = "Verified unsuccessful result",
+    terminal_job_failure = "Verified terminal job without a result File or member outcome",
     pending = "Awaiting execution or a verified terminal status", uncertain_acceptance = "Operation has no verified acceptance",
     incomplete_collection = "Terminal job with an incomplete local result", missing_result = "Verified source ended without this result",
     unresolved = "Member evidence is incomplete, invalid or disputed")
   tibble::tibble(pair_uid = ids(links, function(x) x$pair_uid), task_id = ids(links, function(x) x$task_id),
     request_uid = ids(links, function(x) x$request_uid), attempt_id = attempts,
     attempt_number = vapply(links, `[[`, 0L, "attempt_number"), shard_id = shards,
-    submission_id = submissions, job_state = state, outcome = outcomes,
+    submission_id = submissions, job_state = state, job_error_code = job_error_code, outcome = outcomes,
     normalized_outcome = normalized, provider_code = code, provider_message = NA_character_,
     diagnostic = unname(labels[outcomes]))
 }

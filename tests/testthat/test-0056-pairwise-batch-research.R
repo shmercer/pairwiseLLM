@@ -110,6 +110,13 @@ test_that("Batch usage counts equal counters once per distinct member attempt", 
         usage <- c(usage, list(input_tokens = 12L, output_tokens = 3L, cache_read_tokens = 0L,
           reported_cost = list(amount = "0.00", currency = "USD"),
           estimated_cost = list(amount = "0.0123", currency = "USD")))
+        if (i == 1L) {
+          usage$usage_source <- "anthropic.messages.usage"
+          usage$cache_write_tokens <- 11L
+          usage$breakdown <- list(
+            list(field = "cache_creation.ephemeral_5m_input_tokens", value = 0L),
+            list(field = "cache_creation.ephemeral_1h_input_tokens", value = 11L))
+        }
       } else {
         usage$reported_cost <- list(amount = "0.00", currency = "EUR")
       }
@@ -134,6 +141,8 @@ test_that("Batch usage counts equal counters once per distinct member attempt", 
   expect_identical(usage$input_tokens, c(12, 12, NA, NA, NA))
   expect_identical(usage$output_tokens, c(3, 3, NA, NA, NA))
   expect_identical(usage$cache_read_tokens, c(0, 0, NA, NA, NA))
+  expect_identical(usage$cache_write_5m_tokens, c(0, NA, NA, NA, NA))
+  expect_identical(usage$cache_write_1h_tokens, c(11, NA, NA, NA, NA))
   expect_true(all(is.na(usage$total_tokens)))
   expect_identical(usage$reported_cost, c(rep("0.00", 3L), rep(NA_character_, 2L)))
   expect_identical(usage$estimated_cost, c(rep("0.0123", 2L), rep(NA_character_, 3L)))
@@ -148,9 +157,9 @@ test_that("Batch usage counts equal counters once per distinct member attempt", 
   expect_identical(usage$bundle_id, rep(cut$provenance$manifest$bundle_id, 5L))
   totals <- pairwise_request_usage_summary(usage)
   expect_identical(totals$n_attempts, 5L)
-  expect_identical(totals$tokens$known_total, c(24, 6, NA, NA, 0, NA))
-  expect_equal(totals$tokens$n_attempts_reporting, c(2, 2, 0, 0, 2, 0))
-  expect_equal(totals$tokens$n_attempts_missing, c(3, 3, 5, 5, 3, 5))
+  expect_identical(totals$tokens$known_total, c(24, 6, NA, NA, 0, 11))
+  expect_equal(totals$tokens$n_attempts_reporting, c(2, 2, 0, 0, 2, 1))
+  expect_equal(totals$tokens$n_attempts_missing, c(3, 3, 5, 5, 3, 4))
   expect_identical(totals$reported_charges,
                    tibble::tibble(amount = c("0.00", "0.00"), currency = c("USD", "EUR"),
                                   n_attempts = c(2L, 1L)))
