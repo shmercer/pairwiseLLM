@@ -59,9 +59,10 @@ its \code{typesafe} extra. Grouped managed bulk-live fails before reservation.}
 Jev execution after a start was recorded. This can send eligible,
 previously untouched requests from the original schedule and incur charges.}
 
-\item{progress}{For the current bound Jev build, \code{TRUE} shows lifecycle
-messages and \code{FALSE} suppresses them. The default \code{NULL} shows them in
-interactive R. The backend supplies start and finish events for this route.}
+\item{progress}{With the reviewed managed backend, \code{TRUE} shows advisory
+local progress and \code{FALSE} suppresses it. The default \code{NULL} requests
+progress in interactive R. The earlier bound Jev build reports start and
+finish events on POSIX.}
 }
 \value{
 Successful preparation and recovery return verified status, pairs,

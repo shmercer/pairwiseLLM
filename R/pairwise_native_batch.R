@@ -220,7 +220,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_config_error("spec", "use full capture and a forced-choice preset or template file")
   }
   full <- identical(wire$capture %||% "full", "full")
-  if (study && !full) pairwise_config_error("spec", "use full capture for study Batch")
+  if (study && !full && is.null(study_backend$backend$managed)) {
+    pairwise_config_error("spec", "use full capture for study Batch")
+  }
   if (anthropic_waves && !identical(anthropic_wave_role, pairwise_anthropic_wave_retry_role) && !full) {
     pairwise_config_error("spec", "use full capture for Anthropic Messages original waves")
   }
@@ -268,6 +270,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_config_error("store", "supply a new directory in an existing parent")
   }
   store <- pairwise_base_dir(store)
+  if (!is.null(backend$managed)) pairwise_initialize_managed_store(backend, store)
   if (wire$provider == "openai" || anthropic || gemini || study) {
     config <- file.path(store, "pairwise-batch-config.json")
   } else {

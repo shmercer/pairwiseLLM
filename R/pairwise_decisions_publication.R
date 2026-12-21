@@ -24,15 +24,23 @@
 #'   trusted directory reserved exclusively for the original attempt. The cut
 #'   and its parent must still be caller-owned and free of group or other write
 #'   access. Their ancestors must still meet the publication trust requirements.
+#' @param cut_id Optional exact managed cut ID reported by JudgmentLLM when
+#'   publication did not complete. Use it with the original run reference
+#'   and a separate export directory to regenerate the sealed selection.
 #' @return The verified cut, as in [import_pairwise_decisions_result_cut()],
 #'   with `provenance$handoff_sha256` and, for a separate cut,
 #'   `provenance$destination`. A saved result reference pins the receipt, bundle
 #'   and original run and schedule seals for a fresh R session.
-#' @details Bound Jev publication verifies the original stored run and writes
+#' @details Managed publication uses the original run reference and a separate
+#'   output directory. Supply the independently recorded
+#'   `source_manifest_sha256` if using an earlier ordinary synthetic reference.
+#'   Save the returned digest with the original reference and export.
+#'
+#'   Historical bound Jev publication verifies the original stored run and writes
 #'   the settled cut in that store. The backend refuses unsettled execution.
 #'   Reopen a saved result reference with [import_pairwise_decisions_result_cut()].
 #'
-#'   Separate-directory publication uses the original, checkpointed registry for one
+#'   Historical separate-directory publication uses the original, checkpointed registry for one
 #'   immutable read transaction. The registry and its directory must already be
 #'   non-writable by the publishing process and free of WAL, SHM and rollback
 #'   journals. Stop writers and cleanly close the store before publication.
@@ -58,19 +66,48 @@
 #'
 #'   If the reply or reference save is interrupted after publication, recover
 #'   the exact surviving cut with `recover_pairwise_decisions_result_cut()`.
-#'   Recovery requires the original identifiers and reserved destination. It
-#'   verifies the pinned receipt and files, then saves a new reference. If the
-#'   cut directory is absent, an explicit publication can use that new path.
+#'   For a managed export, pass the original run `reference` and its reserved
+#'   `destination`. This verifies the named receipt and files without scoring
+#'   or selecting a new cut. For a bound run, `reference_out` can save the
+#'   verified result reference. For an ordinary synthetic run, keep its
+#'   original reference, recovered digest and destination together.
+#'   When publication reports a sealed `cut_id` before a receipt is available,
+#'   pass that ID to regenerate exactly that selection. If neither a receipt
+#'   nor a sealed cut ID is available, keep the original store and destination
+#'   for reconciliation. Historical external recovery uses the original run
+#'   coordinates and reserved destination.
 #' @seealso [import_pairwise_decisions_result_cut()], [write_pairwise_decisions_schedule()]
 #' @family saved comparative Decisions cuts
 #' @export
 publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest_sha256, schedule_file,
                                                   destination, reference_out, source_quiescent = FALSE,
-                                                  executable = NULL, reference = NULL) {
+                                                  executable = NULL, reference = NULL, cut_id = NULL) {
+  if (!is.null(cut_id) && !pairwise_sha256(cut_id)) {
+    pairwise_config_error("cut_id", "supply an exact SHA-256 managed cut ID")
+  }
   if (!is.null(reference)) {
     ordinary <- pairwise_has_ordinary_decisions_reference(reference)
+    saved <- if (!ordinary) pairwise_decisions_read_run_ref(reference)
+    if (!ordinary && pairwise_managed_decisions_reference(saved, read_backend_pin())) {
+      if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) ||
+          !missing(schedule_file) || missing(destination) || !missing(source_quiescent)) {
+        pairwise_config_error("reference", "supply the original managed reference and a separate export directory")
+      }
+      backend <- pairwise_decisions_run_backend(saved, executable)
+      target <- pairwise_decisions_run_target(saved, backend)
+      opened <- pairwise_publish_managed_decisions(saved, backend, destination, cut_id)
+      mapped <- pairwise_map_decisions_result_cut(opened, target$pairs, target$schedule,
+                                                 target$source, backend$schemas, saved)
+      pin <- read_backend_pin()[[pairwise_managed_backend_role]]
+      result <- pairwise_decisions_result_cut_value(mapped, opened, saved, target$source, backend, pin)
+      result$provenance$destination <- opened$cut$directory
+      if (!missing(reference_out)) {
+        pairwise_managed_cut_reference(reference_out, saved, opened)
+      }
+      return(result)
+    }
     if (!missing(run_id) || !missing(store) || (!ordinary && !missing(source_manifest_sha256)) ||
-        !missing(schedule_file) || !missing(destination) || !missing(source_quiescent)) {
+        !missing(schedule_file) || (!ordinary && !missing(destination)) || !missing(source_quiescent)) {
       pairwise_config_error("reference", "use only the original bound run reference for in-store publication")
     }
     if (ordinary) {
@@ -83,19 +120,30 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
       checked <- pairwise_ordinary_decisions_backend(executable, intent)
       target <- pairwise_ordinary_decisions_status(intent, checked$backend, seal)
       pairwise_ordinary_decisions_pair_source(target)
-      reply <- pairwise_decisions_run_query(checked$backend, target$status$reference,
-        c("results", "publish-decisions"), "--snapshot")
+      if (!is.null(checked$backend$managed)) {
+        if (missing(destination)) pairwise_config_error("destination", "use a separate managed export directory")
+        destination <- pairwise_external_decisions_destination(destination, intent$store)
+        reply <- pairwise_managed_decisions_publication(target$status$reference, checked$backend, destination, cut_id)
+      } else if (!missing(destination)) {
+        pairwise_config_error("destination", "only managed synthetic Decisions uses a separate export directory")
+      } else {
+        if (!is.null(cut_id)) pairwise_config_error("cut_id", "use the original managed Decisions run reference")
+        reply <- pairwise_decisions_run_query(checked$backend, target$status$reference,
+          c("results", "publish-decisions"), "--snapshot")
+      }
       digest <- reply$data$handoff_sha256
       if (!identical(reply$data$handoff_version, checked$pin$decisions_snapshot_version) ||
           !pairwise_sha256(digest)) pairwise_decisions_error("ordinary Decisions snapshot")
-      imported <- import_pairwise_decisions_result_cut(reference, digest, executable)
+      imported <- import_pairwise_decisions_result_cut(reference, digest, executable,
+        destination = if (!missing(destination)) destination)
       if (!identical(imported$provenance$source_manifest_sha256, seal) ||
           !pairwise_batch_json_same(imported$provenance$coverage, reply$data$coverage)) {
         pairwise_decisions_error("ordinary Decisions snapshot coverage")
       }
       return(imported)
     }
-    ref <- pairwise_decisions_read_run_ref(reference)
+    if (!is.null(cut_id)) pairwise_config_error("cut_id", "use the original managed Decisions run reference")
+    ref <- saved
     provider <- pairwise_decisions_run_provider(ref)
     if (!(identical(provider, "typesafe") ||
           (identical(provider, "gemini") &&
@@ -120,6 +168,7 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
     return(import_pairwise_decisions_result_cut(reference, digest, executable,
                                                 if (!missing(reference_out)) reference_out))
   }
+  if (!is.null(cut_id)) pairwise_config_error("cut_id", "use the original managed Decisions run reference")
   if (!identical(source_quiescent, TRUE)) {
     pairwise_config_error("source_quiescent", "confirm the original store is cleanly closed and quiescent")
   }
@@ -141,7 +190,39 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
 #' @export
 recover_pairwise_decisions_result_cut <- function(run_id, store, source_manifest_sha256, schedule_file,
                                                   destination, reference_out, handoff_sha256 = NULL,
-                                                  executable = NULL) {
+                                                  executable = NULL, reference = NULL) {
+  if (!is.null(reference)) {
+    if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) ||
+        !missing(schedule_file) || missing(destination)) {
+      pairwise_config_error("reference", "supply the original managed reference and reserved export directory")
+    }
+    ordinary <- pairwise_has_ordinary_decisions_reference(reference)
+    if (ordinary) {
+      ref <- pairwise_read_ordinary_decisions(reference, portable = TRUE)
+      checked <- pairwise_ordinary_decisions_backend(executable, ref)
+      if (is.null(checked$backend$managed) || !missing(reference_out)) {
+        pairwise_config_error("reference", "use the original managed synthetic reference and keep its recovered digest separately")
+      }
+    } else {
+      ref <- pairwise_decisions_read_run_ref(reference)
+      if (!pairwise_managed_decisions_reference(ref, read_backend_pin())) {
+        pairwise_config_error("reference", "use the original managed Decisions run reference")
+      }
+    }
+    destination <- pairwise_external_decisions_destination(destination, ref$store)
+    if (is.null(handoff_sha256)) {
+      path <- file.path(destination, "handoff.json")
+      bytes <- if (identical(pairwise_saved_run_real_path(path), path)) {
+        pairwise_batch_read_bytes(path, 16384L)
+      }
+      if (!length(bytes) || length(bytes) > 16384L) {
+        pairwise_decisions_error("published receipt in the reserved managed export directory")
+      }
+      handoff_sha256 <- paste0(openssl::sha256(bytes))
+    }
+    return(import_pairwise_decisions_result_cut(reference, handoff_sha256, executable,
+      reference_out = if (!missing(reference_out)) reference_out, destination = destination))
+  }
   target <- pairwise_external_decisions_target(run_id, store, source_manifest_sha256, schedule_file)
   destination <- pairwise_external_decisions_destination(destination, target$ref$store)
   reference_out <- pairwise_path(reference_out, "reference_out")

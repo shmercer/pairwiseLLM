@@ -28,6 +28,28 @@ test_that("the progress reader only renders complete, bounded V1 records", {
                  "Still collecting.*members without a local result = 0")
 })
 
+test_that("Windows Decisions progress drains separately from the control reply", {
+  skip_if_not(.Platform$OS.type == "windows")
+  skip_if_not_installed("processx", "3.9.0")
+  skip_if_not_installed("fs")
+  launcher <- file.path(R.home(), "bin", "Rscript.exe")
+  fixture <- tempfile(fileext = ".R")
+  withr::defer(unlink(fixture))
+  frame <- paste0('{"schema_version":1,"event":"decisions_progress",',
+                  '"local":{"planned_requests":2,"observed_responses":1}}')
+  writeLines(c(
+    'writeLines("private diagnostic", stderr())',
+    paste0("writeLines(", sQuote(frame, q = FALSE), ", stderr())"),
+    'writeLines("control")'
+  ), fixture)
+  reply <- NULL
+  expect_message(reply <- run_backend_process(launcher, c("--vanilla", fixture),
+    stderr_callback = pairwise_ordinary_decisions_progress("fixture")), "^Decisions progress: 1 observed")
+  expect_identical(reply$status, 0L)
+  expect_match(reply$stdout, "^control\r?\n$")
+  expect_identical(reply$stderr, "")
+})
+
 test_that("installed POSIX transport drains a virtual day and keeps other output limits", {
   skip_if_not(.Platform$OS.type == "unix")
   skip_if_not(nzchar(system.file("exec", .Platform$r_arch, "pairwisellm-exec",

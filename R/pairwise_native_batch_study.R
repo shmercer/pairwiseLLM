@@ -1,5 +1,5 @@
 pairwise_study_batch_role <- "comparative_study_batch"
-pairwise_study_batch_roles <- c(pairwise_study_batch_role, "comparative_study_batch_7669a86",
+pairwise_study_batch_roles <- c(pairwise_managed_backend_role, pairwise_study_batch_role, "comparative_study_batch_7669a86",
                                 "comparative_study_batch_013fdc5")
 
 pairwise_saved_study_batch_role <- function(ref, pin) {
@@ -12,11 +12,14 @@ pairwise_is_study_batch <- function(ref, pin) length(pairwise_saved_study_batch_
 pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = NULL) {
   role <- if (is.null(ref)) pairwise_study_batch_role else pairwise_saved_study_batch_role(ref, pin)
   if (length(role) != 1L) pairwise_native_batch_error("the saved study Batch backend identity")
-  if (probe) {
-    if (is.null(pin[[role]])) return(NULL)
+  if (is.null(ref)) {
     executable <- find_backend_executable(executable)
     report <- probe_backend_identity(executable)
-    if (!identical(report$data[["package_payload_sha256"]], pin[[role]]$package_payload_sha256)) return(NULL)
+    roles <- c(pairwise_managed_backend_role, role)
+    matches <- roles[vapply(pin[roles], function(candidate) {
+      !is.null(candidate) && identical(report$data[["package_payload_sha256"]], candidate$package_payload_sha256)
+    }, logical(1L))]
+    if (length(matches)) role <- matches[[1L]] else if (probe) return(NULL)
   }
   pairwise_check_batch_backend_identity(executable, pin, role, "study-scale comparative Batch")
 }
@@ -157,7 +160,10 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   if (stream && action != "collect") message(sprintf("Batch: %s the original run.",
     if (action == "submit") "submitting" else "resuming"))
-  args <- c("batch", action, target$args,
+  config <- if (!is.null(backend$managed) && identical(manifest$capture, "minimal")) {
+    paste0("--config=", file.path(ref$store, "pairwise-batch-config.json"))
+  }
+  args <- c("batch", action, target$args, config,
     if (provider == "gemini") paste0("--gemini-developer-seal=", ref$source_manifest_sha256),
     if (original_only) "--original-only",
     if (advance_waves) "--advance-waves",

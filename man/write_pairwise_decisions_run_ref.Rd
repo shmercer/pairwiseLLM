@@ -4,6 +4,7 @@
 \alias{write_pairwise_decisions_run_ref}
 \alias{pairwise_decisions_status}
 \alias{recover_pairwise_decisions_run}
+\alias{stop_pairwise_decisions_run}
 \title{Inspect and recover an original grouped comparative Decisions run}
 \usage{
 write_pairwise_decisions_run_ref(
@@ -18,6 +19,8 @@ write_pairwise_decisions_run_ref(
 pairwise_decisions_status(reference, executable = NULL, source_manifest_sha256 = NULL)
 
 recover_pairwise_decisions_run(reference, executable = NULL, source_manifest_sha256 = NULL)
+
+stop_pairwise_decisions_run(reference, executable = NULL)
 }
 \arguments{
 \item{run_id}{Exact JudgmentLLM run ID recorded for the original dispatch.}
@@ -50,6 +53,11 @@ backend \code{occurrences} and the V5 \code{provenance} cut manifest.
 Inspect and recover an original grouped comparative Decisions run
 }
 \details{
+Stop an idle managed run with \code{stop_pairwise_decisions_run()}.
+Completed runs keep their status. Uncertain submissions remain in the
+original store. Explicit continuation can reconcile outstanding synthetic
+submissions on the original mock service after a stop.
+
 Keep the reference, schedule and original store together. The
 reference records their absolute locations and the seals for the
 executable manifest, configuration and schedule. Record the ID and

@@ -2,10 +2,14 @@
 
 ## Offline Decisions from plan to saved results in RStudio
 
-Install pairwiseLLM and the reviewed common JudgmentLLM console before opening
-the project. `pairwiseLLM::check_setup(details = TRUE)` should show the build
-role `comparative_study_batch` for merged JudgmentLLM #290. Copy the installed
-script into a local RStudio project and edit the fictional writing or criteria.
+Install the reviewed R package and shared offline JudgmentLLM bundle supplied
+by the study maintainer. Restart RStudio and use the installer's selection if
+needed. Run `pairwiseLLM::check_setup(quiet = FALSE)` and
+`pairwiseLLM::pairwisellm_backend(managed = TRUE)`. In a joint study,
+`rubricLLM::check_setup()` should find the same reviewed console. Copy the
+installed script into a local RStudio project and edit the fictional writing
+or criteria. Run it with its study folder on qualified private local storage.
+[Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md)
 
 ```r
 script <- "pairwiseLLM-synthetic-study.R"
@@ -55,20 +59,85 @@ pairwiseLLM::pairwise_request_usage_summary(pairwiseLLM::pairwise_request_usage(
 ```
 
 Each analysis table contains four judgments for one criterion. The saved cut
-and exports retain all eight judgments and their criterion IDs.
+and exports retain all eight judgments and their criterion IDs. Managed runs
+keep the portable handoff in `cut-<handoff_sha256>/handoff`. Keep that folder
+with the original run reference and saved digest.
 
-Keep the original store, inputs, saved configuration and reference files in
-place. If the local preparation reply was lost, run the first call below. It
-requires proof of the original preparation and of a clean pre-dispatch state.
-Discovery and this recovery call alone send no work. When the original seal is
-already saved, use `pairwise_decisions_status(ref)` for offline inspection.
+### Recover or regenerate a managed publication
+
+In the same RStudio project, run this setup for either recovery path. If you
+chose a different study folder, use it here.
 
 ```r
 library(pairwiseLLM)
-ref <- "synthetic-writing-study/writing.decisions-run.json"
-recover_pairwise_decisions_run(ref)     # Only for a missing preparation seal.
-# resume_pairwise_decisions_run(ref)   # Explicitly continue untouched work.
-# cut <- save_synthetic_study()        # Save the outcomes after inspection.
+study_dir <- file.path(getwd(), "synthetic-writing-study")
+reference <- file.path(study_dir, "writing.decisions-run.json")
+stopifnot(file.exists(reference))
+```
+
+If R loses the publication reply, copy the path printed after
+`Reserved managed export directory:` by `save_synthetic_study()`. Use that
+directory to recover its receipt with the original saved run reference.
+
+```r
+reserved_destination <- readline("Paste the reserved managed export directory: ")
+stopifnot(dir.exists(reserved_destination))
+cut <- recover_pairwise_decisions_result_cut(reference = reference,
+                                             destination = reserved_destination)
+handoff_sha256 <- cut$provenance$handoff_sha256
+saveRDS(list(reference = reference, handoff_sha256 = handoff_sha256,
+             destination = cut$provenance$destination),
+        file.path(study_dir, "recovered-receipt.rds"))
+```
+
+If publication instead reports that it could not complete and includes
+`cut_id = "..."`, copy the sealed cut ID from that message. Use the same
+original reference and choose a fresh export directory outside the active
+store. The sealed cut ID selects the snapshot to regenerate. Save the
+returned handoff digest with the new directory and the original reference
+for reopening.
+
+```r
+sealed_cut_id <- readline("Paste the reported sealed cut ID: ")
+fresh_destination <- file.path(study_dir, "recovered-cut")
+stopifnot(grepl("^[a-f0-9]{64}$", sealed_cut_id), !file.exists(fresh_destination))
+cut <- publish_pairwise_decisions_result_cut(reference = reference,
+                                              destination = fresh_destination,
+                                              cut_id = sealed_cut_id)
+handoff_sha256 <- cut$provenance$handoff_sha256
+saveRDS(list(reference = reference, handoff_sha256 = handoff_sha256,
+             destination = cut$provenance$destination),
+        file.path(study_dir, "regenerated-cut.rds"))
+```
+
+In fresh R, open the reference file from the recovery path you used. This
+uses the export directory recorded by that path.
+
+```r
+library(pairwiseLLM)
+study_dir <- file.path(getwd(), "synthetic-writing-study")
+saved <- readRDS(file.path(study_dir, "recovered-receipt.rds"))
+# After sealed-cut regeneration, read "regenerated-cut.rds" instead.
+cut <- import_pairwise_decisions_result_cut(reference = saved$reference,
+                                            handoff_sha256 = saved$handoff_sha256,
+                                            destination = saved$destination)
+```
+
+Keep the original store, inputs, saved configuration and reference files in
+place. If the preparation seal is already saved, call
+`pairwise_decisions_status(reference)` for offline inspection. If the local
+preparation reply was lost before the seal was saved, use
+`recover_pairwise_decisions_run(reference)` instead. It requires proof of the original
+preparation and of a clean pre-dispatch state. Both checks are local.
+
+```r
+library(pairwiseLLM)
+study_dir <- file.path(getwd(), "synthetic-writing-study")
+reference <- file.path(study_dir, "writing.decisions-run.json")
+pairwise_decisions_status(reference)
+# recover_pairwise_decisions_run(reference)  # Only for a missing preparation seal.
+# resume_pairwise_decisions_run(reference)   # Explicitly continue eligible original work.
+# cut <- save_synthetic_study(study_dir)      # Save the outcomes after inspection.
 ```
 
 If recovery cannot verify a clean original preparation, keep the saved
@@ -176,10 +245,11 @@ For a fresh session, load `saved` as above, read `cut <- readRDS(file.path(study
 
 ## Study Batch with OpenAI, Anthropic or Gemini Developer
 
-Use the common reviewed JudgmentLLM study Batch wheel. Restart R and run
-`pairwiseLLM::check_setup(details = TRUE)`. Its build roles should include
-`comparative_study_batch`. The same installed console prepares and runs all
-three routes.
+Use the shared managed JudgmentLLM installation for a new study. Restart R
+and run `pairwiseLLM::check_setup(quiet = FALSE)` and
+`pairwiseLLM::pairwisellm_backend(managed = TRUE)`. The same reviewed console
+prepares and runs all three routes. For previously saved historical Batch
+runs, use the reviewed build selected for that preparation.
 
 Source [native-batch.R](native-batch.R) and call
 `prepare_native_comparisons("my-writing-study", "anthropic")` to seal four

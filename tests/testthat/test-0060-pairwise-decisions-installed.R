@@ -841,8 +841,8 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   prepare <- function() prepare_pairwise_decisions_run(bound$config, run_id, store, schedule, ref, executable)
   recover <- function() recover_pairwise_decisions_preparation(ref, executable)
   expect_error(prepare(), class = "pairwisellm_decisions_prepare_response_lost")
-  expect_identical(commands, c("--version", paste0("plan --config=", bound$config),
-                               "runs prepare-identity", "runs prepare"))
+  expect_identical(commands, c("installed-identity --json", "--version",
+                               paste0("plan --config=", bound$config), "runs prepare-identity", "runs prepare"))
   expect_identical(original$status, 0L)
   reply <- jsonlite::parse_json(original$stdout)
   seal <- reply$data$preparation$source_manifest_sha256
@@ -1071,9 +1071,9 @@ test_that("preparation publication and a start claim serialize for the same stor
         }
         write(path, record)
       },
-      pairwise_decisions_launch = function(backend, ref, operation, extra, timeout, key) {
+      pairwise_decisions_launch = function(backend, ref, operation, extra, timeout, key, stderr_callback) {
         stopifnot(identical(operation, "start"), identical(key, "inert-start-claim"),
-                  pairwiseLLM:::pairwise_decisions_start_requested(ref))
+                  is.null(stderr_callback), pairwiseLLM:::pairwise_decisions_start_requested(ref))
         writeLines(operation, file.path(sync, "start-boundary"))
         stop(errorCondition("Synthetic start intercepted at the launch boundary.",
                             class = "synthetic_start_intercepted"))
@@ -1144,7 +1144,7 @@ test_that("preparation publication and a start claim serialize for the same stor
     }
     start <- readRDS(file.path(sync, "start.rds"))
     recovery <- readRDS(file.path(sync, "recover.rds"))
-    expect_identical(start$error, "synthetic_start_intercepted")
+    expect_identical(start$error, "synthetic_start_intercepted", info = start$message)
     expect_identical(readLines(file.path(sync, "start-boundary")), "start")
     expect_identical(jsonlite::read_json(marker_file), ref)
     if (first == "recover") {

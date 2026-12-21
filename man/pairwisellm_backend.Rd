@@ -4,12 +4,14 @@
 \alias{pairwisellm_backend}
 \title{Check the installed JudgmentLLM backend}
 \usage{
-pairwisellm_backend(executable = NULL)
+pairwisellm_backend(executable = NULL, managed = FALSE)
 }
 \arguments{
 \item{executable}{\code{NULL} to discover the console, or a single absolute or
 explicit relative file path such as \code{./.venv/bin/judgmentllm}. On
 Windows, select the installed console \code{.exe}.}
+
+\item{managed}{Require the exact shared managed wheel and native runtime.}
 }
 \value{
 A list containing the resolved absolute \code{executable}, its checked

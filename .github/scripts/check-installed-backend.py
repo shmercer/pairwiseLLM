@@ -151,10 +151,13 @@ if __name__ == "__main__":
             results <- as.data.frame(testthat::test_package(
               "pairwiseLLM", filter = "^0092-", stop_on_failure = TRUE, stop_on_warning = TRUE
             ))
-            # The historical wheel is exercised separately, when available.
+            # The previous and managed consoles are exercised in their own qualified lanes.
             previous <- results$test == "a previous reviewed backend remains ineligible for new sealed synthetic work"
-            stopifnot(nrow(results) >= 6L, sum(previous) == 1L,
-                      all(results$skipped == previous), all(results$passed[!previous] > 0L))
+            managed <- results$test == "the installed managed example reopens its export and reuses the original catalog"
+            expected_skips <- previous | managed
+            stopifnot(nrow(results) >= 8L, sum(previous) == 1L, sum(managed) == 1L,
+                      all(results$skipped == expected_skips),
+                      all(results$passed[!expected_skips] > 0L))
         """],
         cwd=study_home,
         env={**os.environ, "HOME": str(study_home), "TMPDIR": str(study_home),

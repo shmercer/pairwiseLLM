@@ -163,6 +163,18 @@ setup_build_status <- function(executable, version, pin, details) {
          message = paste("The installed package fingerprint matches no reviewed JudgmentLLM build.",
                          guidance))
   }
+  if (pairwise_managed_backend_role %in% roles) {
+    managed <- tryCatch(pairwise_verify_managed_backend(list(executable = executable),
+                                                        pin[[pairwise_managed_backend_role]]),
+      pairwisellm_managed_backend_unavailable = function(e) NULL,
+      pairwisellm_backend_process_error = function(e) NULL,
+      pairwisellm_invalid_backend_control = function(e) NULL)
+    if (is.null(managed)) {
+      result$status <- "unavailable"
+      result$message <- "The managed JudgmentLLM runtime could not be verified."
+    }
+    if (details) result$managed <- managed
+  }
   if (details) {
     result$package_payload_sha256 <- data$package_payload_sha256
     result$roles <- roles

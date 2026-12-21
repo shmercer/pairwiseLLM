@@ -23,9 +23,10 @@
 #' @param recover Set to `TRUE` to recover the original Gemini or current bound
 #'   Jev execution after a start was recorded. This can send eligible,
 #'   previously untouched requests from the original schedule and incur charges.
-#' @param progress For the current bound Jev build, `TRUE` shows lifecycle
-#'   messages and `FALSE` suppresses them. The default `NULL` shows them in
-#'   interactive R. The backend supplies start and finish events for this route.
+#' @param progress With the reviewed managed backend, `TRUE` shows advisory
+#'   local progress and `FALSE` suppresses it. The default `NULL` requests
+#'   progress in interactive R. The earlier bound Jev build reports start and
+#'   finish events on POSIX.
 #' @return Successful preparation and recovery return verified status, pairs,
 #'   occurrences and provenance, as in [recover_pairwise_decisions_run()].
 #'   A pre-proof intent with no reference returns local status diagnostics
@@ -92,15 +93,19 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
                                           executable = NULL, provider = "openai") {
   require_backend_package("filelock", "1.0.2")
   provider <- pairwise_value(provider, c("choice", "openai", "gemini", "typesafe"), "provider")
-  pin <- read_backend_pin()
-  jev <- identical(provider, "typesafe")
-  if (jev && is.null(pin[["jev_comparative_decisions_bound"]])) {
-    pairwise_config_error("provider", "bound Jev requires a reviewed installed backend in the compatibility record")
-  }
-  if (jev) pairwise_decisions_cut_linux("provider")
   config <- pairwise_path(config, "config")
   config <- pairwise_path_utf8(normalizePath(pairwise_os_path(config), winslash = "/", mustWork = TRUE))
   config_sha256 <- pairwise_decisions_prepare_config(config, provider)
+  pin <- read_backend_pin()
+  jev <- identical(provider, "typesafe")
+  selected <- find_backend_executable(executable)
+  identity <- probe_backend_identity(selected)$data
+  managed_pin <- pin[[pairwise_managed_backend_role]]
+  managed <- identical(identity$package_payload_sha256, managed_pin$package_payload_sha256)
+  if (jev && !managed && is.null(pin[["jev_comparative_decisions_bound"]])) {
+    pairwise_config_error("provider", "bound Jev requires a reviewed installed backend in the compatibility record")
+  }
+  if (jev && !managed) pairwise_decisions_cut_linux("provider")
   gemini_role <- if (identical(provider, "gemini")) {
     document <- if (tolower(tools::file_ext(config)) == "json") {
       jsonlite::parse_json(rawToChar(pairwise_decisions_file_bytes(config)))
@@ -112,25 +117,26 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
     } else "gemini_comparative_decisions_live"
   }
   reference <- pairwise_path(reference, "reference")
-  intent <- list(kind = "pairwise_grouped_decisions_preparation", schema_version = if (jev) 3L else 2L,
-    backend = switch(provider, typesafe = pin$jev_comparative_decisions_bound,
+  intent <- list(kind = "pairwise_grouped_decisions_preparation", schema_version = if (managed) 4L else if (jev) 3L else 2L,
+    backend = if (managed) managed_pin else switch(provider, typesafe = pin$jev_comparative_decisions_bound,
                      gemini = pin[[gemini_role]], openai = pin$backend),
     run_id = pairwise_value(run_id, "id", "run_id"),
     store = pairwise_base_dir(store), config = config,
     config_sha256 = config_sha256,
     schedule_file = pairwise_path(schedule_file, "schedule_file"))
-  if (jev) intent$provider <- provider
+  if (managed || jev) intent$provider <- provider
   intent$schedule_sha256 <- pairwise_decisions_file_sha(intent$schedule_file)
   pairwise_grouped_decisions_schedule(pairwise_read_decisions_schedule(intent$schedule_file))
-  backend <- pairwise_decisions_run_backend(intent, executable)
+  backend <- pairwise_decisions_run_backend(intent, selected)
   intent_path <- paste0(reference, ".prepare.json")
   if (pairwise_decisions_record_exists(reference) || pairwise_decisions_record_exists(intent_path)) {
     pairwise_decisions_run_error("a new reference and preparation intent path")
   }
   pairwise_decisions_require_no_start(intent)
+  if (managed) pairwise_prepare_managed_decisions_store(backend, intent$store)
   binding_args <- pairwise_decisions_prepare_binding_args(backend, intent, provider)
   identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"))
-  if (!identical(identity$artifacts[["store"]], intent$store) ||
+  if (!pairwise_decisions_reply_store_matches(identity, intent$store) ||
       !identical(identity$data[["preparation_identity_version"]], backend$schemas$decisions_preparation_identity) ||
       !pairwise_id(identity$data[["preparation_identity"]])) {
     pairwise_decisions_run_error("the pre-prepare identity")
@@ -265,7 +271,7 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
 pairwise_decisions_original_preparation_seal <- function(intent, backend) {
   proof <- pairwise_decisions_run_query(backend, intent, c("runs", "preparation-proof"),
     paste0("--preparation-identity=", intent$preparation_identity))
-  if (!identical(proof$artifacts[["store"]], intent$store) ||
+  if (!pairwise_decisions_reply_store_matches(proof, intent$store) ||
       !identical(proof$data[["preparation_proof_version"]], backend$schemas$decisions_preparation_proof) ||
       !identical(proof$data[["preparation_identity"]], intent$preparation_identity) ||
       !pairwise_sha256(proof$data[["source_manifest_sha256"]])) {
@@ -281,13 +287,15 @@ pairwise_decisions_read_preparation_intent <- function(path) {
   pin <- read_backend_pin()
   legacy <- backend_json_object(intent) && identical(intent[["schema_version"]], 1L)
   jev <- backend_json_object(intent) && identical(intent[["schema_version"]], 3L)
-  if (jev) fields <- c(fields, "provider")
+  managed <- backend_json_object(intent) && identical(intent[["schema_version"]], 4L)
+  if (jev || managed) fields <- c(fields, "provider")
   if (!legacy) fields <- c(fields, "preparation_identity")
   if (!backend_json_object(intent) || !setequal(names(intent), fields) ||
       !identical(intent$kind, "pairwise_grouped_decisions_preparation") ||
       (legacy && !identical(intent$backend, pin$previous_backends$grouped_decisions_preparation)) ||
       (jev && !pairwise_decisions_jev_pin_matches(intent, pin)) ||
-      (!legacy && !jev && (!identical(intent$schema_version, 2L) ||
+      (managed && !pairwise_managed_decisions_reference(intent, pin)) ||
+      (!legacy && !jev && !managed && (!identical(intent$schema_version, 2L) ||
                          !(identical(intent$backend, pin$backend) ||
                            pairwise_decisions_gemini_pin_matches(intent, pin)))) ||
       (!legacy && !pairwise_id(intent$preparation_identity)) ||
@@ -311,27 +319,29 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
   recover <- pairwise_value(recover, "logical", "recover")
   ref <- pairwise_decisions_read_run_ref(reference)
   provider <- pairwise_decisions_run_provider(ref)
+  managed <- pairwise_managed_decisions_reference(ref, read_backend_pin())
   gemini <- identical(provider, "gemini")
   jev <- identical(provider, "typesafe")
   jev_bound <- jev && identical(pairwise_decisions_jev_role(ref, read_backend_pin()),
                                 "jev_comparative_decisions_bound")
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
-  if (isTRUE(progress) && !jev_bound) {
+  if (isTRUE(progress) && !(jev_bound || managed)) {
     pairwise_config_error("progress", "lifecycle progress requires the current bound Jev build")
   }
-  stream <- jev_bound && (isTRUE(progress) || (is.null(progress) && interactive()))
-  if (identical(provider, "openai") && !identical(ref$backend, read_backend_pin()$backend)) {
+  stream <- (managed || (jev_bound && .Platform$OS.type == "unix")) &&
+    (isTRUE(progress) || (is.null(progress) && interactive()))
+  if (identical(provider, "openai") && !managed && !identical(ref$backend, read_backend_pin()$backend)) {
     pairwise_decisions_start_blocked("Paid start requires the current exact JudgmentLLM backend tuple.")
   }
-  if (!identical(ref$schema_version, if (jev) 4L else 3L)) {
+  if (!identical(ref$schema_version, if (managed) 5L else if (jev) 4L else 3L)) {
     pairwise_decisions_start_blocked("Paid start requires a current version-3 preparation reference.")
   }
   require_backend_package("filelock", "1.0.2")
-  if (recover && !(gemini || jev_bound)) {
+  if (recover && !(gemini || jev_bound || managed)) {
     pairwise_config_error("recover", "sealed execution recovery requires a supported Gemini or Jev Decisions reference")
   }
   backend <- pairwise_decisions_run_backend(ref, executable)
-  locked <- gemini || jev_bound
+  locked <- gemini || jev_bound || managed
   if (locked) {
     lock <- pairwise_decisions_acquire_start_lock(ref)
     on.exit(filelock::unlock(lock), add = TRUE)
@@ -342,7 +352,7 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
     start_path <- pairwise_decisions_start_path(ref)
     if (!pairwise_decisions_record_exists(start_path) ||
         !identical(pairwise_decisions_read_run_ref(start_path), ref)) {
-      service <- if (jev) "Jev" else "Gemini"
+      service <- if (jev) "Jev" else if (gemini) "Gemini" else "OpenAI"
       pairwise_decisions_start_blocked(sprintf("Recovery requires the original %s start record.", service))
     }
   } else {
@@ -378,15 +388,17 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
     })
   }
   seal_arg <- paste0("--preparation-seal=", ref$source_manifest_sha256)
+  callback <- if (managed && stream) pairwise_ordinary_decisions_progress(ref$run_id)
+  if (!is.null(callback)) seal_arg <- c(seal_arg, "--decisions-progress")
   launch <- if (gemini) {
     gemini_env <- Sys.getenv(c("GOOGLE_API_KEY", "GEMINI_API_KEY"), unset = NA_character_)
     pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout,
-                               gemini_env = gemini_env[!is.na(gemini_env)])
+                               gemini_env = gemini_env[!is.na(gemini_env)], stderr_callback = callback)
   } else if (jev) {
     pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout, typesafe_key = key,
-      stderr_callback = if (stream) pairwise_decisions_progress_reader(ref$run_id))
+      stderr_callback = if (managed) callback else if (stream) pairwise_decisions_progress_reader(ref$run_id))
   } else {
-    pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout, key)
+    pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout, key, stderr_callback = callback)
   }
   report <- launch$report
   ok <- identical(launch$exit_status, 0L) && identical(report$status, "ok") && is.null(report$error)
@@ -527,12 +539,14 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
   run <- function(...) pairwise_run_backend_operation(if (operation == "start") ref, ...)
   tryCatch({
     if (length(gemini_env)) {
-      result <- run(backend$executable, args, timeout = timeout, gemini_env = gemini_env)
+      result <- run(backend$executable, args, timeout = timeout, gemini_env = gemini_env,
+                    stderr_callback = stderr_callback)
     } else if (!is.null(typesafe_key)) {
       result <- run(backend$executable, args, timeout = timeout, typesafe_key = typesafe_key,
                     stderr_callback = stderr_callback)
     } else {
-      result <- run(backend$executable, args, timeout = timeout, openai_key = key)
+      result <- run(backend$executable, args, timeout = timeout, openai_key = key,
+                    stderr_callback = stderr_callback)
     }
     list(exit_status = result$status, report = parse_backend_control(result$stdout, paste(command, collapse = " ")))
   }, pairwisellm_backend_process_error = lost, pairwisellm_invalid_backend_control = lost)
@@ -541,7 +555,7 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
 pairwise_decisions_preparation_seal <- function(report, ref, backend) {
   preparation <- report$data[["preparation"]]
   if (!identical(report$run_id, ref$run_id) ||
-      !identical(report$artifacts[["store"]], ref$store) ||
+      !pairwise_decisions_reply_store_matches(report, ref$store) ||
       !backend_json_object(preparation) ||
       !identical(preparation[["preparation_version"]], backend$schemas$decisions_preparation) ||
       !pairwise_sha256(preparation[["source_manifest_sha256"]])) {
@@ -557,11 +571,12 @@ pairwise_decisions_complete_preparation <- function(reference, intent, backend, 
     pairwise_decisions_run_error("the original preparation seal")
   }
   jev <- identical(intent[["provider"]], "typesafe")
-  ref <- list(kind = "pairwise_grouped_decisions_run", schema_version = if (jev) 4L else 3L,
+  managed <- !is.null(backend$managed)
+  ref <- list(kind = "pairwise_grouped_decisions_run", schema_version = if (managed) 5L else if (jev) 4L else 3L,
     backend = intent$backend, run_id = intent$run_id, store = intent$store,
     source_manifest_sha256 = seal, schedule_file = intent$schedule_file,
     preparation_identity = intent$preparation_identity)
-  if (jev) ref$provider <- intent$provider
+  if (managed || jev) ref$provider <- intent$provider
   target <- pairwise_decisions_run_target(ref, backend, status)
   pairwise_decisions_verify_unstarted_preparation(intent, target)
   ref$configuration_sha256 <- target$settings$configuration_sha256
@@ -577,7 +592,7 @@ pairwise_decisions_verify_unstarted_preparation <- function(intent, target) {
   }
   config <- Filter(function(x) identical(x[["role"]], "configuration"), target$sources)
   if (length(config) != 1L || !identical(config[[1L]][["raw_sha256"]], intent$config_sha256) ||
-      !identical(config[[1L]][["original_location"]], intent$config) ||
+      !pairwise_decisions_original_path_matches(config[[1L]][["original_location"]], intent$config) ||
       !identical(target$source$schedule_sha256, intent$schedule_sha256) ||
       !(target$settings$execution$request_grouping[["mode"]] %in%
         if (pairwise_decisions_run_provider(intent) %in% c("typesafe", "gemini"))

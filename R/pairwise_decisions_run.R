@@ -78,6 +78,32 @@ pairwise_decisions_status <- function(reference, executable = NULL, source_manif
 }
 
 #' @rdname write_pairwise_decisions_run_ref
+#' @details Stop an idle managed run with `stop_pairwise_decisions_run()`.
+#'   Completed runs keep their status. Uncertain submissions remain in the
+#'   original store. Explicit continuation can reconcile outstanding synthetic
+#'   submissions on the original mock service after a stop.
+#' @export
+stop_pairwise_decisions_run <- function(reference, executable = NULL) {
+  if (pairwise_has_ordinary_decisions_reference(reference)) {
+    intent <- pairwise_read_ordinary_decisions(reference)
+    backend <- pairwise_ordinary_decisions_backend(executable, intent)$backend
+    seal <- pairwise_saved_ordinary_decisions_seal(intent)
+    target <- pairwise_ordinary_decisions_status(intent, backend, seal)
+    ref <- target$status$reference
+  } else {
+    ref <- pairwise_decisions_read_run_ref(reference)
+    backend <- pairwise_decisions_run_backend(ref, executable)
+    pairwise_decisions_run_target(ref, backend)
+  }
+  if (is.null(backend$managed)) pairwise_config_error("reference", "use an original managed Decisions run")
+  reply <- pairwise_decisions_run_query(backend, ref, c("runs", "cancel"))
+  if (!reply$run_status %in% c("cancelled", "completed")) {
+    pairwise_decisions_run_error("local scheduling stop")
+  }
+  pairwise_decisions_status(reference, executable)
+}
+
+#' @rdname write_pairwise_decisions_run_ref
 #' @export
 recover_pairwise_decisions_run <- function(reference, executable = NULL, source_manifest_sha256 = NULL) {
   if (pairwise_has_ordinary_decisions_reference(reference)) {
@@ -111,13 +137,23 @@ pairwise_decisions_run_recovery <- function(ref, target) {
 pairwise_decisions_run_cut <- function(ref, target) {
   schemas <- target$backend$schemas
   seal <- ref$source_manifest_sha256
-  report <- pairwise_decisions_run_query(target$backend, ref, c("results", "provenance"),
-                                        "--include-occurrences")
-  cut <- pairwise_decisions_bundle(report$data, schemas, ref$store, ref$run_id, seal,
-                                   grouped = TRUE, provider = target$settings$generation$provider)
-  if (!identical(cut$directory, target$directory)) pairwise_decisions_run_error("the original run directory")
-  source <- pairwise_decisions_source(cut, target$schedule, schemas, ref$run_id, seal,
-                                     ref$store, ref$schedule_file)
+  if (!is.null(target$backend$managed)) {
+    # Managed exports require a private local parent. The original store's
+    # parent already had to qualify, and this cut stays outside the catalog.
+    destination <- tempfile(".pairwise-managed-cut-", tmpdir = dirname(ref$store))
+    on.exit(unlink(destination, recursive = TRUE))
+    opened <- pairwise_publish_managed_decisions(ref, target$backend, destination)
+    cut <- opened$cut
+    source <- target$source
+  } else {
+    report <- pairwise_decisions_run_query(target$backend, ref, c("results", "provenance"),
+                                          "--include-occurrences")
+    cut <- pairwise_decisions_bundle(report$data, schemas, ref$store, ref$run_id, seal,
+                                     grouped = TRUE, provider = target$settings$generation$provider)
+    if (!identical(cut$directory, target$directory)) pairwise_decisions_run_error("the original run directory")
+    source <- pairwise_decisions_source(cut, target$schedule, schemas, ref$run_id, seal,
+                                       ref$store, ref$schedule_file)
+  }
   occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
   schedule <- pairwise_bind_decisions_occurrences(target$schedule, occurrences, source, schemas, ref$run_id)
   list(occurrences = schedule$occurrences, provenance = cut$manifest)
@@ -152,15 +188,17 @@ pairwise_decisions_validate_run_ref <- function(ref) {
   version <- if (backend_json_object(ref)) ref[["schema_version"]]
   gemini <- identical(version, 3L) && pairwise_decisions_gemini_pin_matches(ref, pin)
   jev <- identical(version, 4L) && pairwise_decisions_jev_pin_matches(ref, pin)
-  if (identical(version, 4L)) fields <- c(fields, "provider")
-  if (identical(version, 3L) || identical(version, 4L)) fields <- c(fields, "preparation_identity")
+  managed <- identical(version, 5L) && pairwise_managed_decisions_reference(ref, pin)
+  if (version %in% c(4L, 5L)) fields <- c(fields, "provider")
+  if (version %in% c(3L, 4L, 5L)) fields <- c(fields, "preparation_identity")
   if (!backend_json_object(ref) || !setequal(names(ref), fields) ||
       !identical(ref$kind, "pairwise_grouped_decisions_run") ||
-      !is.integer(version) || length(version) != 1L || !version %in% 1:4 ||
+      !is.integer(version) || length(version) != 1L || !version %in% 1:5 ||
+      (identical(version, 5L) && (!managed || !pairwise_id(ref$preparation_identity))) ||
       (identical(version, 4L) && (!jev || !pairwise_id(ref$preparation_identity))) ||
       (identical(version, 3L) &&
        (!(gemini || identical(ref$backend, pin$backend)) || !pairwise_id(ref$preparation_identity))) ||
-      !(jev || gemini || identical(ref$backend, pin$backend) ||
+      !(managed || jev || gemini || identical(ref$backend, pin$backend) ||
         identical(ref$backend, pin$previous_backends$grouped_decisions_preparation) ||
         identical(ref$backend, pin$previous_backends$batch_occurrence_crosswalk) ||
         identical(ref$backend, pin$previous_backends$gemini_preparation) ||
@@ -169,7 +207,8 @@ pairwise_decisions_validate_run_ref <- function(ref) {
         identical(ref$backend, previous)) || !pairwise_id(ref$run_id) ||
       !all(vapply(ref[c("source_manifest_sha256", "configuration_sha256", "schedule_sha256")],
                   pairwise_sha256, logical(1L))) ||
-      !identical(ref$store, pairwise_base_dir(ref$store)) ||
+      (!managed && !identical(ref$store, pairwise_base_dir(ref$store))) ||
+      (managed && !identical(ref$store, pairwise_path(ref$store, "store"))) ||
       !identical(ref$schedule_file, pairwise_path(ref$schedule_file, "schedule_file"))) {
     pairwise_decisions_run_error("the saved reference")
   }
@@ -194,15 +233,25 @@ pairwise_decisions_gemini_pin_matches <- function(ref, pin) {
        identical(ref[["backend"]], pin$gemini_comparative_decisions_independent))
 }
 
+pairwise_managed_decisions_reference <- function(ref, pin) {
+  pairwise_string(ref[["provider"]]) && ref$provider %in% c("openai", "gemini", "typesafe") &&
+    identical(ref$backend, pin[[pairwise_managed_backend_role]])
+}
+
 pairwise_decisions_run_provider <- function(ref) {
+  if (pairwise_managed_decisions_reference(ref, read_backend_pin())) return(ref$provider)
   if (identical(ref[["provider"]], "typesafe")) return("typesafe")
   if (pairwise_decisions_gemini_pin_matches(ref, read_backend_pin())) "gemini" else "openai"
 }
 
 pairwise_decisions_run_backend <- function(ref, executable) {
   provider <- pairwise_decisions_run_provider(ref)
-  if (identical(provider, "openai")) return(pairwisellm_backend(executable))
   pin <- read_backend_pin()
+  if (pairwise_managed_decisions_reference(ref, pin)) {
+    return(pairwise_check_backend_identity(executable, pin, pairwise_managed_backend_role,
+      "managed comparative Decisions", "pairwisellm_decisions_backend")$backend)
+  }
+  if (identical(provider, "openai")) return(pairwisellm_backend(executable))
   if (identical(provider, "typesafe")) {
     role <- pairwise_decisions_jev_role(ref, pin)
     if (is.null(role)) pairwise_decisions_run_error("the bound Jev pin")
@@ -219,6 +268,16 @@ pairwise_decisions_run_backend <- function(ref, executable) {
 pairwise_decisions_run_query <- function(backend, ref, command, extra = character()) {
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store), extra, "--json")
   pairwise_batch_query(backend, command, args, ref$run_id, pairwise_decisions_run_error)
+}
+
+pairwise_decisions_reply_store_matches <- function(report, store) {
+  pairwise_decisions_original_path_matches(report$artifacts[["store"]], store)
+}
+
+pairwise_decisions_original_path_matches <- function(path, expected) {
+  if (!pairwise_string(path)) return(FALSE)
+  if (.Platform$OS.type == "windows") path <- chartr("\\", "/", path)
+  identical(path, expected)
 }
 
 pairwise_decisions_run_target <- function(ref, backend,
@@ -243,7 +302,7 @@ pairwise_decisions_run_target <- function(ref, backend,
   if (identical(provider, "gemini") &&
       (!((identical(m$execution[["mode"]], "live") &&
           identical(m$execution$request_grouping[["mode"]], "auto")) ||
-         (identical(ref$backend, read_backend_pin()$gemini_comparative_decisions_independent) &&
+         ((!is.null(backend$managed) || identical(ref$backend, read_backend_pin()$gemini_comparative_decisions_independent)) &&
           m$execution[["mode"]] %in% c("live", "bulk_live") &&
           identical(m$execution$request_grouping[["mode"]], "single") &&
           identical(m$execution$request_grouping[["max_questions_per_request"]], 1L))) ||
@@ -273,6 +332,7 @@ pairwise_decisions_run_target <- function(ref, backend,
   schedule <- pairwise_grouped_decisions_schedule(pairs)
   source <- pairwise_decisions_schedule_source(m, schedule, ref$store, ref$schedule_file)
   pairwise_decisions_check_run_seals(ref, m, source)
+  if (!is.null(backend$managed)) source <- pairwise_managed_decisions_source(source, m, provider)
   list(backend = backend, directory = directory, status = status,
        settings = m[c("configuration_sha256", "generation", "execution", "capture", "allow_ties")],
        pairs = pairs, schedule = schedule, source = source, sources = m$sources)

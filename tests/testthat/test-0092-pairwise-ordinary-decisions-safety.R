@@ -22,6 +22,44 @@ ordinary_decisions_fixture <- function(envir = parent.frame()) {
        reference = reference, intent = intent, study = study, example = example)
 }
 
+test_that("the installed managed example reopens its export and reuses the original catalog", {
+  executable <- Sys.getenv("PACKAGE_E_MANAGED_TEST_CONSOLE")
+  skip_if(!nzchar(executable), "Use the exact installed managed console.")
+  withr::local_options(list(pairwisellm.backend = executable))
+  root <- withr::local_tempdir(tmpdir = path.expand("~"))
+  folder <- file.path(root, "study")
+  example <- new.env()
+  sys.source(system.file("examples", "study-handoff", "synthetic-study.R", package = "pairwiseLLM",
+                         mustWork = TRUE), envir = example)
+  invisible(capture.output(cut <- example$run_synthetic_study(folder, progress = FALSE)))
+  digest <- cut$provenance$handoff_sha256
+  invisible(capture.output(reopened <- example$reopen_synthetic_study(folder, digest)))
+  expect_identical(reopened$scientific, cut$scientific)
+  reference <- file.path(folder, "writing.decisions-run.json")
+  expect_identical(stop_pairwise_decisions_run(reference)$run_status, "completed")
+
+  store <- file.path(folder, "store")
+  other_study <- file.path(root, "other-inputs")
+  invisible(capture.output(input <- example$prepare_synthetic_study(other_study)))
+  other_ref <- file.path(root, "other.decisions-run.json")
+  second <- run_pairwise_decisions(input$spec, "other-study", store, other_ref, progress = FALSE)
+  expect_identical(second$run_status, "completed")
+  expect_false(identical(second$reference$source_manifest_sha256, cut$provenance$source_manifest_sha256))
+  recovered <- recover_pairwise_decisions_result_cut(reference = reference,
+    destination = cut$provenance$destination)
+  expect_identical(recovered$provenance$handoff_sha256, digest)
+  expect_identical(recovered$scientific, cut$scientific)
+  wrong <- file.path(root, "wrong-handoff")
+  publish_pairwise_decisions_result_cut(reference = other_ref, destination = wrong)
+  expect_error(recover_pairwise_decisions_result_cut(reference = reference, destination = wrong))
+  lost <- expect_error(publish_pairwise_decisions_result_cut(reference = reference, destination = wrong),
+                       class = "pairwisellm_decisions_publication_incomplete")
+  expect_match(lost$cut_id, "^[a-f0-9]{64}$")
+  regenerated <- publish_pairwise_decisions_result_cut(reference = reference,
+    destination = file.path(root, "regenerated"), cut_id = lost$cut_id)
+  expect_identical(regenerated$scientific, cut$scientific)
+})
+
 test_that("a previous reviewed backend remains ineligible for new sealed synthetic work", {
   previous <- Sys.getenv("PAIRWISELLM_TEST_PREVIOUS_STUDY_DECISIONS")
   skip_if(!nzchar(previous), "Use the previous reviewed common study console as well.")

@@ -1,0 +1,101 @@
+pairwise_managed_backend_role <- "managed_study_backend"
+
+pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[pairwise_managed_backend_role]]) {
+  process <- run_backend_process(backend$executable, c("installed-identity", "--managed", "--json"),
+                                 timeout = 30, max_output_bytes = 4096L)
+  report <- if (identical(process$status, 0L)) {
+    tryCatch(parse_backend_control(process$stdout, "installed-identity"),
+             pairwisellm_invalid_backend_control = function(e) NULL)
+  }
+  identity <- report$data
+  platform <- switch(unname(Sys.info()[["sysname"]]), Linux = "linux", Darwin = "darwin",
+                     Windows = "win32", "unsupported")
+  runtime <- pin$runtimes[[platform]]
+  if (!identical(report$status, "ok") || !is.null(report$error) || !is.null(report$run_id) ||
+      !is.null(report$run_status) || length(report$artifacts) || is.null(runtime) ||
+      !identical(identity$managed_installation_version, pin$managed_installation_version) ||
+      !identical(identity$package_version, pin$version) ||
+      !identical(identity$package_payload_sha256, pin$package_payload_sha256) ||
+      !identical(identity$runtime_platform, platform) ||
+      !identical(identity$managed_runtime_profile_id, runtime$profile_id) ||
+      !identical(identity$runtime_archive_sha256, runtime$archive_sha256)) {
+    stop(errorCondition(
+      "Select the reviewed JudgmentLLM wheel installed with its qualified managed runtime.",
+      class = "pairwisellm_managed_backend_unavailable"))
+  }
+  identity
+}
+
+pairwise_initialize_managed_store <- function(backend, store) {
+  pairwise_check_managed_storage(backend, store, "init")
+}
+
+pairwise_prepare_managed_decisions_store <- function(backend, store) {
+  action <- if (length(list.files(store, all.files = TRUE, no.. = TRUE))) "storage" else "init"
+  pairwise_check_managed_storage(backend, store, action)
+}
+
+pairwise_check_managed_storage <- function(backend, store, action) {
+  process <- run_backend_process(backend$executable, c("runs", action, paste0("--store=", store), "--json"),
+                                 timeout = 30, max_output_bytes = 4096L)
+  command <- if (identical(action, "init")) "runs" else "runs storage"
+  report <- parse_backend_control(process$stdout, command)
+  if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error) ||
+      !is.null(report$run_id) || !is.null(report$run_status) ||
+      !identical(report$data$storage_report_version, 1L)) {
+    pairwise_backend_command_error(paste("runs", action), process$status, report$error$category)
+  }
+}
+
+pairwise_managed_decisions_source <- function(source, manifest, provider) {
+  source$mode <- manifest$execution$mode
+  source$bound_jev <- identical(provider, "typesafe")
+  source$bound_gemini <- identical(provider, "gemini")
+  source$independent <- identical(manifest$execution$request_grouping$mode, "single")
+  source
+}
+
+
+pairwise_managed_decisions_publication <- function(ref, backend, destination, cut_id = NULL) {
+  args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store),
+            paste0("--destination=", destination),
+            if (is.null(cut_id)) "--snapshot" else paste0("--cut-id=", cut_id), "--json")
+  on_error <- function(report, status) {
+    message <- report$error$message
+    prefix <- "Decisions export publication did not complete. Recover cut "
+    tail <- " with --cut-id and use a new destination if it contains another cut."
+    if (identical(status, 1L) && identical(report$error$category, "execution") &&
+        identical(report$run_id, ref$run_id) && pairwise_string(message) &&
+        startsWith(message, prefix) && endsWith(message, tail)) {
+      id <- substr(message, nchar(prefix) + 1L, nchar(message) - nchar(tail))
+      if (pairwise_sha256(id)) {
+        stop(errorCondition(sprintf("Publication did not complete. Recover the sealed cut with cut_id = \"%s\".",
+                                    id),
+          class = c("pairwisellm_decisions_publication_incomplete", "pairwisellm_backend_command_error"),
+          cut_id = id, exit_status = status, category = report$error$category))
+      }
+    }
+  }
+  pairwise_batch_query(backend, c("results", "publish-decisions"), args, ref$run_id,
+                       pairwise_decisions_run_error, on_error = on_error)
+}
+
+pairwise_publish_managed_decisions <- function(ref, backend, destination, cut_id = NULL) {
+  destination <- pairwise_external_decisions_destination(destination, ref$store)
+  reply <- pairwise_managed_decisions_publication(ref, backend, destination, cut_id)
+  digest <- reply$data$handoff_sha256
+  version <- read_backend_pin()[[pairwise_managed_backend_role]]$decisions_snapshot_version
+  pairwise_open_decisions_result_cut(ref, digest, backend, version,
+    provider = pairwise_decisions_run_provider(ref), destination = destination)
+}
+
+
+pairwise_managed_cut_reference <- function(path, ref, opened) {
+  path <- pairwise_path(path, "reference_out")
+  pairwise_batch_outside_store(path, ref$store, "reference_out")
+  pairwise_batch_outside_store(path, opened$cut$directory, "reference_out")
+  record <- list(kind = "pairwise_managed_decisions_result_cut", schema_version = 1L,
+    run = ref, destination = opened$cut$directory, handoff_sha256 = opened$handoff_sha256,
+    bundle_id = opened$receipt$bundle_id)
+  pairwise_write_decisions_record(path, record)
+}

@@ -1,5 +1,14 @@
 # pairwiseLLM (development version)
 
+* Document the shared RStudio setup and separate original-run continuation,
+  collect-only Batch reads and detached result recovery. Hosted installed
+  tests cover these paths with synthetic Decisions and Messages Batch.
+
+* Use the shared managed JudgmentLLM installation for new study Decisions and
+  ordinary comparative Batch stores. Verify the installation with
+  `pairwisellm_backend(managed = TRUE)`. A managed Decisions reference supports
+  local stop, original-run continuation and verified portable result cuts.
+
 * Use the shared JudgmentLLM study Batch wheel for ordinary OpenAI Responses,
   Anthropic Messages and Gemini Developer comparative jobs from one saved
   reference. JudgmentLLM handles job limits, waves and bounded waits. Save

@@ -313,7 +313,37 @@ or retention control here. Full limits and recovery details are in
 Compare reversal probabilities after mapping positions back to the same sample
 ID, and inspect both probabilities alongside the selected winner.
 
-## Batch recovery
+## Recover a managed study
+
+Use the reviewed bundle supplied by the study maintainer. Restart R or
+RStudio and use the installer's selection if the shared console is not on your
+PATH. Then run `pairwiseLLM::check_setup(quiet = FALSE)` and
+`pairwiseLLM::pairwisellm_backend(managed = TRUE)`. In a joint study, use the
+same console for rubricLLM. Start with the installed offline rehearsal in
+`system.file("examples", "study-handoff", "README.md", package = "pairwiseLLM")`.
+[Shared installation guide](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md)
+
+Keep the original active store on a qualified private local volume. Keep the
+saved reference, original schedule and inputs. After an interruption, open
+the original reference in fresh R and inspect its status before choosing an
+action.
+
+- For Decisions, use `pairwise_decisions_status()` and the resume function for
+  your saved run. Resume continues eligible untouched work under the original
+  preparation. `stop_pairwise_decisions_run()` records a local stop.
+- For managed Batch, `collect_pairwise_batch(reference, advance_waves = FALSE)`
+  reads the accepted jobs. Advancing original waves is a separate explicit
+  action. Review the named result cut before requesting any eligible retry.
+  Gemini Developer terminal retry evidence remains available for inspection.
+- Save Decisions results with
+  `publish_pairwise_decisions_result_cut(reference = reference, destination = destination)`.
+  Keep the detached export with its digest, original reference and schedule.
+  `import_pairwise_decisions_result_cut()` verifies that exact export in
+  fresh R without credentials. If the publication reply was lost, use
+  `recover_pairwise_decisions_result_cut()` on the original destination.
+  With a reported sealed cut ID, publish that ID to a fresh destination.
+
+## Historical Batch recovery
 
 Batch workflows separate local request creation, remote submission, polling, download, and parsing.
 Keep the provider job ID, input JSONL, downloaded output/error files, and parser results together.
@@ -321,8 +351,8 @@ The multi-batch helpers write `jobs_registry.csv`; after interruption, use
 `llm_resume_multi_batches(jobs = NULL, output_dir = ...)` to reload that registry.
 
 Do not resubmit merely because a remote job is still pending. Poll the existing job first. If a job
-reaches a terminal failure, preserve its status/error payload, isolate the affected request IDs, and
-submit only those requests after correcting the cause. See
+reaches a terminal failure, preserve its status/error payload and affected IDs.
+Use the recovery and retry rules for the original historical workflow. See
 [Advanced: Submitting and Polling Multiple Batches](https://shmercer.github.io/pairwiseLLM/articles/advanced-batch-workflows.html)
 for the complete unevaluated API flow.
 
