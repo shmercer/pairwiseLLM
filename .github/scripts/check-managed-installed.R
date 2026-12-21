@@ -42,7 +42,7 @@ switch(phase,
     admitted <- cut$scientific[cut$scientific$status == "accepted", ]
     stopifnot(nrow(admitted) == 1L,
               admitted$attempt_id == readLines("admitted-attempt.txt", warn = FALSE))
-    saveRDS(list(seal = status$reference$source_manifest_sha256, schedule = study$schedule,
+    saveRDS(list(seal = status$reference$source_manifest_sha256, schedule = study$schedule, spec = study$spec,
                  digest = cut$provenance$handoff_sha256, science = cut$scientific,
                  admitted = admitted), "partial.rds")
   },
@@ -72,12 +72,33 @@ switch(phase,
     stopifnot(identical(cut$scientific, saved$science), identical(pairwise_request_usage(cut), saved$usage))
   },
   publication = {
-    name <- "the installed managed example reopens its export and reuses the original catalog"
-    path <- system.file("tests", "testthat", "test-0092-pairwise-ordinary-decisions-safety.R",
-                        package = "pairwiseLLM", mustWork = TRUE)
-    result <- as.data.frame(testthat::test_file(path, package = "pairwiseLLM", desc = name,
-                                             stop_on_failure = TRUE, stop_on_warning = TRUE))
-    stopifnot(nrow(result) == 1L, identical(result$test, name), !result$skipped, result$passed > 0)
+    # Reuse the completed eight-request run. Test catalog reuse with a single
+    # occurrence rather than prepare and execute the entire example again.
+    stopifnot(file.rename("inactive-store", "store"))
+    prior <- readRDS("partial.rds")
+    saved <- readRDS("settled.rds")
+    recovered <- recover_pairwise_decisions_result_cut(reference = reference, destination = "settled")
+    stopifnot(identical(recovered$provenance$handoff_sha256, saved$digest),
+              identical(recovered$scientific, saved$science),
+              identical(pairwise_request_usage(recovered), saved$usage))
+
+    spec <- prior$spec
+    spec$pairs <- write_pairwise_pairs(prior$schedule[1L, ], "other-pair.jsonl")
+    other <- "other.decisions-run.json"
+    status <- run_pairwise_decisions(spec, "other-study", "store", other, progress = FALSE)
+    stopifnot(status$run_status == "completed", status$data$results == 1L,
+              !identical(status$reference$source_manifest_sha256, prior$seal))
+    publish_pairwise_decisions_result_cut(reference = other, destination = "other-cut")
+    refused <- tryCatch(recover_pairwise_decisions_result_cut(reference = reference,
+      destination = "other-cut"), error = identity)
+    stopifnot(inherits(refused, "error"))
+    lost <- tryCatch(publish("other-cut"), error = identity)
+    stopifnot(inherits(lost, "pairwisellm_decisions_publication_incomplete"),
+              grepl("^[a-f0-9]{64}$", lost$cut_id))
+    regenerated <- publish_pairwise_decisions_result_cut(reference = reference,
+      destination = "regenerated", cut_id = lost$cut_id)
+    stopifnot(identical(regenerated$scientific, saved$science),
+              identical(pairwise_request_usage(regenerated), saved$usage))
   },
   `batch-prepare` = {
     run <- example("native-batch.R")$prepare_native_comparisons("comparative", "anthropic",
