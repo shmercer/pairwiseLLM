@@ -2,11 +2,14 @@
 
 ## Offline Decisions from plan to saved results in RStudio
 
-Install pairwiseLLM and a reviewed JudgmentLLM console before opening the
-project. Run `pairwiseLLM::check_setup(details = TRUE)` and check that the build
-is verified. The managed build also reports its qualified runtime. Copy the
+Install the reviewed R package and shared offline JudgmentLLM bundle supplied
+by the study maintainer. Restart RStudio and use the installer's selection if
+needed. Run `pairwiseLLM::check_setup(quiet = FALSE)` and
+`pairwiseLLM::pairwisellm_backend(managed = TRUE)`. In a joint study,
+`rubricLLM::check_setup()` should find the same reviewed console. Copy the
 installed script into a local RStudio project and edit the fictional writing
-or criteria.
+or criteria. Run it with its study folder on qualified private local storage.
+[Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md)
 
 ```r
 script <- "pairwiseLLM-synthetic-study.R"
@@ -76,8 +79,9 @@ already saved, use `pairwise_decisions_status(ref)` for offline inspection.
 ```r
 library(pairwiseLLM)
 ref <- "synthetic-writing-study/writing.decisions-run.json"
-recover_pairwise_decisions_run(ref)     # Only for a missing preparation seal.
-# resume_pairwise_decisions_run(ref)   # Explicitly continue untouched work.
+pairwise_decisions_status(ref)
+# recover_pairwise_decisions_run(ref)  # Only for a missing preparation seal.
+# resume_pairwise_decisions_run(ref)   # Explicitly continue eligible original work.
 # cut <- save_synthetic_study()        # Save the outcomes after inspection.
 ```
 

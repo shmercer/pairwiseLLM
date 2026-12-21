@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: fa1372c131cf8e0bbb1bdb3ec0ba693e -->
+<!-- README-source-md5: 57e8b88490e1db2f9dc02b802d74b1f4 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -38,19 +38,22 @@ Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
 to work with your own data. The [published
 documentation](https://shmercer.github.io/pairwiseLLM/) covers v1.6.0.
 
-**Coordinated study build.** Use the development versions agreed for
-your study and record the exact package commits and reviewed JudgmentLLM
-build. This workflow is still in development and has no frozen release.
-Start with the [shared setup guide for R and
-RStudio](https://github.com/shmercer/judgmentLLM/blob/d7e320f/docs/r-interoperability.md#shared-setup-for-r-and-rstudio)
-to select and check the backend required by your workflow.
+**Coordinated study build.** Install the R packages and the shared
+offline JudgmentLLM bundle supplied by the study maintainer. Restart
+RStudio and paste the installer’s selection if the console is not on
+your PATH. Run `pairwiseLLM::check_setup(quiet = FALSE)` and
+`pairwiseLLM::pairwisellm_backend(managed = TRUE)`, then try the
+editable offline rehearsal. The study build is pending release. [Install
+JudgmentLLM for
+R](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md)
 
-| I want to…                                                                    | Start here in the development checkout                                                                         |
-|-------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------|
-| Prepare a Gemini Batch comparison and inspect the request offline             | [Gemini writing comparison walkthrough](inst/examples/study-handoff/README.md)                                 |
-| Prepare and recover a native Jev study with an authored presentation schedule | [Native Jev walkthrough](vignettes/provider-controls-and-recovery.Rmd#native-jev-1140-prepare-run-and-recover) |
-| Run and review an Anthropic comparative Batch study                           | [Anthropic comparative study walkthrough](inst/examples/anthropic-comparative/README.md)                       |
-| Run OpenAI comparative Batch in waves and export results                      | [OpenAI wave study walkthrough](inst/examples/openai-wave-study/README.md)                                     |
+| I want to…                                                                    | Start here in the development checkout                                                                                   |
+|-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
+| Run an editable offline Decisions study and reopen its cut                    | [RStudio study rehearsal](inst/examples/study-handoff/README.md#offline-decisions-from-plan-to-saved-results-in-rstudio) |
+| Prepare a Gemini Batch comparison and inspect the request offline             | [Gemini writing comparison walkthrough](inst/examples/study-handoff/README.md)                                           |
+| Prepare and recover a native Jev study with an authored presentation schedule | [Native Jev walkthrough](vignettes/provider-controls-and-recovery.Rmd#native-jev-1140-prepare-run-and-recover)           |
+| Run and review an Anthropic comparative Batch study                           | [Anthropic comparative study walkthrough](inst/examples/anthropic-comparative/README.md)                                 |
+| Run OpenAI comparative Batch in waves and export results                      | [OpenAI wave study walkthrough](inst/examples/openai-wave-study/README.md)                                               |
 
 In an installed development package, locate the bundled guides with
 `system.file("examples", package = "pairwiseLLM")`. If the installation
@@ -341,8 +344,10 @@ for the findings and their practical implications.
 
 ## Developer installation and migration
 
-For a coordinated development install, use the full commit SHA selected
-for your study. Use `master` when testing the current migration branch.
+For development, install a specific commit when reproducing a reviewed
+study build. Use `master` when testing the current migration branch.
+Researchers using approved builds can use the R packages supplied by the
+study maintainer.
 
 ``` r
 # install.packages("pak")

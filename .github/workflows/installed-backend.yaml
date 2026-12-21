@@ -5,16 +5,22 @@ on:
     branches: [master]
     types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
+  push:
+    branches: [master]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   linux:
     name: Linux installed backend (advisory)
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -74,3 +80,39 @@ jobs:
       - name: Verify the wheels and run the focused installed tests offline
         working-directory: pairwisellm
         run: bash .github/scripts/check-installed-backend.sh "$GITHUB_WORKSPACE/judgmentllm" "$GITHUB_WORKSPACE/judgmentllm-preview" "$GITHUB_WORKSPACE/judgmentllm-study"
+
+  managed-linux:
+    name: Linux managed installed backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: pairwisellm
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: '0.13.6'
+          enable-cache: false
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05
+        with:
+          r-version: '4.6.2'
+          use-public-rspm: false
+          cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-12-20
+      - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05
+        with:
+          working-directory: pairwisellm
+          dependencies: 'c("Depends", "Imports", "LinkingTo")'
+          extra-packages: any::filelock, any::fs, any::processx, any::testthat, any::withr
+          pak-version: repo
+          install-pandoc: false
+          install-quarto: false
+          cache: false
+      - uses: shmercer/judgmentLLM/ci/managed-r@9d1465eb7c064d4aa1d6373700e18e1b033ba9a1
+        with:
+          package: pairwiseLLM
+          checkout: pairwisellm
+          pin: pairwisellm/inst/judgmentllm-compatibility.json
+          driver: pairwisellm/.github/scripts/check-managed-installed.R
+          socket-filter: pairwisellm/.github/scripts/check-installed-backend.py
