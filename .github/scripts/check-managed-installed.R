@@ -1,10 +1,18 @@
 # Invoked once per phase by JudgmentLLM's offline managed CI driver.
 library(pairwiseLLM)
 phase <- commandArgs(TRUE)[[1L]]
-console <- Sys.getenv("MANAGED_R_CONSOLE")
+console <- normalizePath(Sys.getenv("MANAGED_R_CONSOLE"), mustWork = TRUE)
 stopifnot(identical(normalizePath(getNamespaceInfo(asNamespace("pairwiseLLM"), "path")),
                     normalizePath(file.path(Sys.getenv("MANAGED_R_LIBRARY"), "pairwiseLLM"))))
 options(pairwisellm.backend = console)
+
+check_installed_case <- function(file, name) {
+  path <- system.file("tests", "testthat", file, package = "pairwiseLLM", mustWork = TRUE)
+  result <- as.data.frame(testthat::test_file(path, package = "pairwiseLLM", desc = name,
+                                           stop_on_failure = TRUE, stop_on_warning = TRUE))
+  stopifnot(nrow(result) == 1L, identical(result$test, name), !result$skipped, result$passed > 0)
+  cat("Verified installed test:", name, "(", result$passed, "assertions)\n")
+}
 
 example <- function(name) {
   functions <- new.env()
@@ -12,6 +20,50 @@ example <- function(name) {
                          mustWork = TRUE), envir = functions)
   functions
 }
+
+prepare_batch_case <- function(prepare, provider, folder, policy = "off") {
+  saved <- prepare(folder, provider, max_job_requests = 2L, cache_policy = policy)
+  preview <- saved$preview$data
+  stopifnot(identical(preview$availability, "exact"), length(preview$requests) == 1L)
+  entry <- preview$requests[[1L]]
+  schema <- switch(provider,
+    anthropic = entry$body$output_config$format$schema,
+    gemini = entry$body$generationConfig$responseJsonSchema,
+    openai = entry$body$text$format$schema)
+  stopifnot(identical(preview$provider, provider),
+            identical(entry$body, jsonlite::parse_json(entry$payload_text)),
+            identical(entry$tasks[[1L]]$pair_uid, saved$pairs$pair_uid[[1L]]),
+            identical(entry$batch_choice$original_order, as.list(saved$pairs$original_order[[1L]])),
+            identical(entry$batch_choice$presented_order, as.list(saved$pairs$presented_order[[1L]])),
+            identical(schema$required, list("winner_id")),
+            identical(schema$properties$winner_id$enum, list("essay_01", "essay_02")))
+  if (provider == "openai") {
+    stopifnot(identical(entry$body$prompt_cache_options, list(mode = "explicit")))
+  }
+  if (policy == "explicit") {
+    prefix <- entry$cache$prefixes[[1L]]
+    prefix_text <- rawToChar(charToRaw(enc2utf8(entry$prompt_text))[seq_len(prefix$prefix$byte_length)])
+    stopifnot(identical(entry$cache$qualification, "offline_candidate"),
+              identical(prefix$matching_requests, 4L),
+              !grepl("Save the footbridge.", prefix_text, fixed = TRUE),
+              !grepl("We should retain the crossing", prefix_text, fixed = TRUE))
+  } else {
+    stopifnot(is.null(entry$cache))
+  }
+  status <- pairwise_batch_status(saved$reference)
+  stopifnot(identical(status$data$source_manifest_sha256, saved$reference$source_manifest_sha256),
+            status$data$batch$jobs == 2L, status$data$batch$accepted_jobs == 0L,
+            status$data$batch$unresolved_operations == 0L)
+  cat("Verified installed exact preview and local preparation:", provider, policy, "\n")
+  saved
+}
+
+assert_refused <- function(action, message) {
+  error <- tryCatch(action(), error = identity)
+  stopifnot(inherits(error, "pairwisellm_invalid_spec"),
+            grepl(message, conditionMessage(error), fixed = TRUE))
+}
+
 reference <- "writing.decisions-run.json"
 publish <- function(folder) publish_pairwise_decisions_result_cut(reference = reference, destination = folder)
 reopen <- function(digest, folder) import_pairwise_decisions_result_cut(reference, digest, destination = folder)
@@ -19,12 +71,24 @@ reopen <- function(digest, folder) import_pairwise_decisions_result_cut(referenc
 switch(phase,
   setup = {
     options(pairwisellm.backend = NULL)
+    pin <- jsonlite::read_json(system.file("judgmentllm-compatibility.json", package = "pairwiseLLM",
+                                          mustWork = TRUE))$managed_study_backend
+    setup <- check_setup(details = TRUE, quiet = TRUE)$build
     stopifnot(identical(pairwisellm_backend(managed = TRUE)$executable, console),
-              check_setup(details = TRUE, quiet = TRUE)$build$status == "verified")
+              setup$status == "verified", "managed_study_backend" %in% setup$roles,
+              identical(setup$package_payload_sha256, pin$package_payload_sha256))
+    cat("Verified managed backend payload", setup$package_payload_sha256, "\n")
     Sys.setenv(PAIRWISELLM_BACKEND = console)
     stopifnot(identical(pairwisellm_backend(managed = TRUE)$executable, console),
               check_setup(details = TRUE, quiet = TRUE)$build$status == "verified")
     print(sessionInfo())
+    prepare <- example("native-batch.R")$prepare_native_comparisons
+    prepare_batch_case(prepare, "openai", "openai-comparative")
+    gemini <- prepare_batch_case(prepare, "gemini", "gemini-comparative")
+    assert_refused(function() retry_pairwise_batch(gemini$reference, NULL,
+                                                 pair_uids = gemini$pairs$pair_uid[[1L]]),
+                   "Gemini Developer retry dispatch awaits provider qualification")
+    cat("Verified refusal of Gemini Developer retry dispatch\n")
   },
   interrupt = {
     study <- example("synthetic-study.R")$prepare_synthetic_study("study")
@@ -104,11 +168,13 @@ switch(phase,
               identical(pairwise_request_usage(regenerated), saved$usage))
   },
   `batch-prepare` = {
-    run <- example("native-batch.R")$prepare_native_comparisons("comparative", "anthropic",
-                                                               max_job_requests = 2L)
-    status <- pairwise_batch_status(run$reference)
-    stopifnot(status$data$batch$jobs == 2L, status$data$batch$accepted_jobs == 0L)
+    prepare <- example("native-batch.R")$prepare_native_comparisons
+    run <- prepare_batch_case(prepare, "anthropic", "comparative")
     saveRDS(run, "batch-run.rds")
+    explicit <- lapply(c("openai", "anthropic"), function(provider) {
+      prepare_batch_case(prepare, provider, paste0(provider, "-explicit-comparative"), "explicit")
+    })
+    saveRDS(lapply(explicit, `[[`, "reference"), "explicit-preparations.rds")
   },
   `batch-submit` = {
     run <- readRDS("batch-run.rds")
@@ -154,6 +220,21 @@ switch(phase,
               nrow(usage) == 4L, !anyNA(usage$observation_id), !anyDuplicated(usage$attempt_id),
               setequal(usage$attempt_id, cut$scientific$attempt_id),
               all(usage$input_tokens == 7), all(usage$output_tokens == 3))
+
+    for (ref in readRDS("explicit-preparations.rds")) {
+      status <- pairwise_batch_status(ref)
+      stopifnot(identical(status$data$source_manifest_sha256, ref$source_manifest_sha256),
+                status$data$batch$jobs == 2L, status$data$batch$accepted_jobs == 0L,
+                status$data$batch$unresolved_operations == 0L)
+      for (action in list(submit_pairwise_batch, collect_pairwise_batch, resume_pairwise_batch)) {
+        assert_refused(function() action(ref), "Provider operations require separate qualification")
+      }
+    }
+    cat("Verified fresh explicit-cache reopening and refusal of unqualified operations\n")
+    check_installed_case("test-0056-pairwise-batch-research.R",
+                        "Batch usage counts equal counters once per distinct member attempt")
+    check_installed_case("test-0090-pairwise-study-batch-evidence.R",
+                        "comparative Batch inspection separates failed jobs, member results and unresolved attempts")
   },
   stop("Unknown managed CI phase: ", phase)
 )

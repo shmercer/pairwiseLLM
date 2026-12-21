@@ -350,12 +350,16 @@ the original and cumulative cuts later, keep separate directories and the
 matching archive reference files. Use the installed script's
 `reopen_native_comparisons()` in a clean session. It calls the public
 `replay_pairwise_batch_results()` reader. Failed jobs without a
-verified File remain separate from verified failed members, pending jobs and
-unresolved submissions.
+verified File remain separate from verified unsuccessful member results,
+pending or incompletely collected work, and unresolved acceptance or
+disputed evidence. `report$counts` gives both the number of distinct
+terminal jobs and the number of physical attempts they affect.
 
-The public audit exposes structured and screened codes where available.
-Provider message text can be unavailable. The diagnostic column describes the
-verified local state without copying raw provider text.
+`job_error_code` reports a verified Gemini Job code when available.
+`provider_code` describes verified member evidence. A Job code alone leaves
+the comparative judgment missing and supplies no retry candidate. The
+diagnostic column describes the verified local state without copying raw
+provider text.
 
 ## Offline cache inspection
 

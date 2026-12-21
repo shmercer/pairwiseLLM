@@ -276,7 +276,8 @@ test_that("Gemini candidate output limits do not suppress verified outcomes", {
   ref <- list(kind = pairwise_native_batch_routes$gemini$kind, store = tempdir(), run_id = "run-1")
   cut <- list(scope = "original")
   outcomes <- tibble::tibble(pair_uid = "pair-1", attempt_number = 1L, request_uid = "req-1",
-    attempt_id = "attempt-1", outcome = "terminal_failure", provider_code = "13")
+    attempt_id = "attempt-1", submission_id = "job-1", job_error_code = NA_integer_,
+    outcome = "terminal_failure", provider_code = "13")
   local_mocked_bindings(
     pairwise_verify_native_batch_reference = identity,
     pairwise_is_study_batch = function(...) TRUE,
@@ -312,6 +313,7 @@ test_that("screened terminal evidence adds diagnostics without changing occurren
   attempts <- tibble::tibble(pair_uid = c("forward", "reverse", "repeat", "pending", "repeat"),
     attempt_number = c(1L, 1L, 1L, 1L, 2L), request_uid = vapply(links, `[[`, "", "request_uid"),
     attempt_id = vapply(links, `[[`, "", "attempt_id"),
+    submission_id = c(rep("job-1", 3L), NA_character_, "job-2"), job_error_code = NA_integer_,
     outcome = c("terminal_failure", "terminal_failure", "unresolved", "pending", "successful"))
   diagnostic <- function(i, code, label) c(links[[i]], list(outcome = "provider_error",
     provider_code = code, provider_message = NULL, provider_reason = NULL, judgmentllm_diagnostic = label))
@@ -515,14 +517,14 @@ test_that("a terminal Gemini job without a File remains distinct from member fai
   links <- Map(link, ids, seq_along(ids))
   jobs <- lapply(ids, function(id) list(preparation = list(shard_id = id),
     submission_id = if (id != "job-unknown") id))
-  fact <- function(i, state, output = NULL) list(schema_version = 1L, fact_seq = i,
+  fact <- function(i, state, output = NULL, code = NULL) list(schema_version = 1L, fact_seq = i,
     kind = "status", entity_id = ids[[i]], receipt_sha256 = key,
     record = list(record_type = "gemini_study_batch_job_v1", submission_id = ids[[i]],
-                  state = state, output_file_id = output))
+                  state = state, output_file_id = output, error_code = code))
   fixture <- list(crosswalk = links, audit = list(
     members = lapply(links, function(x) list(preparation = x, result_ids = list())),
     jobs = jobs,
-    controls = list(fact(1L, "failed"), fact(2L, "cancelled"),
+    controls = list(fact(1L, "failed", code = 13L), fact(2L, "cancelled"),
                     fact(3L, "failed", "output-file"), fact(4L, "running")),
     results = tibble::tibble(attempt_id = character(), disposition = character(), record = list())),
     provenance = list(manifest = list(schema_version = 5L, cut = list(fact_high_water_mark = 4L))))
@@ -530,5 +532,111 @@ test_that("a terminal Gemini job without a File remains distinct from member fai
   report <- pairwise_study_attempt_outcomes(fixture, sends, tempdir())
   expect_identical(report$outcome, c("terminal_job_failure", "terminal_job_failure",
     "incomplete_collection", "pending", "uncertain_acceptance"))
+  expect_identical(report$job_error_code, c(13L, rep(NA_integer_, 4L)))
   expect_true(all(is.na(report$normalized_outcome)))
+  for (invalid in list("13", 0L, 17L)) {
+    fixture$audit$controls[[1L]] <- fact(1L, "failed", code = invalid)
+    expect_error(pairwise_study_attempt_outcomes(fixture, sends, tempdir()),
+                 "Gemini Batch Job error code", class = "pairwisellm_unverified_batch_import")
+  }
+})
+
+test_that("comparative Batch inspection separates failed jobs, member results and unresolved attempts", {
+  criteria <- data.frame(trait_id = "01", name = "Evidence", description = "Prefer a specific reason.")
+  pairs <- make_pairwise_batch_schedule(data.frame(ID1 = "001", ID2 = "007"), criteria,
+                                       repetitions = 4L, include_reversals = TRUE)
+  schedule <- pairwise_batch_schedule(pairs)
+  seal <- strrep("a", 64L)
+  commitment <- pairwise_batch_schedule_commitment(schedule)
+  ref <- list(kind = pairwise_native_batch_routes$gemini$kind, store = withr::local_tempdir(),
+    run_id = "gemini-mixed", source_manifest_sha256 = seal, schedule_sha256 = commitment$sha256,
+    backend = read_backend_pin()$managed_study_backend)
+  cut <- c(list(kind = "pairwise_batch_result_cut", schema_version = 1L, scope = "original",
+    bundle_id = strrep("b", 64L), audit_manifest_sha256 = strrep("c", 64L), reader = ref$backend,
+    crosswalk_store = NULL), ref[c("run_id", "store", "source_manifest_sha256")])
+  shards <- c("failed", "failed", "results", "results", "pending", "incomplete", "uncertain", "disputed")
+  make_link <- function(pair, i) c(pair[c("pair_uid", "pair_id", "trait_id", "original_order", "presented_order")],
+    list(task_id = paste0("task-", i), request_uid = paste0("request-", i), attempt_id = paste0("attempt-", i),
+      attempt_number = 1L, member_key = strrep(i, 64L), shard_id = shards[[i]]))
+  links <- Map(make_link, schedule, seq_along(schedule))
+  members <- lapply(seq_along(links), function(i) {
+    list(preparation = c(links[[i]], list(run_id = ref$run_id)),
+         result_ids = if (i %in% 3:4) list(i - 2L) else list())
+  })
+  submission <- function(shard) paste0("submission-", shard)
+  jobs <- lapply(unique(shards), function(shard) {
+    list(preparation = list(shard_id = shard, run_id = ref$run_id),
+         submission_id = if (!shard %in% c("pending", "uncertain")) submission(shard))
+  })
+  fact <- function(i, shard, kind, record) list(schema_version = 1L, fact_seq = i,
+    kind = kind, entity_id = submission(shard), receipt_sha256 = seal, record = record)
+  status <- function(i, shard, state, code = NULL) fact(i, shard, "status",
+    list(record_type = "gemini_study_batch_job_v1", submission_id = submission(shard),
+         state = state, error_code = code, output_file = if (state == "completed") paste0("files/", shard)))
+  controls <- list(status(1L, "failed", "failed", 1L), status(2L, "results", "completed"),
+    status(3L, "incomplete", "completed"), status(4L, "disputed", "cancelled", 14L),
+    fact(5L, "disputed", "conflict", list(schema_version = 1L, code = "conflicting_terminal")))
+  row <- function(i, state, winner = NULL) c(schedule[[i]], links[[i]][c("task_id", "request_uid", "attempt_id")],
+    list(task_kind = "pairwise", run_id = ref$run_id, manifest_sha256 = seal, mode = "batch_native",
+         status = state, winner_id = winner, tie = FALSE, allow_ties = FALSE))
+  audit_files <- list("jobs.jsonl" = jobs, "members.jsonl" = members, "controls.jsonl" = controls,
+    "results.jsonl" = list(row(3L, "complete", "001"), row(4L, "errored")),
+    "operations.jsonl" = list(list(intent = list(shard_id = "uncertain", kind = "create"),
+                                   receipt = list(outcome = "unresolved"))))
+  source <- list(native_comparative = TRUE, execution = list(cache_policy = "off"),
+    sources = list(list(role = "pair", schema_version = 1L, format = "jsonl", record_count = length(schedule),
+      raw_sha256 = commitment$sha256, byte_length = commitment$byte_length)))
+  crosswalk <- list(crosswalk_version = 1L, presentation_version = 2L,
+                    source_manifest_sha256 = seal, rows = links)
+  backend <- list(executable = "offline-fixture", schemas = list(batch_crosswalk = 1L, normalized_result = 1L))
+  inspected <- 0L
+  local_mocked_bindings(
+    pairwise_read_native_batch_ref = function(...) ref,
+    pairwise_study_batch_backend = function(...) list(backend = backend),
+    pairwise_publish_study_cut = function(...) cut,
+    pairwise_open_batch_result_cut = function(...) list(reference = cut, crosswalk_rows = crosswalk,
+      backend = backend, bundle = list(run_directory = ref$store,
+        manifest = list(schema_version = 5L, cut = list(result_high_water_mark = 2L, fact_high_water_mark = 5L)))),
+    pairwise_batch_source_manifest = function(...) list(manifest = source),
+    pairwise_verify_native_batch_manifest = function(...) invisible(NULL),
+    pairwise_verify_native_batch_crosswalk = function(...) invisible(NULL),
+    pairwise_batch_jsonl = function(bundle, name, research_path = NULL, project = identity) {
+      lapply(audit_files[[name]], project)
+    },
+    pairwise_read_terminal_outcomes = function(...) list(provider = "gemini", rows = list(c(
+      links[[4L]][c("attempt_id", "request_uid", "member_key")],
+      list(outcome = "provider_error", provider_code = 13L)))),
+    run_backend_process = function(executable, args, ...) {
+      expect_identical(args, "--capabilities")
+      list(status = 0L, stdout = '["batch-retry-request-uid-file-v1"]')
+    },
+    pairwise_study_gemini_retry_inspection = function(...) {
+      inspected <<- inspected + 1L
+      tibble::tibble(request_uid = "request-4", reason = "provider_candidate", eligible = TRUE, dispatch_ready = FALSE)
+    }
+  )
+  expect_message(report <- inspect_pairwise_batch(pairs, ref, quiet = FALSE),
+                 "Terminal jobs without verified member outcomes total 1 and affect 2 physical attempts", fixed = TRUE)
+  expect_identical(report$result_cut, cut)
+  expect_identical(report$attempts$outcome, c("terminal_job_failure", "terminal_job_failure", "successful",
+    "terminal_failure", "pending", "incomplete_collection", "uncertain_acceptance", "unresolved"))
+  expect_identical(report$attempts$job_error_code, c(1L, 1L, rep(NA_integer_, 6L)))
+  expect_identical(report$attempts$provider_code, c(rep(NA_integer_, 3L), 13L, rep(NA_integer_, 4L)))
+  expect_true(all(is.na(report$attempts$normalized_outcome[1:2])))
+  expect_true(all(is.na(report$attempts$retry_candidate[1:2])))
+  expect_true(report$attempts$retry_candidate[[4L]])
+  expect_false(any(report$attempts$retry_eligible))
+  expect_identical(report$attempts$retry_reason[1:2], rep("job_failed_without_verified_member_outcome", 2L))
+  expect_identical(report$attempts$retry_reason[[4L]], "provider_qualification_required")
+  expect_identical(report$comparisons$job_error_code, report$attempts$job_error_code)
+  expect_identical(report$comparisons$status[1:4], c("missing", "missing", "accepted", "errored"))
+  expect_identical(report$comparisons$winner_id, c(NA_character_, NA_character_, "001", rep(NA_character_, 5L)))
+  expect_identical(report$comparisons$admitted, seq_len(8L) == 3L)
+  expect_identical(as.list(report$counts), list(physical_attempts = 8L, successful = 1L, failed = 1L,
+    terminal_job_failures = 1L, terminal_job_affected_attempts = 2L, unresolved = 4L, pending = 1L,
+    incomplete_collection = 1L, missing_result = 0L, uncertain_acceptance = 1L,
+    unverified_or_disputed = 1L, retry_eligible = 0L, eligibility_unavailable = 0L))
+  expect_error(retry_pairwise_batch(ref, cut, pair_uids = pairs$pair_uid[[1L]]),
+               "Gemini Developer retry dispatch awaits provider qualification", class = "pairwisellm_invalid_spec")
+  expect_identical(inspected, 1L)
 })
