@@ -95,7 +95,15 @@ switch(phase,
     run <- readRDS("batch-run.rds")
     partial <- collect_pairwise_batch(run$reference, advance_waves = FALSE, wait_seconds = 7,
                                      progress = FALSE)
-    stopifnot(partial$data$batch$jobs == 2L, partial$data$batch$accepted_jobs == 1L)
+    stopifnot(partial$data$batch$jobs == 2L, partial$data$batch$accepted_jobs == 1L,
+              partial$data$batch$missing_members == 2L, !is.null(partial$result_cut))
+    cut <- import_pairwise_batch_results(run$pairs, reference = run$reference,
+      result_cut = partial$result_cut, executable = Sys.getenv("PACKAGE_E_MANAGED_TEST_CONSOLE"))
+    admitted <- cut$scientific$status == "accepted"
+    stopifnot(identical(cut$scientific$pair_uid, run$pairs$pair_uid),
+              identical(admitted, c(TRUE, TRUE, FALSE, FALSE)),
+              !cut$provenance$scientific_complete,
+              all(is.na(cut$scientific$winner_id[!admitted])))
   },
   `batch-advance` = {
     run <- readRDS("batch-run.rds")
@@ -110,10 +118,18 @@ switch(phase,
     cut <- import_pairwise_batch_results(run$pairs, reference = run$reference,
                                         result_cut = readRDS("batch-cut.rds"))
     usage <- pairwise_request_usage(cut)
+    # The synthetic response names position one. Reversals must map it to the
+    # first presented item, even though the written schedule uses original IDs.
+    expected_winners <- vapply(run$pairs$presented_order, `[[`, character(1L), 1L)
     stopifnot(identical(cut$scientific$pair_uid, run$pairs$pair_uid),
               identical(cut$scientific$is_reversal, run$pairs$is_reversal),
               nrow(cut$scientific) == 4L, all(cut$scientific$status == "accepted"),
-              nrow(usage) == 4L, !anyNA(usage$observation_id), !anyDuplicated(usage$attempt_id))
+              identical(cut$scientific$winner_id, expected_winners),
+              all(cut$scientific$winner_pos == 1L),
+              all(is.na(cut$scientific$p_left)), all(is.na(cut$scientific$p_right)),
+              nrow(usage) == 4L, !anyNA(usage$observation_id), !anyDuplicated(usage$attempt_id),
+              setequal(usage$attempt_id, cut$scientific$attempt_id),
+              all(usage$input_tokens == 7), all(usage$output_tokens == 3))
   },
   stop("Unknown managed CI phase: ", phase)
 )

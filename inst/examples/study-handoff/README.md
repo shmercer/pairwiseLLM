@@ -71,10 +71,11 @@ If JudgmentLLM reports a sealed cut ID, use it as `cut_id` in
 separate export directory.
 
 Keep the original store, inputs, saved configuration and reference files in
-place. If the local preparation reply was lost, run the first call below. It
-requires proof of the original preparation and of a clean pre-dispatch state.
-Discovery and this recovery call alone send no work. When the original seal is
-already saved, use `pairwise_decisions_status(ref)` for offline inspection.
+place. If the preparation seal is already saved, call
+`pairwise_decisions_status(ref)` for offline inspection. If the local
+preparation reply was lost before the seal was saved, use
+`recover_pairwise_decisions_run(ref)` instead. It requires proof of the original
+preparation and of a clean pre-dispatch state. Both checks are local.
 
 ```r
 library(pairwiseLLM)
@@ -190,10 +191,11 @@ For a fresh session, load `saved` as above, read `cut <- readRDS(file.path(study
 
 ## Study Batch with OpenAI, Anthropic or Gemini Developer
 
-Use the common reviewed JudgmentLLM study Batch wheel. Restart R and run
-`pairwiseLLM::check_setup(details = TRUE)`. Its build roles should include
-`comparative_study_batch`. The same installed console prepares and runs all
-three routes.
+Use the shared managed JudgmentLLM installation for a new study. Restart R
+and run `pairwiseLLM::check_setup(quiet = FALSE)` and
+`pairwiseLLM::pairwisellm_backend(managed = TRUE)`. The same reviewed console
+prepares and runs all three routes. For previously saved historical Batch
+runs, use the reviewed build selected for that preparation.
 
 Source [native-batch.R](native-batch.R) and call
 `prepare_native_comparisons("my-writing-study", "anthropic")` to seal four
