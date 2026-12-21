@@ -65,20 +65,29 @@ with the original run reference and saved digest.
 
 ### Recover or regenerate a managed publication
 
-If R loses the publication reply, copy the path printed after
-`Reserved managed export directory:` by `save_synthetic_study()`. In the
-same project, use that directory and the original saved run reference to
-recover the receipt. If you chose a different study folder, use it here.
+In the same RStudio project, run this setup for either recovery path. If you
+chose a different study folder, use it here.
 
 ```r
 library(pairwiseLLM)
 study_dir <- file.path(getwd(), "synthetic-writing-study")
 reference <- file.path(study_dir, "writing.decisions-run.json")
+stopifnot(file.exists(reference))
+```
+
+If R loses the publication reply, copy the path printed after
+`Reserved managed export directory:` by `save_synthetic_study()`. Use that
+directory to recover its receipt with the original saved run reference.
+
+```r
 reserved_destination <- readline("Paste the reserved managed export directory: ")
-stopifnot(file.exists(reference), dir.exists(reserved_destination))
+stopifnot(dir.exists(reserved_destination))
 cut <- recover_pairwise_decisions_result_cut(reference = reference,
                                              destination = reserved_destination)
 handoff_sha256 <- cut$provenance$handoff_sha256
+saveRDS(list(reference = reference, handoff_sha256 = handoff_sha256,
+             destination = cut$provenance$destination),
+        file.path(study_dir, "recovered-receipt.rds"))
 ```
 
 If publication instead reports that it could not complete and includes
@@ -96,6 +105,22 @@ cut <- publish_pairwise_decisions_result_cut(reference = reference,
                                               destination = fresh_destination,
                                               cut_id = sealed_cut_id)
 handoff_sha256 <- cut$provenance$handoff_sha256
+saveRDS(list(reference = reference, handoff_sha256 = handoff_sha256,
+             destination = cut$provenance$destination),
+        file.path(study_dir, "regenerated-cut.rds"))
+```
+
+In fresh R, open the reference file from the recovery path you used. This
+uses the export directory recorded by that path.
+
+```r
+library(pairwiseLLM)
+study_dir <- file.path(getwd(), "synthetic-writing-study")
+saved <- readRDS(file.path(study_dir, "recovered-receipt.rds"))
+# After sealed-cut regeneration, read "regenerated-cut.rds" instead.
+cut <- import_pairwise_decisions_result_cut(reference = saved$reference,
+                                            handoff_sha256 = saved$handoff_sha256,
+                                            destination = saved$destination)
 ```
 
 Keep the original store, inputs, saved configuration and reference files in
