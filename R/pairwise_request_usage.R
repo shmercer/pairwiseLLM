@@ -80,12 +80,12 @@ pairwise_request_usage <- function(imported) {
   for (key in c(pairwise_usage_counters, "semantics_version")) {
     out[[key]] <- field("usage", key, count, NA_real_)
   }
-  for (minutes in c("5m", "1h")) {
-    field <- paste0("cache_creation.ephemeral_", minutes, "_input_tokens")
-    out[[paste0("cache_write_", minutes, "_tokens")]] <- vapply(records, function(record) {
+  for (retention in c("5m", "1h")) {
+    field_name <- paste0("cache_creation.ephemeral_", retention, "_input_tokens")
+    out[[paste0("cache_write_", retention, "_tokens")]] <- vapply(records, function(record) {
       usage <- record[["usage"]]
       if (!identical(usage[["usage_source"]], "anthropic.messages.usage")) return(NA_real_)
-      rows <- Filter(function(row) identical(row[["field"]], field), usage[["breakdown"]])
+      rows <- Filter(function(row) identical(row[["field"]], field_name), usage[["breakdown"]])
       if (!length(rows)) return(NA_real_)
       value <- rows[[1L]][["value"]]
       if (length(rows) != 1L || !pairwise_batch_count(value) ||
