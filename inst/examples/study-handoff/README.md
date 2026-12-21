@@ -63,27 +63,56 @@ and exports retain all eight judgments and their criterion IDs. Managed runs
 keep the portable handoff in `cut-<handoff_sha256>/handoff`. Keep that folder
 with the original run reference and saved digest.
 
-If R loses the publication reply, retain the reserved export directory printed
-by the script. Recover that exact receipt with
-`recover_pairwise_decisions_result_cut(reference = reference, destination = reserved)`.
-If JudgmentLLM reports a sealed cut ID, use it as `cut_id` in
-`publish_pairwise_decisions_result_cut()` with the original reference and a
-separate export directory.
+### Recover or regenerate a managed publication
+
+If R loses the publication reply, copy the path printed after
+`Reserved managed export directory:` by `save_synthetic_study()`. In the
+same project, use that directory and the original saved run reference to
+recover the receipt. If you chose a different study folder, use it here.
+
+```r
+library(pairwiseLLM)
+study_dir <- file.path(getwd(), "synthetic-writing-study")
+reference <- file.path(study_dir, "writing.decisions-run.json")
+reserved_destination <- readline("Paste the reserved managed export directory: ")
+stopifnot(file.exists(reference), dir.exists(reserved_destination))
+cut <- recover_pairwise_decisions_result_cut(reference = reference,
+                                             destination = reserved_destination)
+handoff_sha256 <- cut$provenance$handoff_sha256
+```
+
+If publication instead reports that it could not complete and includes
+`cut_id = "..."`, copy the sealed cut ID from that message. Use the same
+original reference and choose a fresh export directory outside the active
+store. The sealed cut ID selects the snapshot to regenerate. Save the
+returned handoff digest with the new directory and the original reference
+for reopening.
+
+```r
+sealed_cut_id <- readline("Paste the reported sealed cut ID: ")
+fresh_destination <- file.path(study_dir, "recovered-cut")
+stopifnot(grepl("^[a-f0-9]{64}$", sealed_cut_id), !file.exists(fresh_destination))
+cut <- publish_pairwise_decisions_result_cut(reference = reference,
+                                              destination = fresh_destination,
+                                              cut_id = sealed_cut_id)
+handoff_sha256 <- cut$provenance$handoff_sha256
+```
 
 Keep the original store, inputs, saved configuration and reference files in
 place. If the preparation seal is already saved, call
-`pairwise_decisions_status(ref)` for offline inspection. If the local
+`pairwise_decisions_status(reference)` for offline inspection. If the local
 preparation reply was lost before the seal was saved, use
-`recover_pairwise_decisions_run(ref)` instead. It requires proof of the original
+`recover_pairwise_decisions_run(reference)` instead. It requires proof of the original
 preparation and of a clean pre-dispatch state. Both checks are local.
 
 ```r
 library(pairwiseLLM)
-ref <- "synthetic-writing-study/writing.decisions-run.json"
-pairwise_decisions_status(ref)
-# recover_pairwise_decisions_run(ref)  # Only for a missing preparation seal.
-# resume_pairwise_decisions_run(ref)   # Explicitly continue eligible original work.
-# cut <- save_synthetic_study()        # Save the outcomes after inspection.
+study_dir <- file.path(getwd(), "synthetic-writing-study")
+reference <- file.path(study_dir, "writing.decisions-run.json")
+pairwise_decisions_status(reference)
+# recover_pairwise_decisions_run(reference)  # Only for a missing preparation seal.
+# resume_pairwise_decisions_run(reference)   # Explicitly continue eligible original work.
+# cut <- save_synthetic_study(study_dir)      # Save the outcomes after inspection.
 ```
 
 If recovery cannot verify a clean original preparation, keep the saved

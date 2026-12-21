@@ -55,10 +55,13 @@ switch(phase,
     partial <- reopen(prior$digest, "partial")
     usage <- pairwise_request_usage(cut)
     retained <- cut$scientific[match(prior$admitted$attempt_id, cut$scientific$attempt_id), ]
+    expected_winners <- vapply(prior$schedule$presented_order, `[[`, character(1L), 2L)
     stopifnot(identical(partial$scientific, prior$science),
               identical(prior$admitted, retained),
               identical(cut$scientific$pair_uid, prior$schedule$pair_uid),
               identical(cut$scientific$presented_order, prior$schedule$presented_order),
+              all(cut$scientific$status == "accepted"), all(cut$scientific$winner_pos == 2L),
+              identical(cut$scientific$winner_id, expected_winners),
               nrow(usage) == nrow(prior$schedule), !anyDuplicated(usage$attempt_id),
               setequal(usage$attempt_id, cut$scientific$attempt_id))
     saveRDS(list(digest = cut$provenance$handoff_sha256, science = cut$scientific, usage = usage),
