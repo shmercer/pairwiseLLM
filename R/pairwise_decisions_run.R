@@ -264,6 +264,13 @@ pairwise_decisions_run_query <- function(backend, ref, command, extra = characte
   pairwise_batch_query(backend, command, args, ref$run_id, pairwise_decisions_run_error)
 }
 
+pairwise_decisions_reply_store_matches <- function(report, store) {
+  path <- report$artifacts[["store"]]
+  if (!pairwise_string(path)) return(FALSE)
+  if (.Platform$OS.type == "windows") path <- chartr("\\", "/", path)
+  identical(path, store)
+}
+
 pairwise_decisions_run_target <- function(ref, backend,
                                           status = pairwise_decisions_run_query(backend, ref, c("runs", "status"))) {
   paths <- status$artifacts

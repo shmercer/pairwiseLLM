@@ -55,7 +55,7 @@ run_pairwise_decisions <- function(spec, run_id, store, reference, executable = 
     pairwise_decisions_run_error("a new ordinary Decisions reference path")
   }
   identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"))
-  if (!identical(identity$artifacts[["store"]], intent$store) ||
+  if (!pairwise_decisions_reply_store_matches(identity, intent$store) ||
       !identical(identity$data[["preparation_identity_version"]], backend$schemas$decisions_preparation_identity) ||
       !pairwise_id(identity$data[["preparation_identity"]])) {
     pairwise_decisions_run_error("the pre-prepare identity")

@@ -135,7 +135,7 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
   if (managed) pairwise_initialize_managed_store(backend, intent$store)
   binding_args <- pairwise_decisions_prepare_binding_args(backend, intent, provider)
   identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"))
-  if (!identical(identity$artifacts[["store"]], intent$store) ||
+  if (!pairwise_decisions_reply_store_matches(identity, intent$store) ||
       !identical(identity$data[["preparation_identity_version"]], backend$schemas$decisions_preparation_identity) ||
       !pairwise_id(identity$data[["preparation_identity"]])) {
     pairwise_decisions_run_error("the pre-prepare identity")
@@ -270,7 +270,7 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
 pairwise_decisions_original_preparation_seal <- function(intent, backend) {
   proof <- pairwise_decisions_run_query(backend, intent, c("runs", "preparation-proof"),
     paste0("--preparation-identity=", intent$preparation_identity))
-  if (!identical(proof$artifacts[["store"]], intent$store) ||
+  if (!pairwise_decisions_reply_store_matches(proof, intent$store) ||
       !identical(proof$data[["preparation_proof_version"]], backend$schemas$decisions_preparation_proof) ||
       !identical(proof$data[["preparation_identity"]], intent$preparation_identity) ||
       !pairwise_sha256(proof$data[["source_manifest_sha256"]])) {
@@ -553,7 +553,7 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
 pairwise_decisions_preparation_seal <- function(report, ref, backend) {
   preparation <- report$data[["preparation"]]
   if (!identical(report$run_id, ref$run_id) ||
-      !identical(report$artifacts[["store"]], ref$store) ||
+      !pairwise_decisions_reply_store_matches(report, ref$store) ||
       !backend_json_object(preparation) ||
       !identical(preparation[["preparation_version"]], backend$schemas$decisions_preparation) ||
       !pairwise_sha256(preparation[["source_manifest_sha256"]])) {
