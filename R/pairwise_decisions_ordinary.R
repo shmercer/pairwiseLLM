@@ -245,7 +245,8 @@ pairwise_ordinary_decisions_status <- function(intent, backend, seal = NULL) {
   sealed <- identical(intent$schema_version, 2L)
   continuation <- if (sealed) "start" else "resume"
   if (!backend_json_object(saved) || !identical(saved$reference_version, 1L) ||
-      !pairwise_batch_same(saved, intent, c("run_id", "store")) ||
+      !identical(saved$run_id, intent$run_id) ||
+      !pairwise_decisions_original_path_matches(saved$store, intent$store) ||
       !identical(saved$mode, "live") || !identical(saved$continuation, continuation) ||
       !identical(saved$source_manifest_sha256, seal) ||
       !identical(report$data$task_kind, "pairwise") ||
@@ -270,8 +271,9 @@ pairwise_ordinary_decisions_status <- function(intent, backend, seal = NULL) {
       !pairwise_sha256(manifest$bound_start_identity_sha256))) fail()
   configuration <- Filter(function(x) identical(x$role, "configuration"), manifest$sources)
   if (length(configuration) != 1L || !identical(configuration[[1L]]$raw_sha256, intent$config_sha256) ||
-      (sealed && !identical(configuration[[1L]]$original_location,
-                            pairwise_ordinary_decisions_config_path(intent$reference)))) fail()
+      (sealed && !pairwise_decisions_original_path_matches(
+        configuration[[1L]]$original_location,
+        pairwise_ordinary_decisions_config_path(intent$reference)))) fail()
   sidecar <- paste0(intent$reference, ".interrupted")
   interrupted <- if (sealed) {
     isTRUE(pairwise_saved_run_interrupted(saved))

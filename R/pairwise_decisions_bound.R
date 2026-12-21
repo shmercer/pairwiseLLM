@@ -590,7 +590,7 @@ pairwise_decisions_verify_unstarted_preparation <- function(intent, target) {
   }
   config <- Filter(function(x) identical(x[["role"]], "configuration"), target$sources)
   if (length(config) != 1L || !identical(config[[1L]][["raw_sha256"]], intent$config_sha256) ||
-      !identical(config[[1L]][["original_location"]], intent$config) ||
+      !pairwise_decisions_original_path_matches(config[[1L]][["original_location"]], intent$config) ||
       !identical(target$source$schedule_sha256, intent$schedule_sha256) ||
       !(target$settings$execution$request_grouping[["mode"]] %in%
         if (pairwise_decisions_run_provider(intent) %in% c("typesafe", "gemini"))

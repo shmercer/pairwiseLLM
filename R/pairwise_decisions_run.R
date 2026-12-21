@@ -134,7 +134,9 @@ pairwise_decisions_run_cut <- function(ref, target) {
   schemas <- target$backend$schemas
   seal <- ref$source_manifest_sha256
   if (!is.null(target$backend$managed)) {
-    destination <- tempfile("pairwise-managed-cut-")
+    # Managed exports require a private local parent. The original store's
+    # parent already had to qualify, and this cut stays outside the catalog.
+    destination <- tempfile(".pairwise-managed-cut-", tmpdir = dirname(ref$store))
     on.exit(unlink(destination, recursive = TRUE))
     opened <- pairwise_publish_managed_decisions(ref, target$backend, destination)
     cut <- opened$cut
@@ -265,10 +267,13 @@ pairwise_decisions_run_query <- function(backend, ref, command, extra = characte
 }
 
 pairwise_decisions_reply_store_matches <- function(report, store) {
-  path <- report$artifacts[["store"]]
+  pairwise_decisions_original_path_matches(report$artifacts[["store"]], store)
+}
+
+pairwise_decisions_original_path_matches <- function(path, expected) {
   if (!pairwise_string(path)) return(FALSE)
   if (.Platform$OS.type == "windows") path <- chartr("\\", "/", path)
-  identical(path, store)
+  identical(path, expected)
 }
 
 pairwise_decisions_run_target <- function(ref, backend,
