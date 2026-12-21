@@ -8,7 +8,8 @@
 #' @param reference Path to a new `.decisions-run.json` reference, or the
 #'   original reference path when continuing.
 #' @param executable Installed console path. Omit for ordinary discovery.
-#' @param progress Show local progress on supported POSIX systems.
+#' @param progress Show advisory local progress on supported POSIX systems and
+#'   with the reviewed managed backend on Windows.
 #' @param timeout Positive local process deadline in seconds.
 #' @return Verified status for the saved preparation or execution.
 #' @details With a reviewed backend that supports sealed synthetic comparisons,

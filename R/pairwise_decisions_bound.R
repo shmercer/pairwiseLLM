@@ -23,9 +23,10 @@
 #' @param recover Set to `TRUE` to recover the original Gemini or current bound
 #'   Jev execution after a start was recorded. This can send eligible,
 #'   previously untouched requests from the original schedule and incur charges.
-#' @param progress For the current bound Jev build, `TRUE` shows lifecycle
-#'   messages and `FALSE` suppresses them. The default `NULL` shows them in
-#'   interactive R. The backend supplies start and finish events for this route.
+#' @param progress With the reviewed managed backend, `TRUE` shows advisory
+#'   local progress and `FALSE` suppresses it. The default `NULL` requests
+#'   progress in interactive R. The earlier bound Jev build reports start and
+#'   finish events on POSIX.
 #' @return Successful preparation and recovery return verified status, pairs,
 #'   occurrences and provenance, as in [recover_pairwise_decisions_run()].
 #'   A pre-proof intent with no reference returns local status diagnostics
@@ -327,7 +328,8 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
   if (isTRUE(progress) && !(jev_bound || managed)) {
     pairwise_config_error("progress", "lifecycle progress requires the current bound Jev build")
   }
-  stream <- (jev_bound || managed) && (isTRUE(progress) || (is.null(progress) && interactive()))
+  stream <- (managed || (jev_bound && .Platform$OS.type == "unix")) &&
+    (isTRUE(progress) || (is.null(progress) && interactive()))
   if (identical(provider, "openai") && !managed && !identical(ref$backend, read_backend_pin()$backend)) {
     pairwise_decisions_start_blocked("Paid start requires the current exact JudgmentLLM backend tuple.")
   }

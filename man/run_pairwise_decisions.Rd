@@ -31,7 +31,8 @@ independent scheduled pairs in a \code{.jsonl} file. Use
 \item{reference}{Path to a new \code{.decisions-run.json} reference, or the
 original reference path when continuing.}
 \item{executable}{Installed console path. Omit for ordinary discovery.}
-\item{progress}{Show local progress on supported POSIX systems.}
+\item{progress}{Show advisory local progress on supported POSIX systems and
+with the reviewed managed backend on Windows.}
 \item{timeout}{Positive local process deadline in seconds.}
 }
 \value{

@@ -2,7 +2,7 @@ pairwise_managed_backend_role <- "managed_study_backend"
 
 pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[pairwise_managed_backend_role]]) {
   process <- run_backend_process(backend$executable, c("installed-identity", "--managed", "--json"),
-                                 timeout = 5, max_output_bytes = 4096L)
+                                 timeout = 30, max_output_bytes = 4096L)
   report <- if (identical(process$status, 0L)) {
     tryCatch(parse_backend_control(process$stdout, "installed-identity"),
              pairwisellm_invalid_backend_control = function(e) NULL)
