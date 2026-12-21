@@ -69,8 +69,27 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
                                                   executable = NULL, reference = NULL) {
   if (!is.null(reference)) {
     ordinary <- pairwise_has_ordinary_decisions_reference(reference)
+    saved <- if (!ordinary) pairwise_decisions_read_run_ref(reference)
+    if (!ordinary && pairwise_managed_decisions_reference(saved, read_backend_pin())) {
+      if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) ||
+          !missing(schedule_file) || missing(destination) || !missing(source_quiescent)) {
+        pairwise_config_error("reference", "supply the original managed reference and a separate export directory")
+      }
+      backend <- pairwise_decisions_run_backend(saved, executable)
+      target <- pairwise_decisions_run_target(saved, backend)
+      opened <- pairwise_publish_managed_decisions(saved, backend, destination)
+      mapped <- pairwise_map_decisions_result_cut(opened, target$pairs, target$schedule,
+                                                 target$source, backend$schemas, saved)
+      pin <- read_backend_pin()[[pairwise_managed_backend_role]]
+      result <- pairwise_decisions_result_cut_value(mapped, opened, saved, target$source, backend, pin)
+      result$provenance$destination <- opened$cut$directory
+      if (!missing(reference_out)) {
+        pairwise_managed_cut_reference(reference_out, saved, opened)
+      }
+      return(result)
+    }
     if (!missing(run_id) || !missing(store) || (!ordinary && !missing(source_manifest_sha256)) ||
-        !missing(schedule_file) || !missing(destination) || !missing(source_quiescent)) {
+        !missing(schedule_file) || (!ordinary && !missing(destination)) || !missing(source_quiescent)) {
       pairwise_config_error("reference", "use only the original bound run reference for in-store publication")
     }
     if (ordinary) {
@@ -83,19 +102,27 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
       checked <- pairwise_ordinary_decisions_backend(executable, intent)
       target <- pairwise_ordinary_decisions_status(intent, checked$backend, seal)
       pairwise_ordinary_decisions_pair_source(target)
+      if (!is.null(checked$backend$managed)) {
+        if (missing(destination)) pairwise_config_error("destination", "use a separate managed export directory")
+        destination <- pairwise_external_decisions_destination(destination, intent$store)
+      } else if (!missing(destination)) {
+        pairwise_config_error("destination", "only managed synthetic Decisions uses a separate export directory")
+      }
+      output_args <- if (!missing(destination)) paste0("--destination=", destination)
       reply <- pairwise_decisions_run_query(checked$backend, target$status$reference,
-        c("results", "publish-decisions"), "--snapshot")
+        c("results", "publish-decisions"), c("--snapshot", output_args))
       digest <- reply$data$handoff_sha256
       if (!identical(reply$data$handoff_version, checked$pin$decisions_snapshot_version) ||
           !pairwise_sha256(digest)) pairwise_decisions_error("ordinary Decisions snapshot")
-      imported <- import_pairwise_decisions_result_cut(reference, digest, executable)
+      imported <- import_pairwise_decisions_result_cut(reference, digest, executable,
+        destination = if (!missing(destination)) destination)
       if (!identical(imported$provenance$source_manifest_sha256, seal) ||
           !pairwise_batch_json_same(imported$provenance$coverage, reply$data$coverage)) {
         pairwise_decisions_error("ordinary Decisions snapshot coverage")
       }
       return(imported)
     }
-    ref <- pairwise_decisions_read_run_ref(reference)
+    ref <- saved
     provider <- pairwise_decisions_run_provider(ref)
     if (!(identical(provider, "typesafe") ||
           (identical(provider, "gemini") &&

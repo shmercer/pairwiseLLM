@@ -9,6 +9,7 @@
 #' @param executable `NULL` to discover the console, or a single absolute or
 #'   explicit relative file path such as `./.venv/bin/judgmentllm`. On
 #'   Windows, select the installed console `.exe`.
+#' @param managed Require the exact shared managed wheel and native runtime.
 #' @return A list containing the resolved absolute `executable`, its checked
 #'   `version`, and the `schemas` supported by the integration pin.
 #' @details Install the reviewed wheel in a trusted local environment and
@@ -22,8 +23,12 @@
 #' @family installed backend
 #' @md
 #' @export
-pairwisellm_backend <- function(executable = NULL) {
-  check_installed_backend(executable, read_backend_pin())
+pairwisellm_backend <- function(executable = NULL, managed = FALSE) {
+  managed <- pairwise_value(managed, "logical", "managed")
+  pin <- read_backend_pin()
+  backend <- check_installed_backend(executable, pin)
+  if (managed) backend$managed <- pairwise_verify_managed_backend(backend, pin[[pairwise_managed_backend_role]])
+  backend
 }
 
 check_installed_backend <- function(executable, pin) {
@@ -76,7 +81,11 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
       expected_payload_sha256 = digests, observed_payload_sha256 = observed
     ))
   }
-  list(backend = backend, identity = data, pin = expected[[selected]])
+  selected_pin <- expected[[selected]]
+  if (!is.null(selected_pin$managed_installation_version)) {
+    backend$managed <- pairwise_verify_managed_backend(backend, selected_pin)
+  }
+  list(backend = backend, identity = data, pin = selected_pin)
 }
 
 probe_backend_identity <- function(executable, include_unknown = FALSE) {

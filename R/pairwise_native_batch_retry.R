@@ -352,7 +352,7 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   operation <- if (anthropic) "pairwise-anthropic-expiration-retry-v1" else "pairwise-openai-wave-retry-v1"
   identity <- list(operation, ref$run_id, ref$source_manifest_sha256, result_cut$bundle_id, as.list(request_uids))
   retry_id <- paste0(openssl::sha256(charToRaw(pairwise_encode_json(identity))))
-  if (anthropic && identical(manifest$capture, "minimal")) {
+  if ((anthropic || !is.null(backend$managed)) && identical(manifest$capture, "minimal")) {
     args <- c(args, paste0("--config=", file.path(ref$store, "pairwise-batch-config.json")))
   }
   args <- c("batch", "retry", args, paste0("--retry-id=", retry_id))

@@ -161,6 +161,7 @@ Collate:
     'gemini_params.R'
     'httr2_retry.R'
     'judgmentllm_backend.R'
+    'judgmentllm_managed.R'
     'link_contract.R'
     'link_coordinates.R'
     'link_fixed_shape.R'

@@ -8,7 +8,8 @@ import_pairwise_decisions_result_cut(
   reference,
   handoff_sha256 = NULL,
   executable = NULL,
-  reference_out = NULL
+  reference_out = NULL,
+  destination = NULL
 )
 }
 \arguments{
@@ -33,6 +34,8 @@ With \code{NULL}, use the usual \code{\link[=pairwisellm_backend]{pairwisellm_ba
 \item{reference_out}{Optional new file in an existing directory outside the
 original execution store. Save the verified result reference there after
 importing the selected cut.}
+
+\item{destination}{Separate directory holding a managed Decisions export.}
 }
 \value{
 The \code{mapping_version}, \code{provenance}, \code{audit}, \code{scientific}, and

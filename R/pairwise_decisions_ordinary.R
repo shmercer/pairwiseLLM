@@ -43,6 +43,7 @@ run_pairwise_decisions <- function(spec, run_id, store, reference, executable = 
     pairwise_config_error("reference", "choose a new .decisions-run.json file in its original directory")
   }
   backend <- checked$backend
+  if (!is.null(backend$managed)) pairwise_initialize_managed_store(backend, store)
   config <- pairwise_ordinary_decisions_config_path(reference)
   write_pairwise_spec(spec, config)
   intent <- list(kind = "pairwise_ordinary_decisions_run", schema_version = 2L,
@@ -148,7 +149,7 @@ pairwise_start_ordinary_decisions <- function(intent, backend, target, progress,
         !identical(pairwise_decisions_file_sha(config), intent$config_sha256)) {
       pairwise_decisions_run_error("the unchanged configuration beside the saved reference")
     }
-    stream <- progress && .Platform$OS.type == "unix"
+    stream <- progress && (.Platform$OS.type == "unix" || !is.null(backend$managed))
     args <- c("runs", "start", pairwise_native_batch_args(intent),
       paste0("--preparation-seal=", seal), if (stream) "--decisions-progress")
     result <- pairwise_run_backend_operation(ref, backend$executable, args, timeout = timeout,
@@ -214,7 +215,7 @@ pairwise_has_ordinary_decisions_reference <- function(path) {
                      "pairwise_ordinary_decisions_run"), error = function(e) FALSE)
 }
 
-pairwise_read_ordinary_decisions <- function(reference) {
+pairwise_read_ordinary_decisions <- function(reference, portable = FALSE) {
   reference <- pairwise_path(reference, "reference")
   intent <- pairwise_decisions_read_manifest(reference, limit = 8192L)
   fields <- c("kind", "schema_version", "run_id", "store", "reference", "model",
@@ -228,7 +229,8 @@ pairwise_read_ordinary_decisions <- function(reference) {
       !identical(pairwise_saved_run_real_path(reference), reference) ||
       !pairwise_id(intent$run_id) || !pairwise_id(intent$model) ||
       !pairwise_sha256(intent$config_sha256) || !pairwise_sha256(intent$backend_payload_sha256) ||
-      !identical(pairwise_saved_run_real_path(intent$store), intent$store)) {
+      (!portable && !identical(pairwise_saved_run_real_path(intent$store), intent$store)) ||
+      (portable && !identical(pairwise_path(intent$store, "store"), intent$store))) {
     pairwise_decisions_run_error("the original ordinary Decisions reference and location")
   }
   intent
@@ -251,9 +253,9 @@ pairwise_ordinary_decisions_status <- function(intent, backend, seal = NULL) {
       !identical(report$data$model, intent$model) || is.null(report$run_status)) fail()
   directory <- pairwise_decisions_run_directory(intent$store, intent$run_id)
   path <- paste0(directory, "/manifest.json")
-  if (!identical(report$artifacts$store, intent$store) ||
-      !identical(report$artifacts$run_directory, directory) ||
-      !identical(report$artifacts$manifest, path) ||
+  if (!identical(pairwise_path(report$artifacts$store, "store"), intent$store) ||
+      !identical(pairwise_path(report$artifacts$run_directory, "run_directory"), directory) ||
+      !identical(pairwise_path(report$artifacts$manifest, "manifest"), path) ||
       !identical(pairwise_saved_run_real_path(path), path)) fail()
   manifest <- pairwise_decisions_read_manifest(path, seal)
   if (!identical(manifest$run_id, intent$run_id) ||
@@ -275,7 +277,7 @@ pairwise_ordinary_decisions_status <- function(intent, backend, seal = NULL) {
     isTRUE(pairwise_saved_run_interrupted(saved))
   } else tryCatch(identical(pairwise_decisions_read_manifest(sidecar, limit = 8192L), intent),
                   error = function(e) FALSE)
-  list(report = report, manifest = manifest, directory = directory,
+  list(report = report, manifest = manifest, directory = directory, managed = !is.null(backend$managed),
        status = list(reference = saved, run_status = report$run_status, data = report$data,
                      interrupted = interrupted, reference_path = intent$reference))
 }
@@ -307,7 +309,9 @@ pairwise_ordinary_decisions_schedule <- function(target) {
       !identical(source$raw_sha256, artifact$sha256) || !pairwise_batch_count(artifact$byte_length) ||
       artifact$byte_length > 16L * 1024L * 1024L ||
       !identical(artifact$relative_path, pairwise_decisions_object_path(artifact$sha256))) fail()
-  path <- paste0(target$directory, "/", artifact$relative_path)
+  path <- if (isTRUE(target$managed)) {
+    pairwise_path(source$original_location, "pairs")
+  } else paste0(target$directory, "/", artifact$relative_path)
   if (!identical(pairwise_saved_run_real_path(path), path)) fail()
   text <- pairwise_decisions_checked_text(path, artifact, fail)
   if (!validUTF8(text)) fail()
@@ -342,14 +346,21 @@ pairwise_ordinary_decisions_schedule <- function(target) {
     normalized_schedule_sha256 = pairwise_batch_schedule_commitment(schedule$wires)$sha256))
 }
 
-pairwise_read_ordinary_decisions_cut <- function(reference, digest, executable) {
+pairwise_read_ordinary_decisions_cut <- function(reference, digest, executable, destination = NULL) {
   if (!pairwise_sha256(digest)) pairwise_config_error("handoff_sha256", "supply the exact saved cut digest")
-  intent <- pairwise_read_ordinary_decisions(reference)
+  intent <- pairwise_read_ordinary_decisions(reference, portable = !is.null(destination))
   checked <- pairwise_ordinary_decisions_backend(executable, intent)
   backend <- checked$backend
-  opened <- pairwise_decisions_run_query(backend, intent, c("results", "open-decisions"),
-                                        paste0("--handoff-sha256=", digest))
-  directory <- pairwise_decisions_run_directory(intent$store, intent$run_id)
+  portable <- !is.null(backend$managed)
+  if (portable && is.null(destination)) pairwise_config_error("destination", "use the saved separate export directory")
+  if (!portable && !is.null(destination)) pairwise_config_error("destination", "only managed synthetic Decisions uses a separate export directory")
+  coordinates <- if (portable) {
+    destination <- pairwise_base_dir(destination)
+    c(paste0("--run=", intent$run_id), paste0("--destination=", destination), "--json")
+  } else pairwise_native_batch_args(intent)
+  opened <- pairwise_batch_query(backend, c("results", "open-decisions"),
+    c(coordinates, paste0("--handoff-sha256=", digest)), intent$run_id, pairwise_decisions_run_error)
+  directory <- destination %||% pairwise_decisions_run_directory(intent$store, intent$run_id)
   path <- pairwise_decisions_handoff_reply(opened, directory, digest, checked$pin$decisions_snapshot_version)
   if (!identical(pairwise_saved_run_real_path(path), path)) pairwise_decisions_error("ordinary Decisions handoff")
   receipt <- pairwise_decisions_read_manifest(path, digest, limit = 16384L)
@@ -357,8 +368,21 @@ pairwise_read_ordinary_decisions_cut <- function(reference, digest, executable) 
       !identical(receipt$handoff_version, checked$pin$decisions_snapshot_version) ||
       !pairwise_sha256(receipt$source_manifest_sha256)) pairwise_decisions_error("ordinary Decisions handoff")
   seal <- pairwise_saved_ordinary_decisions_seal(intent, receipt$source_manifest_sha256)
-  target <- pairwise_ordinary_decisions_status(intent, backend, seal)
-  ref <- target$status$reference
+  if (portable) {
+    manifest <- pairwise_decisions_read_manifest(
+      file.path(directory, pairwise_decisions_object_path(seal)), seal, limit = 1024L * 1024L)
+    if (!identical(manifest$run_id, intent$run_id) ||
+        !identical(manifest$preparation_identity, intent$preparation_identity) ||
+        !identical(manifest$task_kind, "pairwise") || !identical(manifest$generation$provider, "mock") ||
+        !identical(manifest$generation$endpoint, "synthetic") || !identical(manifest$generation$model, intent$model)) {
+      pairwise_decisions_error("managed synthetic Decisions preparation")
+    }
+    target <- list(manifest = manifest, directory = directory, managed = TRUE)
+    ref <- list(run_id = intent$run_id, store = intent$store, source_manifest_sha256 = seal)
+  } else {
+    target <- pairwise_ordinary_decisions_status(intent, backend, seal)
+    ref <- target$status$reference
+  }
   verified <- pairwise_ordinary_decisions_schedule(target)
   pairs <- verified$pairs
   schedule <- verified$schedule
@@ -366,7 +390,7 @@ pairwise_read_ordinary_decisions_cut <- function(reference, digest, executable) 
   coverage <- NULL
   read <- function(kind) {
     reply <- pairwise_batch_query(backend, c("results", "read-decisions"),
-      c(pairwise_native_batch_args(ref), paste0("--handoff-sha256=", digest),
+      c(coordinates, paste0("--handoff-sha256=", digest),
         paste0("--kind=", kind), "--max-response-bytes=16777216"), ref$run_id,
       envelope_command = "results")
     data <- reply$data
@@ -397,6 +421,6 @@ pairwise_read_ordinary_decisions_cut <- function(reference, digest, executable) 
   list(mapping_version = 1L, provenance = list(run_id = ref$run_id, store = ref$store,
     manifest = list(totals = list(logical_tasks = coverage$planned_assessments)),
     source = source, source_manifest_sha256 = ref$source_manifest_sha256,
-    handoff_sha256 = digest, cut_complete = mapped$cut_complete, coverage = coverage,
+    handoff_sha256 = digest, destination = destination, cut_complete = mapped$cut_complete, coverage = coverage,
     synthetic = TRUE), audit = mapped$audit, scientific = mapped$scientific, model = mapped$model)
 }

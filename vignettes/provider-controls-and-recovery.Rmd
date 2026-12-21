@@ -315,6 +315,20 @@ ID, and inspect both probabilities alongside the selected winner.
 
 ## Batch recovery
 
+For new managed studies, select the exact shared backend with
+`pairwisellm_backend(executable = console, managed = TRUE)`. Use the same
+console in rubricLLM. Keep the saved reference and original active store on
+a qualified local filesystem in a private directory owned by your account.
+Use `collect_pairwise_batch()` to retrieve accepted jobs. Advance waves or
+start eligible retry explicitly through the controls for the original saved
+reference. Gemini Developer provides terminal retry evidence for inspection.
+
+Managed Decisions references also support local stop with
+`stop_pairwise_decisions_run()`. Publish a portable scientific cut with
+`publish_pairwise_decisions_result_cut(reference = reference, destination = destination)`.
+Keep the saved reference and original schedule alongside the separate export
+for verified offline analysis. A portable cut cannot start provider work.
+
 Batch workflows separate local request creation, remote submission, polling, download, and parsing.
 Keep the provider job ID, input JSONL, downloaded output/error files, and parser results together.
 The multi-batch helpers write `jobs_registry.csv`; after interruption, use
