@@ -37,6 +37,14 @@ pairwise_initialize_managed_store <- function(backend, store) {
   }
 }
 
+pairwise_managed_decisions_source <- function(source, manifest, provider) {
+  source$mode <- manifest$execution$mode
+  source$bound_jev <- identical(provider, "typesafe")
+  source$bound_gemini <- identical(provider, "gemini")
+  source$independent <- identical(manifest$execution$request_grouping$mode, "single")
+  source
+}
+
 
 pairwise_publish_managed_decisions <- function(ref, backend, destination) {
   destination <- pairwise_external_decisions_destination(destination, ref$store)

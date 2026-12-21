@@ -328,6 +328,7 @@ pairwise_decisions_run_target <- function(ref, backend,
   schedule <- pairwise_grouped_decisions_schedule(pairs)
   source <- pairwise_decisions_schedule_source(m, schedule, ref$store, ref$schedule_file)
   pairwise_decisions_check_run_seals(ref, m, source)
+  if (!is.null(backend$managed)) source <- pairwise_managed_decisions_source(source, m, provider)
   list(backend = backend, directory = directory, status = status,
        settings = m[c("configuration_sha256", "generation", "execution", "capture", "allow_ties")],
        pairs = pairs, schedule = schedule, source = source, sources = m$sources)
