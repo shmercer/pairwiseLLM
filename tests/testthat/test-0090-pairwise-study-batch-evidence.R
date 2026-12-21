@@ -483,7 +483,52 @@ test_that("common OpenAI and Messages previews verify offline cache metadata", {
     expect_identical(entry$batch_choice$original_order, as.list(pairs$original_order[[2L]]))
     expect_identical(entry$batch_choice$presented_order, as.list(pairs$presented_order[[2L]]))
     expect_identical(entry$cache$prefixes[[1L]]$matching_requests, 4L)
-    expect_error(prepare_pairwise_batch(spec, pairs, "explicit", file.path(root, provider)),
-                 class = "pairwisellm_invalid_spec")
+    prepared <- prepare_pairwise_batch(spec, pairs, "explicit", file.path(root, provider),
+                                       max_job_requests = 2L)
+    expect_identical(prepared$data$batch$accepted_jobs, 0L)
+    expect_identical(prepared$data$batch$jobs, 2L)
+    reopened <- pairwise_batch_status(prepared$reference)
+    expect_identical(reopened$data$source_manifest_sha256, prepared$reference$source_manifest_sha256)
+    expect_error(submit_pairwise_batch(prepared$reference), "Provider operations require separate qualification")
+
+    spec$execution$cache_policy <- "off"
+    spec$prompt$cache_breakpoints <- NULL
+    ordinary <- preview_pairwise(spec, pairs$pair_uid[[2L]], prepared = TRUE)
+    ordinary_entry <- ordinary$data$requests[[1L]]
+    expect_null(ordinary_entry$cache)
+    expect_identical(ordinary_entry$body, jsonlite::parse_json(ordinary_entry$payload_text))
+    if (provider == "openai") {
+      expect_identical(ordinary_entry$body$prompt_cache_options, list(mode = "explicit"))
+      expect_null(ordinary_entry$body$input[[1L]]$content[[1L]]$prompt_cache_breakpoint)
+    }
+    expect_identical(ordinary_entry$batch_choice$presented_order, as.list(pairs$presented_order[[2L]]))
   }
+})
+
+
+test_that("a terminal Gemini job without a File remains distinct from member failure or an uncertain send", {
+  ids <- c("job-failed", "job-cancelled", "job-source", "job-running", "job-unknown")
+  key <- strrep("a", 64L)
+  link <- function(id, i) list(attempt_id = paste0("attempt-", i), request_uid = paste0("request-", i),
+    pair_uid = paste0("pair-", i), member_key = paste0(key, i), shard_id = id,
+    attempt_number = 1L, task_id = paste0("task-", i))
+  links <- Map(link, ids, seq_along(ids))
+  jobs <- lapply(ids, function(id) list(preparation = list(shard_id = id),
+    submission_id = if (id != "job-unknown") id))
+  fact <- function(i, state, output = NULL) list(schema_version = 1L, fact_seq = i,
+    kind = "status", entity_id = ids[[i]], receipt_sha256 = key,
+    record = list(record_type = "gemini_study_batch_job_v1", submission_id = ids[[i]],
+                  state = state, output_file_id = output))
+  fixture <- list(crosswalk = links, audit = list(
+    members = lapply(links, function(x) list(preparation = x, result_ids = list())),
+    jobs = jobs,
+    controls = list(fact(1L, "failed"), fact(2L, "cancelled"),
+                    fact(3L, "failed", "output-file"), fact(4L, "running")),
+    results = tibble::tibble(attempt_id = character(), disposition = character(), record = list())),
+    provenance = list(manifest = list(schema_version = 5L, cut = list(fact_high_water_mark = 4L))))
+  sends <- list(list(shard_id = "job-unknown", kind = "create", outcome = "unresolved"))
+  report <- pairwise_study_attempt_outcomes(fixture, sends, tempdir())
+  expect_identical(report$outcome, c("terminal_job_failure", "terminal_job_failure",
+    "incomplete_collection", "pending", "uncertain_acceptance"))
+  expect_true(all(is.na(report$normalized_outcome)))
 })

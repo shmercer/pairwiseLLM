@@ -17,7 +17,9 @@
 #'   A terminal failure has a verified unsuccessful result. Pending work
 #'   includes waiting jobs and accepted jobs without terminal evidence.
 #'   Incomplete collection means a terminal job lacks its verified member
-#'   outcome. A missing result requires an exhausted original source that
+#'   outcome even though a source may be available. A verified Gemini terminal
+#'   job with no output File has outcome `terminal_job_failure`. Its individual
+#'   member outcomes remain unknown. A missing result requires an exhausted original source that
 #'   establishes absence. An unresolved send has a durable operation without
 #'   a verified acceptance. Conflicts and invalid evidence stay unresolved.
 #'   Earlier named cuts retain their own execution evidence. Retry eligibility
@@ -78,13 +80,15 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
       pairwise_config_error("original_cut", "supply the saved original result cut")
     }
   }
-  verified <- attempts$outcome %in% c("successful", "terminal_failure")
+  verified <- attempts$outcome %in% c("successful", "terminal_failure", "terminal_job_failure")
   attempts$retry_candidate <- ifelse(!initial | attempts$outcome == "successful", FALSE, NA)
   attempts$retry_eligible <- if (gemini) rep(FALSE, nrow(attempts)) else rep(NA, nrow(attempts))
   attempts$retry_reason <- ifelse(!initial, "follow_up_attempt",
     ifelse(attempts$outcome == "successful", "successful",
            if (is.null(inspect_cut)) "original_cut_required" else "awaiting_verified_original_settlement"))
   attempts$retry_eligible[!initial | attempts$outcome == "successful"] <- FALSE
+  failed_job <- attempts$outcome == "terminal_job_failure"
+  attempts$retry_reason[initial & failed_job] <- "job_failed_without_verified_member_outcome"
   attempts$retry_reason_basis <- rep("saved_cut", nrow(attempts))
   target <- which(initial & attempts$outcome == "terminal_failure")
   eligibility <- if (!is.null(inspect_cut) && length(target)) {
@@ -129,10 +133,12 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
   comparisons$latest_request_uid <- attempts$request_uid[latest]
   comparisons$latest_attempt_id <- attempts$attempt_id[latest]
   comparisons$execution_outcome <- attempts$outcome[latest]
+  comparisons$job_state <- (attempts[["job_state"]] %||% rep(NA_character_, nrow(attempts)))[latest]
   comparisons$admitted <- comparisons$pair_uid %in% imported$model$pair_uid
   counts <- tibble::tibble(
     physical_attempts = nrow(attempts), successful = sum(attempts$outcome == "successful"),
-    failed = sum(attempts$outcome == "terminal_failure"), unresolved = sum(!verified),
+    failed = sum(attempts$outcome %in% c("terminal_failure", "terminal_job_failure")),
+    terminal_job_failures = sum(failed_job), unresolved = sum(!verified),
     retry_eligible = sum(attempts$retry_eligible %in% TRUE),
     eligibility_unavailable = sum(initial & is.na(attempts$retry_eligible)))
   if (!quiet) {
@@ -158,8 +164,8 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory, leg
     pairwise_id(x$record$submission_id) &&
     isTRUE(x$record$state %in% c("running", "completed", "failed", "cancelled")), records)
   statuses <- rev(statuses)
-  state <- ids(statuses, function(x) x$record$state)[match(submissions,
-    ids(statuses, function(x) x$record$submission_id))]
+  matching_status <- match(submissions, ids(statuses, function(x) x$record$submission_id))
+  state <- ids(statuses, function(x) x$record$state)[matching_status]
   exhausted <- Filter(function(x) identical(x$kind, "cursor") &&
     isTRUE(x$record$exhausted) && pairwise_id(x$record$submission_id), records)
   withheld <- Filter(function(x) identical(x$kind, "withheld"), records)
@@ -194,6 +200,16 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory, leg
   outcomes <- rep("pending", length(links))
   outcomes[uncertain] <- "uncertain_acceptance"
   outcomes[state %in% c("completed", "failed", "cancelled")] <- "incomplete_collection"
+  if (identical(schema, 5L)) {
+    no_file <- vapply(statuses, function(row) {
+      record <- row$record
+      identical(record$record_type, "gemini_study_batch_job_v1") &&
+        !any(vapply(record[c("output_file_id", "error_file_id", "output_file", "results_url")],
+                    pairwise_id, logical(1L)))
+    }, logical(1L))
+    job_failed <- state %in% c("failed", "cancelled") & no_file[matching_status] %in% TRUE
+    outcomes[job_failed] <- "terminal_job_failure"
+  }
   outcomes[at_eof] <- "missing_result"
   outcomes[ids(links, function(x) x$member_key) %in% withheld_ids] <-
     "incomplete_collection"
@@ -221,6 +237,7 @@ pairwise_study_attempt_outcomes <- function(imported, operations, directory, leg
     }
   }
   labels <- c(successful = "Verified comparative result", terminal_failure = "Verified unsuccessful result",
+    terminal_job_failure = "Verified terminal job without a result File or member outcome",
     pending = "Awaiting execution or a verified terminal status", uncertain_acceptance = "Operation has no verified acceptance",
     incomplete_collection = "Terminal job with an incomplete local result", missing_result = "Verified source ended without this result",
     unresolved = "Member evidence is incomplete, invalid or disputed")

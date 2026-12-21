@@ -233,9 +233,17 @@ pairwise_decisions_gemini_pin_matches <- function(ref, pin) {
        identical(ref[["backend"]], pin$gemini_comparative_decisions_independent))
 }
 
+pairwise_managed_decisions_role <- function(ref, pin) {
+  if (!pairwise_string(ref[["provider"]]) || !ref$provider %in% c("openai", "gemini", "typesafe")) {
+    return(NULL)
+  }
+  roles <- intersect(pairwise_managed_backend_roles, names(pin))
+  matches <- roles[vapply(pin[roles], identical, logical(1L), y = ref$backend)]
+  if (length(matches) == 1L) matches[[1L]]
+}
+
 pairwise_managed_decisions_reference <- function(ref, pin) {
-  pairwise_string(ref[["provider"]]) && ref$provider %in% c("openai", "gemini", "typesafe") &&
-    identical(ref$backend, pin[[pairwise_managed_backend_role]])
+  !is.null(pairwise_managed_decisions_role(ref, pin))
 }
 
 pairwise_decisions_run_provider <- function(ref) {
@@ -247,8 +255,9 @@ pairwise_decisions_run_provider <- function(ref) {
 pairwise_decisions_run_backend <- function(ref, executable) {
   provider <- pairwise_decisions_run_provider(ref)
   pin <- read_backend_pin()
-  if (pairwise_managed_decisions_reference(ref, pin)) {
-    return(pairwise_check_backend_identity(executable, pin, pairwise_managed_backend_role,
+  managed_role <- pairwise_managed_decisions_role(ref, pin)
+  if (!is.null(managed_role)) {
+    return(pairwise_check_backend_identity(executable, pin, managed_role,
       "managed comparative Decisions", "pairwisellm_decisions_backend")$backend)
   }
   if (identical(provider, "openai")) return(pairwisellm_backend(executable))

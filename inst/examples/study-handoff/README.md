@@ -305,7 +305,10 @@ After the original jobs settle, use `retry_pairwise_batch(s$reference, cut,
 inspect = TRUE)` to see verified retry eligibility. On OpenAI or Anthropic,
 save the original cut and the exact `pair_uid` selection before calling
 `retry_pairwise_batch(s$reference, cut, pair_uids = selected, wait_seconds = 120)`.
-Omit `pair_uids` for all eligible occurrences. Repeat the same call with the
+An explicit empty vector is rejected locally. Omit `pair_uids` only when you
+intend to retry all eligible occurrences. Rehearse all and subset selections
+on different original runs. Save whether you used omission or exact IDs with
+the original cut. Repeat the same call with the
 saved selection to advance an authorized retry after a restart. Save its
 `cumulative_cut` separately and reopen it using the original preparation
 reference. Gemini Developer retry inspection is available. Dispatch awaits
@@ -341,6 +344,15 @@ using the same saved run. A terminal Gemini code 13 or 14 can be visible as a
 verified candidate while production retry remains gated. Any separately
 approved scoring run needs its own recorded design and provenance.
 
+The installed script's `export_native_comparisons()` opens a named cut, saves
+a portable research bundle and exports per-attempt records and usage. To read
+the original and cumulative cuts later, keep separate directories and the
+matching archive reference files. Use the installed script's
+`reopen_native_comparisons()` in a clean session. It calls the public
+`replay_pairwise_batch_results()` reader. Failed jobs without a
+verified File remain separate from verified failed members, pending jobs and
+unresolved submissions.
+
 The public audit exposes structured and screened codes where available.
 Provider message text can be unavailable. The diagnostic column describes the
 verified local state without copying raw provider text.
@@ -358,6 +370,8 @@ also accepts `anthropic_cache_ttl = "5m"` or `"1h"`.
 
 The preview verifies the original and presented IDs, exact prompt and payload,
 and committed cache prefixes. Matching counts describe the bounded preview.
-Only reported usage establishes cache activity or cost. Explicit-cache Batch
-preparation through the R execution interface remains gated. Gemini Developer
-selected-member retry remains production-gated.
+Only observed usage establishes cache activity. Prepare managed OpenAI and
+Anthropic explicit-cache runs locally with `prepare_native_comparisons(...,
+cache_policy = "explicit")`. Inspect the saved plan, exact preview and original
+status. Sending a cache-enabled run requires separate qualification. Gemini
+Developer selected-member retry remains production-gated.

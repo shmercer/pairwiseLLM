@@ -43,7 +43,9 @@ This reads verified local evidence without a provider credential.
 A terminal failure has a verified unsuccessful result. Pending work
 includes waiting jobs and accepted jobs without terminal evidence.
 Incomplete collection means a terminal job lacks its verified member
-outcome. A missing result requires an exhausted original source that
+outcome even though a source may be available. A verified Gemini terminal
+job with no output File has outcome \code{terminal_job_failure}. Its individual
+member outcomes remain unknown. A missing result requires an exhausted original source that
 establishes absence. An unresolved send has a durable operation without
 a verified acceptance. Conflicts and invalid evidence stay unresolved.
 Earlier named cuts retain their own execution evidence. Retry eligibility

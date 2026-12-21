@@ -1,5 +1,5 @@
 pairwise_study_batch_role <- "comparative_study_batch"
-pairwise_study_batch_roles <- c(pairwise_managed_backend_role, pairwise_study_batch_role, "comparative_study_batch_7669a86",
+pairwise_study_batch_roles <- c(pairwise_managed_backend_roles, pairwise_study_batch_role, "comparative_study_batch_7669a86",
                                 "comparative_study_batch_013fdc5")
 
 pairwise_saved_study_batch_role <- function(ref, pin) {
@@ -15,7 +15,7 @@ pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = N
   if (is.null(ref)) {
     executable <- find_backend_executable(executable)
     report <- probe_backend_identity(executable)
-    roles <- c(pairwise_managed_backend_role, role)
+    roles <- c(pairwise_managed_backend_roles, role)
     matches <- roles[vapply(pin[roles], function(candidate) {
       !is.null(candidate) && identical(report$data[["package_payload_sha256"]], candidate$package_payload_sha256)
     }, logical(1L))]
@@ -138,6 +138,13 @@ pairwise_verify_study_jobs <- function(report, manifest, links, offset = 0L) {
        data$batch$accepted_jobs > length(accepted) + data$batch$jobs - n)) fail()
 }
 
+pairwise_batch_require_qualified_cache <- function(manifest) {
+  if (identical(manifest$execution[["cache_policy"]], "explicit")) {
+    pairwise_config_error("reference",
+      "This explicit-cache Batch is prepared locally. Provider operations require separate qualification.")
+  }
+}
+
 pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
                                           wait_seconds = NULL, poll_interval_seconds = 30,
                                           deadline_seconds = NULL, max_result_rows = NULL,
@@ -147,6 +154,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   backend <- checked$backend
   target <- pairwise_study_batch_target(ref, backend)
   manifest <- target$manifest
+  pairwise_batch_require_qualified_cache(manifest)
   provider <- manifest$generation$provider
   if (!is.null(pairs)) pairwise_batch_verify_schedule(manifest, pairwise_batch_schedule(pairs))
   if (original_only && provider != "anthropic") {

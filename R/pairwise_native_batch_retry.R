@@ -229,6 +229,7 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   directory <- bundle$run_directory
   manifest <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)$manifest
   pairwise_verify_native_batch_manifest(manifest, ref$kind, waves = !anthropic && !study, study = study)
+  pairwise_batch_require_qualified_cache(manifest)
   if (!study && anthropic) {
     pairwise_verify_anthropic_batch_scope(manifest, wave_role)
   } else if (!study) {

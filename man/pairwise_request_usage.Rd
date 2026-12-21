@@ -31,7 +31,9 @@ Decisions usage already in memory. It makes no file or backend calls.
 Token counters are numeric. \code{NA} means unavailable and \code{0} is a reported
 zero. \code{total_tokens} is the reported total, which can be absent even when
 both input and output are present. Counter meanings and overlap depend on
-\code{usage_source} and \code{semantics_version}.
+\code{usage_source} and \code{semantics_version}. Messages write counters for the
+observed 5-minute and 1-hour classes are separate columns within the
+aggregate. Use them for pricing rather than adding them to the aggregate.
 
 \code{reported_cost} and \code{estimated_cost} are decimal amounts as character
 strings with separate currency columns. Missing amounts are \code{NA} and any

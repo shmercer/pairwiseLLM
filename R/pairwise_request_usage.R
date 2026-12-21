@@ -17,7 +17,9 @@
 #'   Token counters are numeric. `NA` means unavailable and `0` is a reported
 #'   zero. `total_tokens` is the reported total, which can be absent even when
 #'   both input and output are present. Counter meanings and overlap depend on
-#'   `usage_source` and `semantics_version`.
+#'   `usage_source` and `semantics_version`. Messages write counters for the
+#'   observed 5-minute and 1-hour classes are separate columns within the
+#'   aggregate. Use them for pricing rather than adding them to the aggregate.
 #'
 #'   `reported_cost` and `estimated_cost` are decimal amounts as character
 #'   strings with separate currency columns. Missing amounts are `NA` and any
@@ -69,16 +71,34 @@ pairwise_request_usage <- function(imported) {
     submission_id = field("identity", "submission_id"),
     observation_id = field("identity", "observation_id"),
     member_key = field("identity", "member_key"),
+    usage_provider = field("usage", "provider"),
+    usage_endpoint = field("usage", "endpoint"),
+    requested_model = field("usage", "requested_model"),
     usage_source = field("usage", "usage_source")
   )
   count <- function(value) if (pairwise_batch_count(value)) as.numeric(value) else NA_real_
   for (key in c(pairwise_usage_counters, "semantics_version")) {
     out[[key]] <- field("usage", key, count, NA_real_)
   }
+  for (minutes in c("5m", "1h")) {
+    field <- paste0("cache_creation.ephemeral_", minutes, "_input_tokens")
+    out[[paste0("cache_write_", minutes, "_tokens")]] <- vapply(records, function(record) {
+      usage <- record[["usage"]]
+      if (!identical(usage[["usage_source"]], "anthropic.messages.usage")) return(NA_real_)
+      rows <- Filter(function(row) identical(row[["field"]], field), usage[["breakdown"]])
+      if (!length(rows)) return(NA_real_)
+      value <- rows[[1L]][["value"]]
+      if (length(rows) != 1L || !pairwise_batch_count(value) ||
+          (!is.null(usage[["cache_write_tokens"]]) && value > usage[["cache_write_tokens"]])) fail()
+      as.numeric(value)
+    }, numeric(1))
+  }
   for (key in c("reported_cost", "estimated_cost")) {
     out[[key]] <- field("usage", key, function(cost) chr(cost[["amount"]]))
     out[[paste0(key, "_currency")]] <- field("usage", key, function(cost) chr(cost[["currency"]]))
   }
+  out$estimated_cost_source <- field("usage", "estimated_cost", function(cost) chr(cost[["pricing_source"]]))
+  out$estimated_cost_pricing_date <- field("usage", "estimated_cost", function(cost) chr(cost[["pricing_date"]]))
   out$visible_output_available <- rep(FALSE, n)
   out$screened_response_available <- vapply(records, `[[`, logical(1L), "screened")
   out$full_response_available <- vapply(records, `[[`, logical(1L), "full")
