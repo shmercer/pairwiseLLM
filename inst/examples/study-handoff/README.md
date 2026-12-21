@@ -9,9 +9,22 @@ installed script into a local RStudio project and edit the fictional writing
 or criteria.
 
 ```r
-file.copy(system.file("examples", "study-handoff", "synthetic-study.R",
-  package = "pairwiseLLM", mustWork = TRUE), "synthetic-study.R")
-source("synthetic-study.R")
+script <- "pairwiseLLM-synthetic-study.R"
+if (dir.exists(script)) stop("Choose a project where this script path is available.")
+if (!file.exists(script) &&
+    !file.copy(system.file("examples", "study-handoff", "synthetic-study.R",
+                           package = "pairwiseLLM", mustWork = TRUE),
+               script, overwrite = FALSE)) {
+  stop("Could not copy the pairwiseLLM example. Check that the project is writable.")
+}
+file.edit(script)
+```
+
+An existing editable copy is opened as-is. Save your edits before running
+the example.
+
+```r
+source("pairwiseLLM-synthetic-study.R")
 cut <- run_synthetic_study()
 handoff_sha256 <- cut$provenance$handoff_sha256
 writeLines(handoff_sha256, "synthetic-writing-study/handoff.sha256")
@@ -34,7 +47,7 @@ the exact cut. Discovery lists recognized runs. The saved digest identifies the
 one cut to open. These steps use no credentials or provider connectivity.
 
 ```r
-source("synthetic-study.R")
+source("pairwiseLLM-synthetic-study.R")
 handoff_sha256 <- readLines("synthetic-writing-study/handoff.sha256", n = 1L)
 cut <- reopen_synthetic_study("synthetic-writing-study", handoff_sha256)
 support <- synthetic_bt_data(cut, criterion = "support")
@@ -104,7 +117,7 @@ This section uses the earlier Gemini V19 walkthrough build.
 
 This example starts with invented writings and three presentations: the original pair, its reversal, and a repeat. Find the installed file with `system.file("examples", "study-handoff", "walkthrough.R", package = "pairwiseLLM")`. Copy `walkthrough.R` into an RStudio project, edit the writings, criterion and schedule, then run it in a fresh R session. It creates a new local folder and an exact prepared preview. Sourcing the file does not submit or collect a job. It also prints model-ready rows for explicitly invented judgments; these are not provider results or coverage of a collected run. Choose a new folder each time you change the inputs; keep the original folder and its contents in place afterwards. If you change `study_dir` in the script, use that same chosen path in every later block, including when reopening the study in a fresh session.
 
-Use an installation with the `gemini_comparative_batch_stream` role. Run `library(pairwiseLLM); check_setup(provider = "gemini", details = TRUE)` to check. See the [installation notes](../../judgmentllm-compatibility.json) and [detailed troubleshooting](troubleshooting.md). The troubleshooting page also describes the separate older path using `prepare-comparative.R` and `export-comparative.R`; those scripts are not needed for this walkthrough. The preview is available during offline preparation, before submission. This route does not provide a separate rendered-only Gemini Batch preview. When availability is `exact`, the printed prompt and request body show the prepared initial request. Check the order and criterion before continuing.
+Use an installation with the `gemini_comparative_batch_stream` role. Run `pairwiseLLM::check_setup(provider = "gemini", details = TRUE)` to check. See the [installation notes](../../judgmentllm-compatibility.json) and [detailed troubleshooting](troubleshooting.md). The troubleshooting page also describes the separate older path using `prepare-comparative.R` and `export-comparative.R`; those scripts are not needed for this walkthrough. The preview is available during offline preparation, before submission. This route does not provide a separate rendered-only Gemini Batch preview. When availability is `exact`, the printed prompt and request body show the prepared initial request. Check the order and criterion before continuing.
 
 The current route supports one job of up to 16 comparisons. It does not start new attempts for failed comparisons; held multi-job work is not available here. This example uses independent winner-only judgments, no ties or explanations, and a 2,048-token output cap.
 
