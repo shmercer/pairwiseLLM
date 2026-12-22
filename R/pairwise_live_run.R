@@ -54,7 +54,8 @@ prepare_pairwise_live <- function(spec, run_id, store, reference, executable = N
   write_pairwise_wire(intent, reference)
   status <- pairwise_batch_query(backend, c("runs", "prepare"),
     c(pairwise_native_batch_args(intent), paste0("--config=", config)), run_id,
-    pairwise_original_live_error, timeout = timeout)
+    pairwise_original_live_error, timeout = timeout,
+    on_error = function(report, status) pairwise_original_live_diagnostic("runs prepare", report, status))
   pairwise_original_live_save_seal(intent, status)
   status
 }
@@ -152,6 +153,7 @@ resume_pairwise_live_run <- function(reference, executable = NULL,
   reply <- parse_backend_control(result$stdout, "runs start")
   if (!result$status %in% c(0L, 3L) ||
       !identical(reply$status, if (result$status == 0L) "ok" else "partial")) {
+    pairwise_original_live_diagnostic("runs start", reply, result$status)
     pairwise_backend_command_error("runs start", result$status, reply$error$category)
   }
   pairwise_verify_original_live_status(intent, reply, seal)
@@ -183,6 +185,24 @@ pairwise_live_timeout <- function(timeout) {
 pairwise_original_live_error <- function(field) {
   stop(errorCondition(sprintf("Could not verify the original generative run %s.", field),
                       class = "pairwisellm_original_live_reference_error"))
+}
+
+pairwise_original_live_diagnostic <- function(command, reply, status) {
+  error <- reply$error
+  if (!identical(reply$status, "error")) return(invisible(NULL))
+  known <- switch(command,
+    `runs prepare` = if (identical(error$category, "unsupported_capability")) {
+      c("Native output requires reviewed exact-scope qualification.",
+        "The reviewed native output scope excludes this assessment shape.")
+    },
+    `runs start` = if (identical(error$category, "validation")) {
+      "Continue this original generative live run with its original provider credential."
+    }
+  )
+  if (is.character(error$message) && length(error$message) == 1L && error$message %in% known) {
+    stop(errorCondition(error$message, class = "pairwisellm_backend_command_error",
+                        command = command, exit_status = status, category = error$category))
+  }
 }
 
 pairwise_original_live_backend <- function(executable, intent = NULL) {
