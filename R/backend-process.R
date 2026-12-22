@@ -259,18 +259,18 @@ backend_launcher_format <- function(executable) {
 
 collect_backend_output <- function(process, deadline, limits, stderr_callback = NULL,
                                    stderr_pipe = NULL) {
-  explicit_pipe <- !is.null(stderr_pipe)
+  channels <- list(stdout = process$get_output_connection(),
+                   stderr = if (is.null(stderr_pipe)) process$get_error_connection() else stderr_pipe)
   reads <- list(stdout = process$read_output_bytes, stderr = process$read_error_bytes)
-  stderr_open <- process$is_incomplete_error
-  if (explicit_pipe) {
+  if (!is.null(stderr_pipe)) {
     reads$stderr <- function(n) processx::conn_read_bytes(stderr_pipe, n)
-    stderr_open <- function() processx::conn_is_incomplete(stderr_pipe)
   }
   chunks <- list(stdout = list(), stderr = list())
   sizes <- c(stdout = 0L, stderr = 0L)
 
   repeat {
-    pipes_open <- process$is_incomplete_output() || stderr_open()
+    open <- vapply(channels, processx::conn_is_incomplete, logical(1))
+    pipes_open <- any(open)
     if (!pipes_open && !process$is_alive()) break
     remaining <- deadline - proc.time()[["elapsed"]]
     if (remaining <= 0) {
@@ -282,17 +282,11 @@ collect_backend_output <- function(process, deadline, limits, stderr_callback = 
       process$wait(wait_ms)
       next
     }
-    stderr_ready <- TRUE
-    if (explicit_pipe) {
-      # The explicit pipe has a blocking read end. Poll for data or EOF first.
-      ready <- processx::poll(list(process, stderr_pipe), wait_ms)
-      stderr_ready <- identical(ready[[2L]], "ready")
-    } else {
-      process$poll_io(wait_ms)
-    }
-    for (stream in names(reads)) {
+    # The completed launch handshake can keep process-wide polling ready.
+    # Poll only streams that can still deliver bytes or EOF.
+    ready <- processx::poll(channels[open], wait_ms)
+    for (stream in names(ready)[vapply(ready, identical, logical(1), "ready")]) {
       drain <- stream == "stderr" && !is.null(stderr_callback)
-      if (drain && !stderr_ready) next
       limit <- limits[[stream]]
       size <- if (drain) 8192L else min(8192L, limit + 1L - sizes[[stream]])
       bytes <- reads[[stream]](size)

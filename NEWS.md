@@ -1,5 +1,8 @@
 # pairwiseLLM (development version)
 
+* Reduce idle CPU use while waiting for JudgmentLLM to return results or report
+  progress.
+
 * Use normal provider credentials with supported public launch, submission
   and eligible continuation calls. The private Package G backend adds
   candidate native forced choice on fixed presentations for Luna Responses,
