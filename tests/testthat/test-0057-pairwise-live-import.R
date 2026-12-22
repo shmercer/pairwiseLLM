@@ -156,6 +156,72 @@ test_that("live import uses exact scheduled IDs and reconciles shuffled public e
   expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, store, cut$seal), "occurrences.jsonl")
 })
 
+test_that("live pages and lean imports preserve scientific views and physical usage", {
+  folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+  cut <- p2_live_cut(folder, mode = "bulk_live")
+  deadlines <- numeric()
+  local_mocked_bindings(pairwise_batch_query = function(..., timeout) {
+      deadlines <<- c(deadlines, timeout)
+      cut$query(...)
+    },
+    pairwisellm_backend = function(...) list(schemas = pairwiseLLM:::read_backend_pin()$schemas),
+    .package = "pairwiseLLM")
+  read_cut <- function(...) import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal, ...)
+  full <- read_cut(timeout = 120)
+  expect_identical(deadlines, c(120, 120))
+  lean <- read_cut(include_audit = FALSE)
+  usage <- pairwise_request_usage(full)
+  expect_identical(lean$scientific, full$scientific)
+  expect_identical(lean$model, full$model)
+  expect_identical(pairwise_coverage(cut$pairs, lean), pairwise_coverage(cut$pairs, full))
+  expect_identical(pairwise_request_usage(lean), usage)
+  expect_false("record" %in% names(lean$audit$results))
+  expect_identical(usage$source_manifest_sha256, rep(cut$seal, 5L))
+  expect_identical(usage$cut_manifest_sha256, rep(full$provenance$manifest_sha256, 5L))
+  expect_identical(usage$scientific_slots, rep(1L, 5L))
+  expect_equal(sum(usage$settled), 4L)
+  expect_equal(sum(usage$uncertain), 1L)
+  expect_equal(sum(usage$unsuccessful, na.rm = TRUE), 1L)
+  expect_true(is.na(usage$unsuccessful[usage$uncertain]))
+  second_store <- usage
+  second_store$store <- file.path(folder, "other-store")
+  expect_equal(pairwise_request_usage_summary(rbind(usage, second_store))$n_attempts, 10L)
+  expect_error(pairwise_request_usage_summary(rbind(usage, usage)), "duplicate physical attempt")
+
+  pages <- list()
+  append_page <- function(page) pages[[length(pages) + 1L]] <<- page
+  provenance <- read_cut(on_chunk = append_page, chunk_size = 1L)
+  expect_identical(provenance, full$provenance)
+  expect_identical(dplyr::bind_rows(lapply(pages, `[[`, "scientific")), full$scientific)
+  expect_identical(dplyr::bind_rows(lapply(pages, `[[`, "model")), full$model)
+  paged_usage <- dplyr::bind_rows(lapply(pages, `[[`, "usage"))
+  expect_identical(paged_usage[match(usage$attempt_id, paged_usage$attempt_id), ], usage)
+  expect_equal(nrow(pages[[3L]]$usage), 2L)
+
+  path <- full$provenance$export$files[[1L]]$path
+  con <- file(path, "r+b")
+  seek(con, file.size(path) - 2L, rw = "write")
+  writeBin(charToRaw("x"), con)
+  close(con)
+  pages <- list()
+  expect_error(read_cut(on_chunk = append_page), "canonical results")
+  expect_length(pages, 0L)
+})
+
+test_that("live schedule commitments keep the authored JSON spelling", {
+  pairs <- p2_synthetic_mapping()$pairs
+  pairs$trait_id[1:2] <- c("criterion-\u03a9", "criterion-quote\"\\")
+  schedule <- pairwiseLLM:::pairwise_batch_schedule(pairs)
+  path <- tempfile(tmpdir = withr::local_tempdir())
+  write_pairwise_pairs(pairs, path)
+  expect_identical(pairwiseLLM:::pairwise_live_schedule_commitment(schedule),
+                   pairwiseLLM:::pairwise_batch_schedule_commitment(schedule))
+  authored <- file(path, "rb")
+  on.exit(close(authored))
+  expect_identical(pairwiseLLM:::pairwise_live_schedule_commitment(schedule)$sha256,
+                   paste0(openssl::sha256(authored)))
+})
+
 test_that("missing and contradictory cut evidence fails before scientific admission", {
   changes <- list(
     "occurrences.jsonl" = function(x) { x$occurrences <- NULL; x },

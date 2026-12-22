@@ -25,6 +25,14 @@
 #'   `reported_cost` and `estimated_cost` are decimal amounts as character
 #'   strings with separate currency columns. Missing amounts are `NA` and any
 #'   retained estimate has its own columns. The accessor calculates no prices.
+#'   Generative cuts also expose `source_manifest_sha256`,
+#'   `cut_manifest_sha256`, `pair_uid`, `task_id`, `scientific_slots`,
+#'   `attempt_number`, `attempt_state`, `submission_state`, `certainty`,
+#'   `observation_kind`, `provider_outcome` and the logical flags `prepared`,
+#'   `invoked`, `settled`, `unsuccessful` and `uncertain`. A missing
+#'   invocation flag means there is insufficient evidence to tell whether
+#'   the request was invoked. A missing unsuccessful flag means the attempt
+#'   has no normalized result.
 #'
 #'   Availability flags describe what the retained metadata establishes.
 #'   `screened_response_available` marks a retained screened Batch member or
@@ -50,12 +58,13 @@ pairwise_request_usage <- function(imported) {
                           "supply a verified import (include_audit = TRUE for Batch)")
   }
   if (!is.list(audit) || !is.list(provenance)) fail()
+  generative <- isTRUE(provenance$mode %in% c("live", "bulk_live")) &&
+    is.data.frame(audit$attempts) && is.list(audit$attempts$physical)
   if (is.list(audit[["members"]])) {
     records <- lapply(audit$members, pairwise_batch_usage_record)
   } else if (is.list(audit[["physical"]])) {
     records <- lapply(audit$physical, pairwise_decisions_usage_record)
-  } else if (isTRUE(provenance$mode %in% c("live", "bulk_live")) &&
-             is.data.frame(audit$attempts) && is.list(audit$attempts$physical)) {
+  } else if (generative) {
     records <- lapply(audit$attempts$physical, pairwise_generative_usage_record)
   } else {
     fail()
@@ -106,6 +115,41 @@ pairwise_request_usage <- function(imported) {
   out$visible_output_available <- rep(FALSE, n)
   out$screened_response_available <- vapply(records, `[[`, logical(1L), "screened")
   out$full_response_available <- vapply(records, `[[`, logical(1L), "full")
+  if (generative) {
+    attempts <- audit$attempts
+    physical <- attempts$physical
+    out$source_manifest_sha256 <- rep(chr(provenance$manifest[["source_manifest_sha256"]]), n)
+    out$cut_manifest_sha256 <- rep(chr(provenance[["manifest_sha256"]]), n)
+    out$pair_uid <- attempts$pair_uid
+    out$task_id <- attempts$task_id
+    out$scientific_slots <- rep(1L, n)
+    out$attempt_number <- attempts$attempt_number
+    out$attempt_state <- attempts$attempt_state
+    out$submission_state <- vapply(physical, function(x) chr(x[["submission_state"]]), "")
+    out$certainty <- attempts$certainty
+    out$observation_kind <- field("usage", "observation_kind")
+    out$provider_outcome <- field("usage", "provider_outcome")
+    out$prepared <- rep(TRUE, n)
+    out$invoked <- rep(NA, n)
+    known_unsent <- out$attempt_state %in% c("prepared", "claimed") |
+      out$certainty %in% "not_started"
+    out$invoked[known_unsent] <- FALSE
+    out$invoked[!is.na(out$observation_kind) | out$certainty %in% "accepted"] <- TRUE
+    out$settled <- out$attempt_state %in% c("normalized", "not_submitted", "errored", "cancelled")
+    out$uncertain <- out$attempt_state == "uncertain" | out$certainty %in% "unknown"
+    result_index <- match(out$attempt_id, audit$results$attempt_id)
+    disposition <- audit$results$disposition[result_index]
+    out$unsuccessful <- rep(NA, n)
+    out$unsuccessful[!is.na(result_index)] <- disposition[!is.na(result_index)] %in%
+      c("invalid", "refused", "errored", "cancelled")
+    # Fill route and requested model from the independently verified
+    # preparation seal when usage is unavailable.
+    route_fields <- c(provider = "usage_provider", endpoint = "usage_endpoint", model = "requested_model")
+    for (key in names(route_fields)) {
+      name <- route_fields[[key]]
+      out[[name]][is.na(out[[name]])] <- chr(provenance[[key]])
+    }
+  }
   out
 }
 
@@ -135,8 +179,9 @@ pairwise_usage_counters <- c("input_tokens", "output_tokens", "total_tokens",
 #'   charges.
 #' @details Each physical attempt contributes once, even if it produced
 #'   multiple scientific rows or its usage is identical to another attempt's.
-#'   The summary checks the pair of `run_id` and `attempt_id` for missing or
-#'   duplicate identities. Use the unjoined usage table before expanding it
+#'   The summary checks `run_id` and `attempt_id` for missing or duplicate
+#'   identities. For generative cuts it checks these identities within each
+#'   retained `store`. Use the unjoined table before expanding it
 #'   against scientific rows. Use one saved cut because different cuts of
 #'   the same run can contain the same attempts.
 #' @examplesIf FALSE
@@ -163,6 +208,7 @@ pairwise_request_usage_summary <- function(usage) {
         }, logical(1L)))) {
       pairwise_config_error("usage", paste("Every row needs a run_id and attempt_id.", source))
     }
+    if (all(c("store", "cut_manifest_sha256") %in% names(usage))) keys <- c("store", keys)
     if (anyDuplicated(usage[keys])) {
       pairwise_config_error("usage", paste("Found a duplicate physical attempt (run_id and attempt_id).", source))
     }

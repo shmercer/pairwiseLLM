@@ -41,7 +41,15 @@ resume_pairwise_live_run(
   max_new_requests = NULL
 )
 
-read_pairwise_live_run(reference, pairs, executable = NULL)
+read_pairwise_live_run(
+  reference,
+  pairs,
+  executable = NULL,
+  include_audit = TRUE,
+  on_chunk = NULL,
+  chunk_size = 1024L,
+  timeout = 3600
+)
 }
 \arguments{
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for a supported V3 generative route with
@@ -56,7 +64,8 @@ when inspecting or continuing. Keep its configuration and seal beside it.}
 
 \item{executable}{Installed console path. Omit for ordinary discovery.}
 
-\item{timeout}{Positive local process deadline in seconds.}
+\item{timeout}{Positive local process deadline in seconds. For reopening,
+it applies to each backend export command.}
 
 \item{progress}{Show local progress while executing.}
 
@@ -66,6 +75,10 @@ new original physical requests during this invocation.}
 \item{pair_uid}{Occurrence ID to preview from the original schedule.}
 
 \item{pairs}{The original fixed schedule used in \code{spec}.}
+
+\item{include_audit, on_chunk, chunk_size}{Reopening options passed to
+\code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}}. Use a callback to receive result and
+usage pages in original schedule order.}
 }
 \value{
 Preparation, execution and status return the verified backend

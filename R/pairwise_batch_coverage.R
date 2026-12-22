@@ -147,7 +147,7 @@ pairwise_live_coverage <- function(pairs, imported, condition) {
   ids <- c("pair_uid", "attempt_id", "request_uid", "task_id")
   scientific_ids <- c("pair_uid", "attempt_id")
   if (!identical(imported$mapping_version, 1L) ||
-      !identical(imported$provenance$schedule_sha256, pairwise_batch_schedule_commitment(schedule)$sha256) ||
+      !identical(imported$provenance$schedule_sha256, pairwise_live_schedule_commitment(schedule)$sha256) ||
       !is.data.frame(scientific) || !is.data.frame(model) ||
       !all(c(names(pairs), scientific_ids, "status", "winner_id", "winner_pos") %in% names(scientific)) ||
       !all(c(ids, "trait_id", "A_id", "B_id", "better_id", "winner_pos") %in% names(model)) ||
@@ -186,14 +186,17 @@ pairwise_coverage_rows <- function(pairs, schedule, status, condition) {
       data.frame(trait_id = trait, presentation = order, planned = sum(take), admitted = sum(take & admitted))
     }))
   }))
-  essays <- do.call(rbind, lapply(traits, function(trait) {
-    take <- pairs$trait_id == trait
-    ids <- unique(c(pairs$left_item_id[take], pairs$right_item_id[take]))
-    do.call(rbind, lapply(ids, function(id) {
-      appears <- take & (pairs$left_item_id == id | pairs$right_item_id == id)
-      data.frame(trait_id = trait, item_id = id, planned = sum(appears), admitted = sum(appears & admitted))
-    }))
-  }))
+  essays <- NULL
+  if (length(traits)) {
+    membership <- data.frame(trait_id = rep(pairs$trait_id, 2L),
+                             item_id = c(pairs$left_item_id, pairs$right_item_id))
+    groups <- vctrs::vec_group_id(membership)
+    essays <- vctrs::vec_unique(membership)
+    essays$planned <- tabulate(groups, nrow(essays))
+    essays$admitted <- tabulate(groups[rep(admitted, 2L)], nrow(essays))
+    essays <- essays[order(match(essays$trait_id, traits), method = "radix"), , drop = FALSE]
+    rownames(essays) <- NULL
+  }
   gaps <- data.frame(pair_uid = pairs$pair_uid[!admitted], trait_id = pairs$trait_id[!admitted],
                      presentation = orientation[!admitted], status = status[!admitted])
   out <- list(comparisons = comparisons, essays = essays, gaps = gaps)

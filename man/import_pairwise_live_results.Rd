@@ -9,21 +9,39 @@ import_pairwise_live_results(
   run_id,
   store,
   source_manifest_sha256,
-  executable = NULL
+  executable = NULL,
+  include_audit = TRUE,
+  on_chunk = NULL,
+  chunk_size = 1024L,
+  timeout = 3600
 )
 }
 \arguments{
 \item{pairs}{The scientific schedule as supplied to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}.
 Keep the original row order, occurrence IDs, presentation and lineage.}
 
-\item{run_id}{Character JudgmentLLM run ID.}
+\item{run_id}{Character JudgmentLLM run ID. Omit with \code{reference}.}
 
-\item{store}{Path to the local JudgmentLLM store.}
+\item{store}{Path to the local JudgmentLLM store. Omit with \code{reference}.}
 
 \item{source_manifest_sha256}{SHA-256 of the original sealed preparation
-manifest, recorded when associating this schedule with the run.}
+manifest, recorded when associating this schedule with the run. Omit with
+\code{reference}.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+
+\item{include_audit}{Keep complete physical and normalized audit records.
+Set to \code{FALSE} to keep scientific and usage tables with a smaller audit.}
+
+\item{on_chunk}{Optional function called once per page in original schedule
+order. Each page contains \code{scientific}, \code{model} and \code{usage}. The import
+returns the provenance invisibly after calling the function.}
+
+\item{chunk_size}{Maximum number of scheduled comparisons in a callback
+page. A comparison's attempts stay together.}
+
+\item{timeout}{Positive process timeout in seconds for each local backend
+export command. It does not limit the subsequent R verification.}
 }
 \value{
 A versioned list with \code{provenance}, the verified occurrence
@@ -52,6 +70,19 @@ Conflicting successful attempts leave the occurrence in conflict.
 Ties stay out of the binary model rows. Explicit
 winners, independent confidence and both probability orientations are
 preserved when present.
+
+The reader verifies byte lengths and SHA-256 digests using local scratch
+files. Each JSONL record may occupy up to 8 MiB. The schedule, verified
+identity indices and compact evidence remain in memory for all reads.
+A complete data frame uses memory proportional to its rows, and full
+audit records use memory proportional to retained evidence. Use
+\code{include_audit = FALSE} to omit raw results and trim physical records.
+With \code{on_chunk}, the reader checks all artifacts and result links before
+calling the function. It stages verified result records on local scratch
+space and returns one page of result and usage tables at a time. Write
+those tables to local files for portable analysis. Retain their
+provenance and keep the
+original run directory and saved reference for executable recovery.
 }
 \seealso{
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=build_bt_data]{build_bt_data()}}
@@ -60,6 +91,7 @@ Other installed backend:
 \code{\link[=check_setup]{check_setup()}},
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
+\code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},

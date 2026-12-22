@@ -525,10 +525,10 @@ pairwise_batch_schedule_bytes <- function(schedule) {
   charToRaw(paste(vapply(schedule, pairwise_jsonl_line, ""), collapse = ""))
 }
 
-pairwise_batch_schedule_commitment <- function(schedule) {
+pairwise_batch_schedule_commitment <- function(schedule, serialize_row = pairwise_jsonl_line) {
   con <- file(open = "w+b")
   on.exit(close(con))
-  for (row in schedule) writeBin(charToRaw(pairwise_jsonl_line(row)), con)
+  for (row in schedule) writeBin(charToRaw(serialize_row(row)), con)
   size <- seek(con, rw = "write")
   seek(con, 0, rw = "read")
   list(byte_length = size, sha256 = paste0(openssl::sha256(con)))
@@ -537,11 +537,6 @@ pairwise_batch_schedule_commitment <- function(schedule) {
 pairwise_batch_schedule_error <- function(mode) {
   if (mode != "batch_native") pairwise_live_import_error("preparation schedule commitment")
   pairwise_batch_import_error("preparation schedule commitment")
-}
-
-pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal, mode = "batch_native") {
-  source <- pairwise_batch_source_manifest(bundle$run_directory, run_id, seal, mode)
-  pairwise_batch_verify_schedule(source$manifest, schedule, mode)
 }
 
 pairwise_batch_run_directory <- function(store, run_id) {
@@ -779,8 +774,9 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
   duplicated_attempt <- tabulate(link_index[known], nbins = length(links)) > 1L | result_count > 1L
   status[known & duplicated_attempt[link_index] %in% TRUE] <- "duplicate_attempt"
 
-  by_pair <- split(seq_along(raw), link_pair[link_index])
-  member_groups <- split(seq_along(links), link_pair)
+  pair_levels <- seq_len(nrow(pairs))
+  by_pair <- split(seq_along(raw), factor(link_pair[link_index], levels = pair_levels))
+  member_groups <- split(seq_along(links), factor(link_pair, levels = pair_levels))
   scientific <- tibble::as_tibble(pairs)
   scientific$original_order <- lapply(schedule, function(x) unlist(x$original_order))
   scientific$presented_order <- lapply(schedule, function(x) unlist(x$presented_order))
@@ -793,8 +789,8 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
   }
   selected <- rep(NA_integer_, n)
   for (i in seq_len(n)) {
-    group <- by_pair[[as.character(i)]]
-    attempts <- member_groups[[as.character(i)]]
+    group <- by_pair[[i]]
+    attempts <- member_groups[[i]]
     complete <- group[status[group] == "complete"]
     duplicate <- any(duplicated_attempt[attempts])
     conflict <- length(complete) > 1L || any(conflicted[attempts])

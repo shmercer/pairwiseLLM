@@ -39,6 +39,14 @@ aggregate. Use them for pricing rather than adding them to the aggregate.
 \code{reported_cost} and \code{estimated_cost} are decimal amounts as character
 strings with separate currency columns. Missing amounts are \code{NA} and any
 retained estimate has its own columns. The accessor calculates no prices.
+Generative cuts also expose \code{source_manifest_sha256},
+\code{cut_manifest_sha256}, \code{pair_uid}, \code{task_id}, \code{scientific_slots},
+\code{attempt_number}, \code{attempt_state}, \code{submission_state}, \code{certainty},
+\code{observation_kind}, \code{provider_outcome} and the logical flags \code{prepared},
+\code{invoked}, \code{settled}, \code{unsuccessful} and \code{uncertain}. A missing
+invocation flag means there is insufficient evidence to tell whether
+the request was invoked. A missing unsuccessful flag means the attempt
+has no normalized result.
 
 Availability flags describe what the retained metadata establishes.
 \code{screened_response_available} marks a retained screened Batch member or

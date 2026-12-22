@@ -8,10 +8,14 @@
 #'   when inspecting or continuing. Keep its configuration and seal beside it.
 #' @param executable Installed console path. Omit for ordinary discovery.
 #' @param progress Show local progress while executing.
-#' @param timeout Positive local process deadline in seconds.
+#' @param timeout Positive local process deadline in seconds. For reopening,
+#'   it applies to each backend export command.
 #' @param max_new_requests Optional positive integer. Admit at most that many
 #'   new original physical requests during this invocation.
 #' @param pairs The original fixed schedule used in `spec`.
+#' @param include_audit,on_chunk,chunk_size Reopening options passed to
+#'   [import_pairwise_live_results()]. Use a callback to receive result and
+#'   usage pages in original schedule order.
 #' @return Preparation, execution and status return the verified backend
 #'   envelope. Reopening returns the verified scientific and physical
 #'   evidence from [import_pairwise_live_results()].
@@ -162,13 +166,15 @@ resume_pairwise_live_run <- function(reference, executable = NULL,
 
 #' @rdname prepare_pairwise_live
 #' @export
-read_pairwise_live_run <- function(reference, pairs, executable = NULL) {
+read_pairwise_live_run <- function(reference, pairs, executable = NULL, include_audit = TRUE,
+                                   on_chunk = NULL, chunk_size = 1024L, timeout = 3600) {
   intent <- pairwise_read_original_live(reference)
   backend <- pairwise_original_live_backend(executable, intent)
   seal <- pairwise_original_live_seal(intent)
   if (is.null(seal)) pairwise_original_live_error("saved preparation seal")
   pairwise_original_live_status(intent, backend)
-  import_pairwise_live_results(pairs, intent$run_id, intent$store, seal, backend$executable)
+  import_pairwise_live_results(pairs, intent$run_id, intent$store, seal, backend$executable,
+                               include_audit, on_chunk, chunk_size, timeout)
 }
 
 pairwise_original_live_route <- function(wire) {

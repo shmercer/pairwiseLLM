@@ -35,8 +35,9 @@ Summarize physical request usage for one comparative cut
 \details{
 Each physical attempt contributes once, even if it produced
 multiple scientific rows or its usage is identical to another attempt's.
-The summary checks the pair of \code{run_id} and \code{attempt_id} for missing or
-duplicate identities. Use the unjoined usage table before expanding it
+The summary checks \code{run_id} and \code{attempt_id} for missing or duplicate
+identities. For generative cuts it checks these identities within each
+retained \code{store}. Use the unjoined table before expanding it
 against scientific rows. Use one saved cut because different cuts of
 the same run can contain the same attempts.
 }
