@@ -781,12 +781,7 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
   scientific$original_order <- lapply(schedule, function(x) unlist(x$original_order))
   scientific$presented_order <- lapply(schedule, function(x) unlist(x$presented_order))
   n <- nrow(scientific)
-  scientific$status <- rep("missing", n)
-  scientific$attempt_id <- scientific$winner_id <- rep(NA_character_, n)
-  scientific$winner_pos <- rep(NA_integer_, n)
-  for (name in c("confidence", "p_left", "p_right", "p_tie", "p_first", "p_second")) {
-    scientific[[name]] <- rep(NA_real_, n)
-  }
+  scientific_status <- rep("missing", n)
   selected <- rep(NA_integer_, n)
   for (i in seq_len(n)) {
     group <- by_pair[[i]]
@@ -795,32 +790,47 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
     duplicate <- any(duplicated_attempt[attempts])
     conflict <- length(complete) > 1L || any(conflicted[attempts])
     if (duplicate || conflict || any(unreconciled[attempts])) {
-      scientific$status[i] <- if (duplicate) "duplicate_attempt" else if (conflict) "conflict" else "unresolved"
+      scientific_status[i] <- if (duplicate) "duplicate_attempt" else if (conflict) "conflict" else "unresolved"
       status[complete] <- "unresolved_success"
     } else if (length(complete) == 1L) {
-      row <- raw[[complete]]
-      selected[i] <- link_index[complete]
-      scientific$status[i] <- if (row$tie) "tie" else "accepted"
+      selected[i] <- complete
+      scientific_status[i] <- if (raw[[complete]]$tie) "tie" else "accepted"
       status[complete] <- "selected"
-      scientific$attempt_id[i] <- row$attempt_id
-      if (!is.null(row$winner_id)) scientific$winner_id[i] <- row$winner_id
-      scientific$winner_pos[i] <- match(scientific$winner_id[i], scientific$presented_order[[i]])
-      for (name in c("confidence", "p_left", "p_right", "p_tie")) {
-        if (!is.null(row[[name]])) scientific[[name]][i] <- row[[name]]
-      }
-      presented <- match(scientific$presented_order[[i]], scientific$original_order[[i]])
-      original_probability <- c(scientific$p_left[i], scientific$p_right[i])
-      scientific$p_first[i] <- original_probability[presented[1L]]
-      scientific$p_second[i] <- original_probability[presented[2L]]
     } else if (any(result_count[attempts] > 0L) || length(group)) {
       outcomes <- unique(status[group])
-      scientific$status[i] <- if (length(outcomes) == 1L &&
+      scientific_status[i] <- if (length(outcomes) == 1L &&
           outcomes %in% c("invalid", "refused", "errored", "cancelled")) outcomes else "unresolved"
     }
   }
 
+  # Construct columns once; scalar replacement in a tibble copies the column
+  # for each comparison on large cut reopens.
+  positions <- which(!is.na(selected))
+  selected_rows <- raw[selected[positions]]
+  selected_field <- function(key, missing) {
+    values <- rep(missing, n)
+    values[positions] <- vapply(selected_rows, function(row) row[[key]] %||% missing, missing)
+    values
+  }
+  scientific$status <- scientific_status
+  scientific$attempt_id <- selected_field("attempt_id", NA_character_)
+  scientific$winner_id <- selected_field("winner_id", NA_character_)
+  scientific$winner_pos <- rep(NA_integer_, n)
+  placed <- which(!is.na(scientific$winner_id))
+  scientific$winner_pos[placed] <- 1L + as.integer(scientific$winner_id[placed] ==
+    vapply(scientific$presented_order[placed], `[[`, "", 2L))
+  for (name in c("confidence", "p_left", "p_right", "p_tie")) {
+    scientific[[name]] <- selected_field(name, NA_real_)
+  }
+  reversed <- !vapply(schedule, function(pair) identical(pair$original_order, pair$presented_order),
+                      logical(1L))
+  scientific$p_first <- scientific$p_left
+  scientific$p_second <- scientific$p_right
+  scientific$p_first[reversed] <- scientific$p_right[reversed]
+  scientific$p_second[reversed] <- scientific$p_left[reversed]
+
   keep <- which(scientific$status == "accepted")
-  admitted <- links[selected[keep]]
+  admitted <- links[link_index[selected[keep]]]
   model <- tibble::tibble(
     pair_uid = scientific$pair_uid[keep], trait_id = scientific$trait_id[keep],
     A_id = vapply(scientific$presented_order[keep], `[[`, "", 1L),

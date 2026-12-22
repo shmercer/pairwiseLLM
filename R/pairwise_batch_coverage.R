@@ -152,8 +152,10 @@ pairwise_live_coverage <- function(pairs, imported, condition) {
       !all(c(names(pairs), scientific_ids, "status", "winner_id", "winner_pos") %in% names(scientific)) ||
       !all(c(ids, "trait_id", "A_id", "B_id", "better_id", "winner_pos") %in% names(model)) ||
       !all(ids %in% names(attempts)) || anyDuplicated(attempts$attempt_id) ||
-      !identical(pairwise_batch_schedule(scientific[, names(pairs), drop = FALSE]), schedule) ||
       !is.character(scientific$status) || anyNA(scientific$status)) fail()
+  candidate <- scientific[, names(pairs), drop = FALSE]
+  if (!identical(as.list(candidate), as.list(pairs)) &&
+      !identical(pairwise_batch_schedule(candidate), schedule)) fail()
   idx <- match(model$pair_uid, scientific$pair_uid)
   linked <- match(model$attempt_id, attempts$attempt_id)
   if (anyNA(idx) || anyDuplicated(idx) || anyNA(linked) ||
