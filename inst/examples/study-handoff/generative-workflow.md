@@ -96,6 +96,10 @@ Collect-only checks accepted jobs and reads results. On the managed backend,
 `resume_pairwise_batch()` also reconciles and collects existing work. To
 advance queued originals when capacity becomes available, opt in with
 `advance_waves = TRUE` during the wait.
+Use `pairwise_batch_status(reference)` for the saved originals, provider
+observations and missing local results. A recorded rate-limit response can
+leave acceptance uncertain. Keep the saved reference and collect accepted
+jobs without wave advancement until the uncertain operation is reconciled.
 
 ```r
 batch <- open_comparisons("batch_native")

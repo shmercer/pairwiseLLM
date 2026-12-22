@@ -365,8 +365,29 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
   if (pairwise_is_study_batch(ref, pin)) {
-    return(pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin, ref = ref)$backend,
-      original_job_offset)$status)
+    status <- pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin, ref = ref)$backend,
+      original_job_offset)$status
+    if (interactive() && !is.null(status$data$original_progress)) {
+      jobs <- status$data$original_progress
+      message(sprintf("Batch originals: %d prepared, %d accepted, %d unsubmitted, %d uncertain.",
+                      jobs$prepared, jobs$accepted, jobs$unsubmitted, jobs$uncertain))
+      message(sprintf("%d observed processing, %d observed terminal. %d physical attempts lack a local result.",
+                      jobs$observed_processing, jobs$observed_terminal, status$data$batch$missing_members))
+      if (jobs$previously_capacity_deferred > 0L) {
+        message(sprintf("%d originals remain unsubmitted after a recorded local capacity deferral.",
+                        jobs$previously_capacity_deferred))
+      }
+      capacity <- status$data$processing_capacity
+      if (!is.null(capacity)) message(sprintf("Configured %s allowance: %s %s. Known local remaining: %s.",
+        capacity$basis, capacity$amount, gsub("_", " ", capacity$unit), capacity$known_remaining %||% "unavailable"))
+      if (jobs$uncertain > 0L) {
+        message("Keep this saved run and collect accepted jobs. Reconcile the uncertain operation before submitting replacement work.")
+      } else if (jobs$unsubmitted > 0L) {
+        message("Use collect_pairwise_batch() with wait_seconds and advance_waves = TRUE on this saved run to advance when capacity is available.")
+      }
+      return(invisible(status))
+    }
+    return(status)
   }
   if (!is.null(original_job_offset)) pairwise_config_error("original_job_offset", "use a study Batch reference")
   openai_role <- pairwise_openai_batch_role(ref, pin)
