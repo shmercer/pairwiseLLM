@@ -371,15 +371,18 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
       jobs <- status$data$original_progress
       message(sprintf("Batch originals: %d prepared, %d accepted, %d unsubmitted, %d uncertain.",
                       jobs$prepared, jobs$accepted, jobs$unsubmitted, jobs$uncertain))
-      message(sprintf("%d observed processing, %d observed terminal. %d physical attempts lack a local result.",
-                      jobs$observed_processing, jobs$observed_terminal, status$data$batch$missing_members))
+      message(sprintf("%d observed processing, %d observed terminal, %d accepted awaiting provider status.",
+                      jobs$observed_processing, jobs$observed_terminal, jobs$accepted_without_status))
+      message(sprintf("%d physical attempts lack a local result.", status$data$batch$missing_members))
       if (jobs$previously_capacity_deferred > 0L) {
         message(sprintf("%d originals remain unsubmitted after a recorded local capacity deferral.",
                         jobs$previously_capacity_deferred))
       }
       capacity <- status$data$processing_capacity
-      if (!is.null(capacity)) message(sprintf("Configured %s allowance: %s %s. Known local remaining: %s.",
-        capacity$basis, capacity$amount, gsub("_", " ", capacity$unit), capacity$known_remaining %||% "unavailable"))
+      if (!is.null(capacity)) message(sprintf(
+        "Configured %s allowance: %s %s. Known local reservations: %s. Known local remaining: %s.",
+        capacity$basis, capacity$amount, gsub("_", " ", capacity$unit),
+        capacity$known_reserved %||% "unavailable", capacity$known_remaining %||% "unavailable"))
       if (jobs$uncertain > 0L) {
         message("Keep this saved run and collect accepted jobs. Reconcile the uncertain operation before submitting replacement work.")
       } else if (jobs$unsubmitted > 0L) {
