@@ -192,7 +192,8 @@ pairwise_original_live_diagnostic <- function(command, reply, status) {
   if (!identical(reply$status, "error")) return(invisible(NULL))
   known <- switch(command,
     `runs prepare` = if (identical(error$category, "unsupported_capability")) {
-      c("Native output requires reviewed exact-scope qualification.",
+      c("Native output is unavailable for this provider, model, schema and settings.",
+        "Native output requires reviewed exact-scope qualification.",
         "The reviewed native output scope excludes this assessment shape.")
     },
     `runs start` = if (identical(error$category, "validation")) {
