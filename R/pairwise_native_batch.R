@@ -314,7 +314,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   if (anthropic_waves && interactive()) message("Anthropic Batch: preparing the original job partition.")
   prepared <- if (study) {
-    pairwise_study_batch_prepare(backend, c(prepare_args, study_args), run_id, progress)
+    pairwise_study_batch_prepare(backend, c(prepare_args, study_args), run_id, progress,
+                                 length(schedule))
   } else pairwise_batch_query(backend, c("batch", "prepare"), prepare_args,
                               run_id, pairwise_native_batch_error)
   directory <- pairwise_native_batch_directory(prepared, store)
@@ -338,7 +339,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   schedule_sha <- pairwise_batch_verify_schedule(manifest, schedule)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, directory, source$sha256,
-                                             error = pairwise_native_batch_error)
+    error = pairwise_native_batch_error,
+    timeout = if (study) pairwise_study_local_timeout(manifest$batch_member_count) else 30)
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
   if (study) pairwise_verify_study_jobs(prepared, manifest, links)

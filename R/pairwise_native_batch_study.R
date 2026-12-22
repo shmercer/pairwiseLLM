@@ -48,12 +48,22 @@ pairwise_study_batch_options <- function(options, provider) {
   }, "", USE.NAMES = FALSE)
 }
 
-pairwise_study_batch_prepare <- function(backend, args, run_id, progress) {
+pairwise_study_local_timeout <- function(member_count, preparing = FALSE) {
+  stopifnot(pairwise_batch_count(member_count))
+  minimum <- if (preparing) 600 else 30
+  if (member_count <= 10001L) return(minimum)
+  # The verified local preparation and projection work grows with the member count.
+  per_thousand <- if (preparing) 90 else 10
+  min(86400, max(minimum, per_thousand * ceiling(member_count / 1000)))
+}
+
+pairwise_study_batch_prepare <- function(backend, args, run_id, progress, member_count) {
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   process <- run_backend_process(backend$executable,
     c("batch", "prepare", args, if (stream) "--progress-jsonl"),
-    timeout = 600, max_stdout_bytes = 8L * 1024L * 1024L,
+    timeout = pairwise_study_local_timeout(member_count, preparing = TRUE),
+    max_stdout_bytes = 8L * 1024L * 1024L,
     stderr_callback = if (stream) pairwise_batch_progress_reader())
   report <- parse_backend_control(process$stdout, "batch prepare")
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
@@ -69,19 +79,21 @@ pairwise_study_batch_target <- function(ref, backend, offset = NULL) {
     offset <- pairwise_value(offset, "integer", "original_job_offset")
     if (offset < 0L) pairwise_config_error("original_job_offset", "supply a nonnegative job ordinal")
   }
-  status <- pairwise_batch_query(backend, c("batch", "status"),
-    c(args, if (!is.null(offset)) paste0("--original-job-offset=", offset)),
-    ref$run_id, pairwise_native_batch_error)
-  if (!identical(status$data[["source_manifest_sha256"]], ref$source_manifest_sha256)) {
-    pairwise_native_batch_error("the preparation seal in the study Batch status")
-  }
-  directory <- pairwise_native_batch_directory(status, ref$store)
+  directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
   manifest <- source$manifest
   pairwise_verify_native_batch_manifest(manifest, ref$kind, study = TRUE)
+  timeout <- pairwise_study_local_timeout(manifest$batch_member_count)
+  status <- pairwise_batch_query(backend, c("batch", "status"),
+    c(args, if (!is.null(offset)) paste0("--original-job-offset=", offset)),
+    ref$run_id, pairwise_native_batch_error, timeout = timeout)
+  if (!identical(status$data[["source_manifest_sha256"]], ref$source_manifest_sha256) ||
+      !identical(pairwise_native_batch_directory(status, ref$store), directory)) {
+    pairwise_native_batch_error("the preparation seal in the study Batch status")
+  }
   pairwise_verify_native_batch_status(status, manifest)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, ref$run_id, directory,
-    ref$source_manifest_sha256, error = pairwise_native_batch_error)
+    ref$source_manifest_sha256, error = pairwise_native_batch_error, timeout = timeout)
   links <- pairwise_batch_links(crosswalk, NULL, backend$schemas$batch_crosswalk,
     ref$source_manifest_sha256)
   pairwise_verify_native_batch_crosswalk(crosswalk, manifest, ref)
