@@ -1,7 +1,7 @@
 #' Summarize coverage of comparative judgments
 #'
 #' @param pairs The original schedule supplied to the result import.
-#' @param imported A verified Batch or Decisions import, including its scientific
+#' @param imported A verified Batch, Decisions, or generative live import, including its scientific
 #'   and model views. `pairwise_batch_coverage()` accepts only Batch imports.
 #' @param condition Optional label for the model or settings represented by this
 #'   import. Summarize each separately when comparing conditions.
@@ -75,6 +75,11 @@ pairwise_batch_coverage <- function(pairs, imported, condition = NULL) {
 #' @rdname pairwise_batch_coverage
 #' @export
 pairwise_coverage <- function(pairs, imported, condition = NULL) {
+  if (is.list(imported) && is.list(imported$provenance) &&
+      isTRUE(imported$provenance$mode %in% c("live", "bulk_live")) &&
+      is.data.frame(imported$audit$attempts)) {
+    return(pairwise_live_coverage(pairs, imported, condition))
+  }
   if (is.list(imported) && !is.null(imported[["crosswalk"]])) {
     return(pairwise_batch_coverage(pairs, imported, condition))
   }
@@ -124,6 +129,38 @@ pairwise_coverage <- function(pairs, imported, condition = NULL) {
   if (nrow(selected) != length(idx) || anyNA(selected_index) || anyDuplicated(selected$pair_uid)) fail()
   if (!pairwise_batch_same(model, selected[selected_index, , drop = FALSE], ids) ||
       !pairwise_batch_same(model, scientific[idx, , drop = FALSE], c(ids, "trait_id", "winner_pos")) ||
+      !identical(model$better_id, scientific$winner_id[idx]) ||
+      !identical(model$A_id, vapply(pairs$presented_order[idx], `[[`, "", 1L)) ||
+      !identical(model$B_id, vapply(pairs$presented_order[idx], `[[`, "", 2L)) ||
+      !isTRUE(all(model$better_id == model$A_id | model$better_id == model$B_id)) ||
+      !identical(model$winner_pos, 1L + as.integer(model$better_id == model$B_id))) fail()
+  pairwise_coverage_rows(pairs, schedule, scientific$status, condition)
+}
+
+pairwise_live_coverage <- function(pairs, imported, condition) {
+  fail <- function() pairwise_live_import_error("coverage and original schedule")
+  pairwise_coverage_label(condition)
+  schedule <- pairwise_batch_schedule(pairs)
+  scientific <- imported$scientific
+  model <- imported$model
+  attempts <- imported$audit$attempts
+  ids <- c("pair_uid", "attempt_id", "request_uid", "task_id")
+  scientific_ids <- c("pair_uid", "attempt_id")
+  if (!identical(imported$mapping_version, 1L) ||
+      !identical(imported$provenance$schedule_sha256, pairwise_batch_schedule_commitment(schedule)$sha256) ||
+      !is.data.frame(scientific) || !is.data.frame(model) ||
+      !all(c(names(pairs), scientific_ids, "status", "winner_id", "winner_pos") %in% names(scientific)) ||
+      !all(c(ids, "trait_id", "A_id", "B_id", "better_id", "winner_pos") %in% names(model)) ||
+      !all(ids %in% names(attempts)) || anyDuplicated(attempts$attempt_id) ||
+      !identical(pairwise_batch_schedule(scientific[, names(pairs), drop = FALSE]), schedule) ||
+      !is.character(scientific$status) || anyNA(scientific$status)) fail()
+  idx <- match(model$pair_uid, scientific$pair_uid)
+  linked <- match(model$attempt_id, attempts$attempt_id)
+  if (anyNA(idx) || anyDuplicated(idx) || anyNA(linked) ||
+      !setequal(idx, which(scientific$status == "accepted")) ||
+      !pairwise_batch_same(model, attempts[linked, , drop = FALSE], ids) ||
+      !pairwise_batch_same(model, scientific[idx, , drop = FALSE],
+                           c(scientific_ids, "trait_id", "winner_pos")) ||
       !identical(model$better_id, scientific$winner_id[idx]) ||
       !identical(model$A_id, vapply(pairs$presented_order[idx], `[[`, "", 1L)) ||
       !identical(model$B_id, vapply(pairs$presented_order[idx], `[[`, "", 2L)) ||

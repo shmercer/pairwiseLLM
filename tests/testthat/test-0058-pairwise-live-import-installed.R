@@ -63,6 +63,16 @@ test_that("the installed console imports both same-cut live routes after inputs 
     expect_identical(out$model$attempt_number, c(1L, 1L, 1L, 2L, 1L))
     expect_identical(build_bt_data(out$model)[1:3, ], p2_frozen_binary())
     expect_identical(build_bt_data(out$model)$result, c(1, 0, 0, 1, 1))
+    coverage <- pairwise_coverage(pairs, out)
+    expect_equal(sum(coverage$comparisons$planned), 7)
+    expect_equal(sum(coverage$comparisons$admitted), 5)
+    physical_usage <- pairwise_request_usage(out)
+    expect_equal(nrow(physical_usage), 8)
+    expect_identical(physical_usage$input_tokens[match(out$model$attempt_id, physical_usage$attempt_id)],
+                     rep(20, 5L))
+    incorrect_winner <- out
+    incorrect_winner$model$winner_pos[[2L]] <- 1L
+    expect_error(pairwise_coverage(pairs, incorrect_winner), class = "pairwisellm_unverified_live_import")
     again <- import_pairwise_live_results(pairs, fixture$run_id, store, fixture$seal, executable)
     expect_identical(again$scientific, out$scientific)
     expect_identical(again$model, out$model)

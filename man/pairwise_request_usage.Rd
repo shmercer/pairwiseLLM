@@ -9,7 +9,8 @@ pairwise_request_usage(imported)
 \arguments{
 \item{imported}{A result from \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}}, \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}}
-or \code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}. Keep the Batch audit with
+\code{\link[=import_pairwise_decisions_result_cut]{import_pairwise_decisions_result_cut()}}, or \code{\link[=read_pairwise_live_run]{read_pairwise_live_run()}}.
+Keep the Batch audit with
 \code{include_audit = TRUE} (the default).}
 }
 \value{
@@ -27,7 +28,7 @@ Retrieve physical request usage from an imported comparative cut
 }
 \details{
 The accessor uses the verified member receipts or selected physical
-Decisions usage already in memory. It makes no file or backend calls.
+usage already in memory. It makes no file or backend calls.
 Token counters are numeric. \code{NA} means unavailable and \code{0} is a reported
 zero. \code{total_tokens} is the reported total, which can be absent even when
 both input and output are present. Counter meanings and overlap depend on

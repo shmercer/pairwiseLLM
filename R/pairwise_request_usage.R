@@ -2,7 +2,8 @@
 #'
 #' @param imported A result from [import_pairwise_batch_results()],
 #'   [replay_pairwise_batch_results()], [import_pairwise_decisions_results()]
-#'   or [import_pairwise_decisions_result_cut()]. Keep the Batch audit with
+#'   [import_pairwise_decisions_result_cut()], or [read_pairwise_live_run()].
+#'   Keep the Batch audit with
 #'   `include_audit = TRUE` (the default).
 #' @return A tibble in audit order with one row per physical attempt in the
 #'   cut, including attempts whose usage is unavailable. Within an import,
@@ -13,7 +14,7 @@
 #'   `submission_id`. Use [pairwise_request_usage_summary()] on the usage
 #'   table before joining.
 #' @details The accessor uses the verified member receipts or selected physical
-#'   Decisions usage already in memory. It makes no file or backend calls.
+#'   usage already in memory. It makes no file or backend calls.
 #'   Token counters are numeric. `NA` means unavailable and `0` is a reported
 #'   zero. `total_tokens` is the reported total, which can be absent even when
 #'   both input and output are present. Counter meanings and overlap depend on
@@ -46,13 +47,16 @@ pairwise_request_usage <- function(imported) {
   provenance <- if (is.list(imported)) imported[["provenance"]]
   fail <- function() {
     pairwise_config_error("imported",
-                          "supply a verified Batch or Decisions import (include_audit = TRUE for Batch)")
+                          "supply a verified import (include_audit = TRUE for Batch)")
   }
   if (!is.list(audit) || !is.list(provenance)) fail()
   if (is.list(audit[["members"]])) {
     records <- lapply(audit$members, pairwise_batch_usage_record)
   } else if (is.list(audit[["physical"]])) {
     records <- lapply(audit$physical, pairwise_decisions_usage_record)
+  } else if (isTRUE(provenance$mode %in% c("live", "bulk_live")) &&
+             is.data.frame(audit$attempts) && is.list(audit$attempts$physical)) {
+    records <- lapply(audit$attempts$physical, pairwise_generative_usage_record)
   } else {
     fail()
   }
@@ -231,6 +235,14 @@ pairwise_decisions_usage_record <- function(physical) {
        usage = if (pairwise_decisions_physical_usage(physical)) physical[["selected_usage"]],
        screened = identical(kind, "filtered_replay") && pairwise_usage_has_artifact(retained),
        full = identical(kind, "original") && pairwise_usage_original(retained, physical[["original_response"]]))
+}
+
+pairwise_generative_usage_record <- function(physical) {
+  fields <- c("run_id", "request_uid", "attempt_id", "submission_id", "observation_id")
+  identity <- physical[fields]
+  usage <- physical$selected_usage
+  if (!pairwise_batch_same(usage, identity, fields)) usage <- NULL
+  list(identity = identity, usage = usage, screened = FALSE, full = FALSE)
 }
 
 pairwise_usage_original <- function(retained, original) {

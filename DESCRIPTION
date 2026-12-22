@@ -207,6 +207,7 @@ Collate:
     'pairwise_decisions_schedule.R'
     'pairwise_files.R'
     'pairwise_live_import.R'
+    'pairwise_live_run.R'
     'pairwise_native_batch.R'
     'pairwise_native_batch_anthropic.R'
     'pairwise_native_batch_collect.R'

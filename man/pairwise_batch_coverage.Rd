@@ -12,7 +12,7 @@ pairwise_coverage(pairs, imported, condition = NULL)
 \arguments{
 \item{pairs}{The original schedule supplied to the result import.}
 
-\item{imported}{A verified Batch or Decisions import, including its scientific
+\item{imported}{A verified Batch, Decisions, or generative live import, including its scientific
 and model views. \code{pairwise_batch_coverage()} accepts only Batch imports.}
 
 \item{condition}{Optional label for the model or settings represented by this

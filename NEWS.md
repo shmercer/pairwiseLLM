@@ -1,5 +1,9 @@
 # pairwiseLLM (development version)
 
+* Prepare, launch and resume saved original V3 comparative live and managed
+  bulk-live runs. Inspect progress and reopen scientific judgments, coverage
+  and physical usage with the original fixed presentation schedule.
+
 * Inspect exact Responses and Messages Batch requests. Prepare applicable
   explicit cache settings locally. Distinguish a Gemini terminal job without
   a result File from a verified member failure, and retain the Package E
