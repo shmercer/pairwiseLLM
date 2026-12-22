@@ -86,6 +86,8 @@ write_pairwise_spec <- function(spec, path) {
 #' @param explanations Optional logical. V4 permits only `FALSE`.
 #' @param concurrency,requests_per_minute Optional positive whole-number
 #'   limits. Requests per minute requires `"bulk_live"`.
+#'   For managed Anthropic Messages Batch, concurrency limits outstanding
+#'   original jobs in the saved run. Omitting it uses one outstanding job.
 #' @param tier Optional V3 service tier. The backend checks route support.
 #' @param cache_policy Optional `"off"`, the backend default for new runs,
 #'   or `"explicit"` for offline prepared OpenAI and Anthropic Batch preview.
