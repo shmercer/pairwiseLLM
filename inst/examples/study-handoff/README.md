@@ -1,5 +1,8 @@
 # Planned comparisons and saved results in RStudio
 
+[Fixed generative comparisons](generative-workflow.md) covers ordinary live,
+managed bulk-live and native Batch with an editable installed R script.
+
 ## Offline Decisions from plan to saved results in RStudio
 
 Install the reviewed R package and shared offline JudgmentLLM bundle supplied
