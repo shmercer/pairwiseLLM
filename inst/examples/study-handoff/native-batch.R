@@ -2,7 +2,7 @@
 prepare_native_comparisons <- function(folder, provider = c("openai", "anthropic", "gemini"),
                                        max_job_requests = NULL, max_job_input_bytes = NULL,
                                        cache_policy = c("off", "explicit"),
-                                       full_criteria = FALSE) {
+                                       full_criteria = FALSE, concurrency = NULL) {
   cache_policy <- match.arg(cache_policy)
   cache_breakpoints <- if (cache_policy == "explicit") list(list(after = "output_instructions"))
   provider <- match.arg(provider)
@@ -66,7 +66,8 @@ prepare_native_comparisons <- function(folder, provider = c("openai", "anthropic
       cache_breakpoints = cache_breakpoints),
     generation = pairwiseLLM::pairwise_generation(max_output_tokens = 2048L),
     execution = pairwiseLLM::pairwise_execution(mode = "batch_native", grouping = "independent",
-      explanations = FALSE, cache_policy = cache_policy), allow_ties = FALSE, capture = "full")
+      explanations = FALSE, cache_policy = cache_policy, concurrency = concurrency),
+    allow_ties = FALSE, capture = "full")
   plan <- pairwiseLLM::plan_pairwise(spec)
   preview <- pairwiseLLM::preview_pairwise(spec, pairs$pair_uid[[1L]], prepared = TRUE)
   run <- pairwiseLLM::prepare_pairwise_batch(spec, pairs, "writing-study", path("store"),

@@ -257,7 +257,18 @@ synthetic occurrences without contacting a provider. The helper saves the
 original reference and schedule to `prepared.rds`. It uses one original
 pair, two repetitions and both presentation orders. Edit its inputs and
 criterion for your study. Optional `max_job_requests = 2L` demonstrates a
-two-job preparation. Routine studies can use the backend defaults.
+two-job preparation. For managed Anthropic Messages, add `concurrency = 2L`
+to allow two outstanding original jobs after explicit wave advancement.
+Omitting concurrency uses one. Messages defaults to 5,000 physical requests
+or 32 MiB of encoded input per job, whichever comes first. Pass
+`max_job_requests` or `max_job_input_bytes` to change the targets, up to 25,000
+requests and 128 MiB per job on the managed study backend.
+
+```r
+# Prepare two jobs on a new original without contacting Anthropic.
+prepare_native_comparisons("my-writing-study", "anthropic",
+  max_job_requests = 2L, concurrency = 2L)
+```
 
 Configure the intended provider credential in R before choosing to submit.
 Use `OPENAI_API_KEY` for Responses, `ANTHROPIC_API_KEY` for Messages, or
@@ -270,11 +281,11 @@ library(pairwiseLLM)
 s <- readRDS("my-writing-study/prepared.rds")
 pairwise_batch_status(s$reference)
 # Choose this call when ready to submit the original job.
-# submit_pairwise_batch(s$reference)
+# submit_pairwise_batch(s$reference, pairs = s$pairs)
 # Read accepted jobs without starting more.
-# partial <- collect_pairwise_batch(s$reference, wait_seconds = 60)
+# partial <- collect_pairwise_batch(s$reference, pairs = s$pairs, wait_seconds = 60)
 # Explicitly allow further original jobs during the same bounded wait.
-# original <- collect_pairwise_batch(s$reference, wait_seconds = 120,
+# original <- collect_pairwise_batch(s$reference, pairs = s$pairs, wait_seconds = 120,
 #                                    advance_waves = TRUE)
 ```
 
