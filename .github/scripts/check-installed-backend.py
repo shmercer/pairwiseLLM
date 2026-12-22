@@ -8,11 +8,11 @@ import subprocess
 import sys
 import sysconfig
 from concurrent.futures import ThreadPoolExecutor
-from ctypes import CDLL, c_char_p, c_int, c_uint, c_uint32, c_void_p
+from ctypes import CDLL, Structure, byref, c_char_p, c_int, c_uint, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
 
-def block_sockets():
+def block_sockets(*, allow_unix=False):
     # The filter is inherited by R, the launcher and the console. Local
     # socketpairs used for subprocess I/O remain available.
     lib = CDLL("libseccomp.so.2")
@@ -29,9 +29,25 @@ def block_sockets():
         raise SystemExit("Could not initialize Linux socket isolation.")
     try:
         deny = 0x00050000 | errno.EPERM  # SCMP_ACT_ERRNO(EPERM)
+
+        class ArgCompare(Structure):
+            _fields_ = [
+                ("arg", c_uint), ("op", c_int),
+                ("datum_a", c_uint64), ("datum_b", c_uint64),
+            ]
+
+        not_equal = 1  # SCMP_CMP_NE
         for name in (b"socket", b"socketcall", b"io_uring_setup"):
             number = lib.seccomp_syscall_resolve_name(name)
-            if number == -1 or lib.seccomp_rule_add_array(policy, deny, number, 0, None):
+            # The installed Gemini SDK needs local AF_UNIX subprocess IPC.
+            guard = (
+                ArgCompare(0, not_equal, socket.AF_UNIX, 0)
+                if allow_unix and name == b"socket" else None
+            )
+            if number == -1 or lib.seccomp_rule_add_array(
+                policy, deny, number, int(guard is not None),
+                byref(guard) if guard is not None else None,
+            ):
                 raise SystemExit(f"Could not block {name.decode()} for offline tests.")
         if lib.seccomp_load(policy):
             raise SystemExit("Could not activate Linux socket isolation.")
