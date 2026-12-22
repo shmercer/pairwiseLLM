@@ -379,3 +379,9 @@ Anthropic explicit-cache runs locally with `prepare_native_comparisons(...,
 cache_policy = "explicit")`. Inspect the saved plan, exact preview and original
 status. Sending a cache-enabled run requires separate qualification. Gemini
 Developer selected-member retry remains production-gated.
+
+For native generative fixed comparisons on the Package G candidate, prepare
+the saved V3 run through `prepare_pairwise_live()` and explicitly launch
+or continue it with `resume_pairwise_live_run()` and normal provider
+credentials. Preserve the saved reference and original schedule for offline
+status and analysis. [Shared public R workflow](https://github.com/shmercer/judgmentLLM/blob/main/docs/study-handoff/public-r-execution.md)

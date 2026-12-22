@@ -495,3 +495,14 @@ Notes:
 
 > Mercer, S. H. (2026). *Provider controls and recovery* [R package vignette]. Comprehensive R
 > Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM
+
+## Native generative fixed comparisons on the Package G candidate
+
+Configure the ordinary provider API key for R. Use a V3 spec with explicit
+native output, fixed presentations, forced choice, explanations disabled
+and caching off. Call `run_pairwise_live()`, or use
+`prepare_pairwise_live()` followed by an explicit
+`resume_pairwise_live_run()`. Set `mode = "bulk_live"` and bounded
+concurrency for managed execution. Use `pairwise_live_status()` and
+`read_pairwise_live_run()` with the original reference and schedule.
+[Public execution and candidate scope](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)

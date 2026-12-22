@@ -1,5 +1,11 @@
 # pairwiseLLM (development version)
 
+* Use normal provider credentials with supported public launch, submission
+  and eligible continuation calls. The private Package G backend adds
+  candidate native forced choice on fixed presentations for Luna Responses,
+  Haiku Messages and Gemini Flash-Lite GenerateContent in live and managed
+  bulk-live. Provider qualification is tracked separately.
+
 * Prepare, launch and resume saved original V3 comparative live and managed
   bulk-live runs. Inspect progress and reopen scientific judgments, coverage
   and physical usage with the original fixed presentation schedule.

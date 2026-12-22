@@ -1,5 +1,9 @@
 # Implementation roadmap and issue proposals
 
+## Public execution acceptance
+
+Verify supported generative live, managed bulk-live, Batch and Decisions using the installed public R interface. Keep a private candidate's functional evidence separate from accepted study qualification and development-agent expenditure approval. [JudgmentLLM public execution contract](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)
+
 Parent issue [pairwiseLLM #348](https://github.com/shmercer/pairwiseLLM/issues/348).
 The milestone headings link to the filed issues. Reuse upstream issues for
 shared contracts. P0 approval gates P1 and all implementation. Scope each PR

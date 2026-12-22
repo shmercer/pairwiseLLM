@@ -1,5 +1,9 @@
 # pairwiseLLM migration specification
 
+## Ordinary execution
+
+Explicit invocation of a supported public R launch, submission or eligible continuation expresses researcher intent with normal provider credentials. Capability support is reusable across valid comparative criteria and presented pairs. Preview, local status and result reopening remain offline. The backend owns scientific admission and original-run recovery. [JudgmentLLM public execution contract](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)
+
 This specification governs the migration proposed in [pairwiseLLM #348](https://github.com/shmercer/pairwiseLLM/issues/348).
 P0 establishes the design and frozen v1.6.0 reference. Implementation is gated
 on maintainer approval. Use the [inventory](inventory.md) to locate existing
