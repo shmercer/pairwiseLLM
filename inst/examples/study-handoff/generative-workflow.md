@@ -104,21 +104,21 @@ jobs without wave advancement until the uncertain operation is reconciled.
 ```r
 batch <- open_comparisons("batch_native")
 submit_pairwise_batch(batch$reference, pairs = batch$schedule)
-status <- pairwise_batch_status(batch$reference)
-status$data$batch
+pairwise_batch_status(batch$reference)
 
 collect_pairwise_batch(batch$reference, pairs = batch$schedule,
-                       credential = "ordinary", wait_seconds = 60, progress = TRUE)
+                       credential = "ordinary", wait_seconds = 60)
 
 # Choose this call when you also want to submit eligible queued jobs.
 collect_pairwise_batch(batch$reference, pairs = batch$schedule,
                        credential = "ordinary", wait_seconds = 60,
-                       progress = TRUE, advance_waves = TRUE)
+                       advance_waves = TRUE)
 ```
 
 After a stop, timeout or pending reply, keep the same reference. Check the
-local status for accepted jobs, queued work and uncertainty. Resume or collect
-from that reference as appropriate. Keep the original directory, source
+local status for accepted jobs, queued work and uncertainty. A bounded wait
+can leave accepted results to collect. Resume or collect from that reference
+as appropriate. Keep the original directory, source
 files and reference files in place. An uncertain create needs reconciliation
 before another attempt can be considered. If capacity is temporarily
 unavailable, the pending originals remain eligible when the provider makes

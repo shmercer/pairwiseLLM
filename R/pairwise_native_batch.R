@@ -374,6 +374,9 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
       message(sprintf("%d observed processing, %d observed terminal, %d accepted awaiting provider status.",
                       jobs$observed_processing, jobs$observed_terminal, jobs$accepted_without_status))
       message(sprintf("%d physical attempts lack a local result.", status$data$batch$missing_members))
+      if (isTRUE(status$data$batch$accepted_collection_pending)) {
+        message("Accepted jobs still have results to collect locally.")
+      }
       if (jobs$previously_capacity_deferred > 0L) {
         message(sprintf("%d originals remain unsubmitted after a recorded local capacity deferral.",
                         jobs$previously_capacity_deferred))
@@ -383,6 +386,9 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
         "Configured %s allowance: %s %s. Known local reservations: %s. Known local remaining: %s.",
         capacity$basis, capacity$amount, gsub("_", " ", capacity$unit),
         capacity$known_reserved %||% "unavailable", capacity$known_remaining %||% "unavailable"))
+      if (length(status$data$provider_pressure)) {
+        message("A rate-limit response was recorded for an unresolved provider operation. Acceptance remains uncertain.")
+      }
       if (jobs$uncertain > 0L) {
         message("Keep this saved run and collect accepted jobs. Reconcile the uncertain operation before submitting replacement work.")
       } else if (jobs$unsubmitted > 0L) {
