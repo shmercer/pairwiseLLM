@@ -92,9 +92,10 @@ untouched work. A send of uncertain acceptance stays unresolved. Local
 interruption does not imply remote cancellation.
 
 For native Batch, submit from the prepared reference. Status is a local read.
-Collect-only checks accepted jobs and reads results. If you also want to
+Collect-only checks accepted jobs and reads results. On the managed backend,
+`resume_pairwise_batch()` also reconciles and collects existing work. To
 advance queued originals when capacity becomes available, opt in with
-`advance_waves = TRUE` during the wait or call `resume_pairwise_batch()`.
+`advance_waves = TRUE` during the wait.
 
 ```r
 batch <- open_comparisons("batch_native")
