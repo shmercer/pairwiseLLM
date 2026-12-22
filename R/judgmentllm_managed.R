@@ -1,5 +1,6 @@
 pairwise_managed_backend_role <- "managed_study_backend"
-pairwise_managed_backend_roles <- c(pairwise_managed_backend_role, "managed_study_backend_package_e")
+pairwise_managed_backend_roles <- c(pairwise_managed_backend_role, "managed_study_backend_package_f",
+                                    "managed_study_backend_package_e")
 
 pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[pairwise_managed_backend_role]]) {
   process <- run_backend_process(backend$executable, c("installed-identity", "--managed", "--json"),
