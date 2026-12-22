@@ -48,7 +48,8 @@
 #'   default. The maximum is 128 or the sealed requests per job plus one,
 #'   whichever is larger. OpenAI Responses envelope version 2 also uses the
 #'   sealed default when omitted, with a maximum of 128 or the sealed
-#'   requests per job, whichever is larger.
+#'   requests per job, whichever is larger. New managed Gemini Developer
+#'   runs default to 128 rows or the sealed requests per job, whichever is larger.
 #' @param credential Use `"ordinary"` for jobs from [submit_pairwise_batch()].
 #'   The original-waves reference selects `"ordinary"` by default.
 #'   Historical sealed jobs default to `"keyring"`.

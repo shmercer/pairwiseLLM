@@ -74,7 +74,8 @@ For an expanded Anthropic partition, omission uses JudgmentLLM's sealed
 default. The maximum is 128 or the sealed requests per job plus one,
 whichever is larger. OpenAI Responses envelope version 2 also uses the
 sealed default when omitted, with a maximum of 128 or the sealed
-requests per job, whichever is larger.}
+requests per job, whichever is larger. New managed Gemini Developer
+runs default to 128 rows or the sealed requests per job, whichever is larger.}
 
 \item{credential}{Use \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.
 The original-waves reference selects \code{"ordinary"} by default.
