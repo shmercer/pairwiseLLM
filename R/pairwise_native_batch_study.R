@@ -181,9 +181,11 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
     if (!is.null(max_result_rows)) paste0("--max-result-rows=", max_result_rows),
     if (stream && action == "collect") "--progress-jsonl")
   timeout <- max(60, (wait_seconds %||% deadline_seconds %||% 30) + 30)
-  if (action == "submit" && provider == "anthropic" && is.null(deadline_seconds) &&
+  if (action == "submit" && is.null(deadline_seconds) &&
       !is.null(backend$managed) &&
-      identical(target$manifest$ordinary_partition$envelope_version, 2L)) {
+      (identical(target$manifest$ordinary_partition$envelope_version, 2L) ||
+       identical(target$manifest$ordinary_partition$original_admission, "provider_capacity") ||
+       identical(target$manifest$original_admission, "provider_capacity"))) {
     timeout <- max(timeout, 1830)
   }
   lost <- function(e) {

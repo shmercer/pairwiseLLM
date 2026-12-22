@@ -32,3 +32,5 @@
   inspection, presentation identity, scientific validation, optional enforced
   limits and safe original-run recovery. Expose admitted experimental features
   through ordinary public configuration.
+  Pass optional native Batch queue capacity to the backend. Keep collect-only
+  controls separate from operations that can submit more original jobs.

@@ -28,7 +28,8 @@ prepare_pairwise_batch(
   max_job_input_bytes = NULL,
   queue_input_tokens = NULL,
   queue_utilization_percent = NULL,
-  progress = NULL
+  progress = NULL,
+  batch_capacity = NULL
 )
 
 pairwise_batch_status(reference, executable = NULL, original_job_offset = NULL)
@@ -144,6 +145,13 @@ queue limit and the share (1 to 100 percent) to use for planning.}
 
 \item{progress}{Show study Batch preparation progress. The default shows
 progress interactively on POSIX. Use \code{FALSE} for quiet scripts.}
+
+\item{batch_capacity}{Optional list with \code{basis} (\code{"total"} or
+\code{"available"}) and positive whole-number \code{amount}. Messages uses
+physical requests. Responses and Gemini use estimated input tokens.
+Use the total limit or the available allowance for this saved run.
+Omit the list to rely on provider acceptance. Requires managed native
+Batch with cache off. Use one queue allowance.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}

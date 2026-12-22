@@ -34,6 +34,12 @@
 #'   byte and queue limits and reports effective limits in `data`.
 #' @param queue_input_tokens,queue_utilization_percent Optional OpenAI model
 #'   queue limit and the share (1 to 100 percent) to use for planning.
+#' @param batch_capacity Optional list with `basis` (`"total"` or
+#'   `"available"`) and positive whole-number `amount`. Messages uses
+#'   physical requests. Responses and Gemini use estimated input tokens.
+#'   Use the total limit or the available allowance for this saved run.
+#'   Omit the list to rely on provider acceptance. Requires managed native
+#'   Batch with cache off. Use one queue allowance.
 #' @param progress Show study Batch preparation progress. The default shows
 #'   progress interactively on POSIX. Use `FALSE` for quiet scripts.
 #' @param original_job_offset Optional study Batch job ordinal for the next
@@ -178,7 +184,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "gemini_comparative_batch_stream", "comparative_study_batch"),
                                    max_job_requests = NULL, max_job_input_bytes = NULL,
                                    queue_input_tokens = NULL, queue_utilization_percent = NULL,
-                                   progress = NULL) {
+                                   progress = NULL, batch_capacity = NULL) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
   waves <- role %in% pairwise_openai_wave_roles
@@ -213,6 +219,21 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   anthropic <- anthropic_waves || anthropic_retry ||
     identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   explicit <- identical(wire$execution$cache_policy, "explicit")
+  if (!is.null(batch_capacity)) {
+    if (!study || is.null(study_backend$backend$managed) || explicit ||
+        !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
+      pairwise_config_error("batch_capacity", "use managed cache-off native Batch and omit the separate queue options")
+    }
+    if (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
+        !setequal(names(batch_capacity), c("basis", "amount")) ||
+        !pairwise_string(batch_capacity$basis) ||
+        !batch_capacity$basis %in% c("total", "available") ||
+        !pairwise_batch_count(batch_capacity$amount) ||
+        batch_capacity$amount < 1 || batch_capacity$amount > 2^53 - 1) {
+      pairwise_config_error("batch_capacity", "supply basis 'total' or 'available' and a positive whole-number amount")
+    }
+    wire$execution$batch_capacity <- batch_capacity
+  }
   if (explicit && (!study ||
       !identical(study_backend$pin, pin[[pairwise_managed_backend_role]]))) {
     pairwise_config_error("spec", "explicit caching requires the verified managed Batch backend for offline preparation")

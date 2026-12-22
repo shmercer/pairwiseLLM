@@ -13,6 +13,9 @@
 * Clarify how to advance queued original jobs for managed native Batch with
   timed collection. Plain resume reconciles and collects existing managed work.
 
+* Allow an optional provider queue allowance when preparing managed native
+  Batch for a fixed comparison schedule.
+
 * Inspect exact Responses and Messages Batch requests. Prepare applicable
   explicit cache settings locally. Distinguish a Gemini terminal job without
   a result File from a verified member failure, and retain the Package E
