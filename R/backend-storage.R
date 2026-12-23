@@ -17,14 +17,21 @@ pairwise_storage_advisory <- function(estimate) {
   }
 }
 
+pairwise_storage_guidance <- function(failure) {
+  if (!is.list(failure) || !pairwise_string(failure$phase) ||
+      !pairwise_string(failure$location)) return(NULL)
+  available <- if (pairwise_batch_count(failure$available_bytes)) {
+    sprintf(" %s available.", pairwise_storage_size(failure$available_bytes))
+  } else ""
+  paste0("Storage stopped while ", failure$phase, " at ", failure$location,
+         ".", available, " Free space and continue with the original saved run.")
+}
+
 pairwise_storage_failure <- function(report, command, status, reference = NULL) {
   failure <- report$data$storage_failure
-  if (is.list(failure) && pairwise_string(failure$phase) && pairwise_string(failure$location)) {
-    available <- if (pairwise_batch_count(failure$available_bytes)) {
-      sprintf(" %s available.", pairwise_storage_size(failure$available_bytes))
-    } else ""
-    stop(errorCondition(paste0("Storage stopped while ", failure$phase, " at ", failure$location,
-      ".", available, " Free space and continue with the original saved run."),
+  guidance <- pairwise_storage_guidance(failure)
+  if (!is.null(guidance)) {
+    stop(errorCondition(guidance,
       class = "pairwisellm_backend_command_error", command = command,
       exit_status = status, category = report$error$category,
       reference = reference, run_status = report$run_status, storage_failure = failure))

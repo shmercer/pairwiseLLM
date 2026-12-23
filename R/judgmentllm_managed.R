@@ -58,33 +58,41 @@ pairwise_managed_decisions_source <- function(source, manifest, provider) {
 }
 
 
-pairwise_managed_decisions_publication <- function(ref, backend, destination, cut_id = NULL) {
+pairwise_managed_decisions_publication <- function(ref, backend, destination, cut_id = NULL,
+                                                   reference = ref) {
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store),
             paste0("--destination=", destination),
             if (is.null(cut_id)) "--snapshot" else paste0("--cut-id=", cut_id), "--json")
   on_error <- function(report, status) {
+    if (!identical(status, 1L) || !identical(report$status, "error") ||
+        !identical(report$error$category, "execution") || !identical(report$run_id, ref$run_id)) return()
+    failure <- if (is.list(report$data)) report$data$storage_failure
+    guidance <- pairwise_storage_guidance(failure)
     message <- report$error$message
     prefix <- "Decisions export publication did not complete. Recover cut "
     tail <- " with --cut-id and use a new destination if it contains another cut."
-    if (identical(status, 1L) && identical(report$error$category, "execution") &&
-        identical(report$run_id, ref$run_id) && pairwise_string(message) &&
-        startsWith(message, prefix) && endsWith(message, tail)) {
-      id <- substr(message, nchar(prefix) + 1L, nchar(message) - nchar(tail))
-      if (pairwise_sha256(id)) {
-        stop(errorCondition(sprintf("Publication did not complete. Recover the sealed cut with cut_id = \"%s\".",
-                                    id),
-          class = c("pairwisellm_decisions_publication_incomplete", "pairwisellm_backend_command_error"),
-          cut_id = id, exit_status = status, category = report$error$category))
-      }
+    id <- if (!is.null(guidance) && pairwise_sha256(failure$cut_id)) {
+      failure$cut_id
+    } else if (pairwise_string(message) && startsWith(message, prefix) && endsWith(message, tail)) {
+      substr(message, nchar(prefix) + 1L, nchar(message) - nchar(tail))
+    }
+    if (pairwise_sha256(id) && (is.null(cut_id) || identical(id, cut_id))) {
+      hint <- sprintf("Publication did not complete. Recover the sealed cut with cut_id = \"%s\".", id)
+      stop(errorCondition(paste(c(guidance, hint), collapse = " "),
+        class = c("pairwisellm_decisions_publication_incomplete", "pairwisellm_backend_command_error"),
+        cut_id = id, reference = reference, run_id = ref$run_id, store = ref$store,
+        destination = destination, exit_status = status, category = report$error$category,
+        storage_failure = if (!is.null(guidance)) failure))
     }
   }
   pairwise_batch_query(backend, c("results", "publish-decisions"), args, ref$run_id,
                        pairwise_decisions_run_error, on_error = on_error)
 }
 
-pairwise_publish_managed_decisions <- function(ref, backend, destination, cut_id = NULL) {
+pairwise_publish_managed_decisions <- function(ref, backend, destination, cut_id = NULL,
+                                                reference = ref) {
   destination <- pairwise_external_decisions_destination(destination, ref$store)
-  reply <- pairwise_managed_decisions_publication(ref, backend, destination, cut_id)
+  reply <- pairwise_managed_decisions_publication(ref, backend, destination, cut_id, reference)
   digest <- reply$data$handoff_sha256
   version <- ref$backend$decisions_snapshot_version
   pairwise_open_decisions_result_cut(ref, digest, backend, version,
