@@ -1,5 +1,9 @@
 # pairwiseLLM (development version)
 
+* Managed study preparation reports advisory storage estimates. A forecast
+  shortage leaves the ordinary workflow available. Storage write failures
+  direct the researcher to the affected volume and original saved run.
+
 * Managed Batch collection reports durable physical results, local throughput,
   result-source acquisition and verification in interactive R on Linux, macOS
   and Windows. Use `progress = TRUE` in scripts or `progress = FALSE` for quiet

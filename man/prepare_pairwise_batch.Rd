@@ -169,6 +169,11 @@ the SHA-256 commitments for the original schedule and crosswalk.
 Prepare and inspect a native comparative Batch locally
 }
 \details{
+Managed preparation and local status can report advisory storage in
+\code{data$storage_estimate}. A forecast shortage during preparation is
+informational. If a write fails, free space at the reported location
+and continue with the original saved Batch reference.
+
 For the shared study wheel, see the editable
 \code{system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM")}
 script. Use \code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}} for a fixed study with

@@ -408,6 +408,7 @@ pairwise_batch_query <- function(backend, command, args, run_id,
   command <- paste(command, collapse = " ")
   report <- parse_backend_control(process$stdout, envelope_command %||% command)
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
+    pairwise_storage_failure(report, command, process$status)
     if (!is.null(on_error)) on_error(report, process$status)
     pairwise_backend_command_error(command, process$status, report$error$category)
   }

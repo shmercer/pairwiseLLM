@@ -66,6 +66,11 @@ Unsupported routes raise
 Validate, plan, and preview pairwise comparisons offline
 }
 \details{
+Supported plans and exact prepared previews report an advisory
+\code{storage_estimate} with additional retained and peak bytes and
+available space at the named location. A forecast shortage is
+informational and requires no storage settings.
+
 These operations call only the installed CLI's offline commands.
 They use the restricted launcher environment and temporary configuration
 and template files, which are removed on return. The preview result

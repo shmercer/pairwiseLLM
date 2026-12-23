@@ -67,6 +67,7 @@ pairwise_study_batch_prepare <- function(backend, args, run_id, progress, member
     stderr_callback = if (stream) pairwise_batch_progress_reader())
   report <- parse_backend_control(process$stdout, "batch prepare")
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
+    pairwise_storage_failure(report, "batch prepare", process$status)
     pairwise_backend_command_error("batch prepare", process$status, report$error$category)
   }
   if (!identical(report$run_id, run_id)) pairwise_native_batch_error("the prepared study run ID")

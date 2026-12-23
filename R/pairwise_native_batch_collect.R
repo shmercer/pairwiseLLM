@@ -450,6 +450,7 @@ pairwise_native_batch_control <- function(process, command, ref, target, retry =
   partial <- identical(process$status, 3L) && identical(report$status, "partial") &&
     identical(report$error$category, "partial_completion") && identical(report$error$retryable, FALSE)
   if (!(ok || partial)) {
+    pairwise_storage_failure(report, command, process$status, ref)
     if (original_only && identical(process$status, 2L) &&
         identical(report$error$category, "validation") &&
         identical(report$error$message, "Original-only Anthropic Batch operation refused: a retry is registered")) {

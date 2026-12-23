@@ -116,6 +116,11 @@
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
 #'   the SHA-256 commitments for the original schedule and crosswalk.
+#'
+#'   Managed preparation and local status can report advisory storage in
+#'   `data$storage_estimate`. A forecast shortage during preparation is
+#'   informational. If a write fails, free space at the reported location
+#'   and continue with the original saved Batch reference.
 #' @details For the shared study wheel, see the editable
 #'   `system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM")`
 #'   script. Use [make_pairwise_batch_schedule()] for a fixed study with
@@ -357,6 +362,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     writeBin(charToRaw(pairwise_jsonl_line(ref)), con)
   })
   if (anthropic_waves && interactive()) pairwise_anthropic_wave_progress(prepared$data)
+  pairwise_storage_advisory(prepared$data$storage_estimate)
   list(reference = ref, run_status = prepared$run_status, data = prepared$data,
        crosswalk = links)
 }
