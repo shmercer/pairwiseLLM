@@ -27,6 +27,6 @@ pairwise_storage_failure <- function(report, command, status, reference = NULL) 
       ".", available, " Free space and continue with the original saved run."),
       class = "pairwisellm_backend_command_error", command = command,
       exit_status = status, category = report$error$category,
-      reference = reference, storage_failure = failure))
+      reference = reference, run_status = report$run_status, storage_failure = failure))
   }
 }

@@ -392,7 +392,9 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   reply <- tryCatch(parse_backend_control(process$stdout, "batch retry"),
                     pairwisellm_invalid_backend_control = lost)
   if (identical(process$status, 130L)) lost(NULL)
-  if (identical(reply$status, "error")) pairwise_batch_retry_error(reply, process$status, key_name)
+  if (identical(reply$status, "error")) {
+    pairwise_batch_retry_error(reply, process$status, key_name, ref)
+  }
   report <- pairwise_native_batch_control(process, "batch retry", ref, target, retry = TRUE, study = study)
   pairwise_verify_batch_retry_response(report, result_cut, retry_id, links, request_uids,
     commitment, proof, jobs, partitioned_openai, partitioned_anthropic, waiting,
@@ -605,7 +607,11 @@ pairwise_batch_retry_rows <- function(links, jobs, reason, eligible, ready, fail
     dispatch_ready = ifelse(is.na(eligible), NA, eligible & ready))
 }
 
-pairwise_batch_retry_error <- function(report, status, key_name) {
+pairwise_batch_retry_error <- function(report, status, key_name, reference) {
+  if (identical(status, 1L) && identical(report$error$category, "execution") &&
+      (is.null(report$run_id) || identical(report$run_id, reference$run_id))) {
+    pairwise_storage_failure(report, "batch retry", status, reference)
+  }
   # Surface only reviewed, content-free backend guidance.
   message <- report$error$message
   known <- c(
