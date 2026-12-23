@@ -747,12 +747,17 @@ pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
   # Retain the V1 reference digest of the sorted R JSON array. Encode in
   # pages so a large crosswalk never needs a single JSON string in R.
   sorted <- order(vapply(initial, `[[`, "", "pair_uid"), method = "radix")
+  fields <- pairwise_batch_crosswalk_fields
+  keys <- vapply(fields, pairwise_encode_json, "", USE.NAMES = FALSE)
+  encode_row <- function(row) {
+    pairwise_encode_json(row, encoded_keys = if (identical(names(row), fields)) keys)
+  }
   con <- file(open = "w+b")
   on.exit(close(con))
   writeBin(charToRaw("["), con)
   for (start in seq.int(1L, n, by = 256L)) {
     page <- initial[sorted[seq.int(start, min(start + 255L, n))]]
-    encoded <- vapply(page, pairwise_encode_json, "", USE.NAMES = FALSE)
+    encoded <- vapply(page, encode_row, "", USE.NAMES = FALSE)
     writeBin(charToRaw(paste0(if (start > 1L) ",", paste(encoded, collapse = ","))), con)
   }
   writeBin(charToRaw("]"), con)

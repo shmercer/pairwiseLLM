@@ -183,7 +183,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
   if (with_reference) {
-    commitment <- pairwise_batch_schedule_commitment(schedule)
+    # Both imports use the same validated authored pair records and JSON bytes.
+    commitment <- pairwise_live_schedule_commitment(schedule)
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
   }
   if (study && !saved) {

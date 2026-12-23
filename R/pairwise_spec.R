@@ -417,7 +417,7 @@ pairwise_check_version <- function(wire) {
   }
 }
 
-pairwise_encode_json <- function(x) {
+pairwise_encode_json <- function(x, encoded_keys = NULL) {
   if (!is.list(x)) {
     if (is.null(x)) return("null")
     token <- as.character(jsonlite::toJSON(x, auto_unbox = TRUE, digits = NA))
@@ -427,7 +427,7 @@ pairwise_encode_json <- function(x) {
   }
   values <- vapply(x, pairwise_encode_json, character(1L), USE.NAMES = FALSE)
   if (is.null(names(x))) return(paste0("[", paste(values, collapse = ","), "]"))
-  keys <- vapply(names(x), pairwise_encode_json, character(1L), USE.NAMES = FALSE)
+  keys <- encoded_keys %||% vapply(names(x), pairwise_encode_json, character(1L), USE.NAMES = FALSE)
   entries <- if (length(keys)) paste0(keys, ":", values) else character()
   paste0("{", paste(entries, collapse = ","), "}")
 }

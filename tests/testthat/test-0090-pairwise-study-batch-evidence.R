@@ -35,7 +35,8 @@ test_that("study OpenAI and Anthropic named verification only opens an existing 
       pin = list(named_batch_audit_verification_version = 1L, package_payload_sha256 = seal),
       identity = list(named_batch_audit_verification = list(schema_version = 1L,
         audit_schema_versions = list(2L, 3L)))),
-    pairwise_batch_source_manifest = function(...) list(manifest = list(generation = list(provider = provider))),
+    pairwise_batch_source_manifest = function(...) list(manifest = list(
+      generation = list(provider = provider), batch_member_count = 3L)),
     pairwise_verify_native_batch_manifest = function(...) invisible(NULL),
     pairwise_batch_query = function(backend, command, ...) {
       queried[[length(queried) + 1L]] <<- command

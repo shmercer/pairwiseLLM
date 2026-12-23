@@ -482,6 +482,27 @@ test_that("native Batch rejects unsupported routes and preserves the sealed loca
                "sealed schedule and crosswalk", class = "pairwisellm_unverified_batch_import")
 })
 
+test_that("paged crosswalk encoding preserves the original reference digest", {
+  fields <- pairwiseLLM:::pairwise_batch_crosswalk_fields
+  rows <- lapply(257:1, function(i) {
+    stats::setNames(list(sprintf("%03d", i), "001", "café", list("A", "B"),
+                        list("B", "A"), "task", "request", "attempt", 1L,
+                        "shard", "member"), fields)
+  })
+  rows[[1L]] <- rev(rows[[1L]])
+  retry <- rows[[2L]]
+  retry$attempt_number <- 2L
+  sorted <- rev(rows)
+  schedule_sha <- strrep("a", 64L)
+  manifest <- list(batch_member_count = length(rows), batch_shard_count = 1L,
+                   sources = list(list(role = "pair", raw_sha256 = schedule_sha,
+                                       record_count = length(rows))))
+  crosswalk <- list(rows = c(rows, list(retry)), presentation_version = 2L)
+  expected <- paste0(openssl::sha256(charToRaw(pairwiseLLM:::pairwise_encode_json(sorted))))
+  expect_identical(pairwiseLLM:::pairwise_native_batch_initial_sha(crosswalk, manifest, schedule_sha),
+                   expected)
+})
+
 test_that("the retained reference rejects same-path replacements with the same schedule and run ID", {
   executable <- p2_console()
   for (models in list(c("gpt-6-luna", "gpt-6.1-terra"), c("claude-haiku-5-5", "claude-sonnet-5-5"),
