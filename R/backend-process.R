@@ -13,6 +13,23 @@ backend_process_error <- function(message, class, ...) {
   stop(errorCondition(message, class = c(class, "pairwisellm_backend_process_error"), ...))
 }
 
+pairwise_elapsed_clock <- function() proc.time()[["elapsed"]]
+
+pairwise_execution_deadline <- function(timeout, reference = NULL) {
+  if (is.null(timeout)) return(NULL)
+  pairwise_live_timeout(timeout)
+  list(at = pairwise_elapsed_clock() + timeout, timeout = timeout, reference = reference)
+}
+
+pairwise_check_execution_deadline <- function(deadline) {
+  if (is.null(deadline)) return(invisible(NULL))
+  remaining <- deadline$at - pairwise_elapsed_clock()
+  if (remaining <= 0) backend_process_error(
+    "The execution deadline ended. Check the saved preparation before starting or continuing.",
+    c("pairwisellm_backend_timeout", "pairwisellm_execution_deadline"), reference = deadline$reference)
+  invisible(remaining)
+}
+
 # Retain an observed interrupt for discovery while leaving the transport's
 # exit status and interrupt handling unchanged.
 pairwise_run_backend_operation <- function(reference, ...) {
@@ -60,7 +77,8 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
                                 openai_batch_keyring = FALSE, stderr_callback = NULL,
                                 gemini_env = character(), anthropic_key = NULL, typesafe_key = NULL,
                                 anthropic_wave = FALSE, generative_live = FALSE,
-                                wait_callback = NULL) {
+                                wait_callback = NULL, execution_deadline = NULL) {
+  pairwise_check_execution_deadline(execution_deadline)
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
@@ -117,7 +135,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     stopifnot(is.numeric(limit), length(limit) == 1L, is.finite(limit),
               limit >= 1, limit < .Machine$integer.max, limit == floor(limit))
   }
-  deadline <- proc.time()[["elapsed"]] + timeout
+  deadline <- min(proc.time()[["elapsed"]] + timeout, execution_deadline$at %||% Inf)
   launch_error <- function() {
     backend_process_error(
       paste0("Could not start JudgmentLLM. Check the executable and its ",
@@ -174,12 +192,14 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
       if (!is.na(address)) env["DBUS_SESSION_BUS_ADDRESS"] <- address
     }
     # Windows polling can decode buffered bytes before the first raw read.
+    # processx's "|" uses a socket on POSIX. Batch progress requires a pipe.
+    if (unix && !is.null(stderr_callback)) {
+      stderr_pipe <- tryCatch(suppressWarnings(processx::conn_create_proc_pipepair("binary")),
+                              error = function(e) launch_error())
+    }
+    pairwise_check_execution_deadline(execution_deadline)
     process <- tryCatch(
       suppressWarnings({
-        # processx's "|" uses a socket on POSIX. Batch progress requires a pipe.
-        if (unix && !is.null(stderr_callback)) {
-          stderr_pipe <- processx::conn_create_proc_pipepair("binary")
-        }
         processx::process$new(
           command, args, env = env, stdout = "|",
           stderr = if (is.null(stderr_pipe)) "|" else stderr_pipe[[1L]], encoding = "binary",
@@ -198,6 +218,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
                              if (!is.null(stderr_pipe)) stderr_pipe[[2L]], wait_callback)
     }),
     error = function(e) {
+      pairwise_check_execution_deadline(execution_deadline)
       if (inherits(e, "pairwisellm_backend_process_error")) stop(e)
       backend_process_error("Could not collect JudgmentLLM process output.",
                             "pairwisellm_backend_io_failed")

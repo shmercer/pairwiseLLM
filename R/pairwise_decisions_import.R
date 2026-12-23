@@ -372,7 +372,7 @@ pairwise_decisions_schedule_source <- function(m, schedule, store, schedule_file
   list(requested_model = m$generation$model, role = role, raw_sha256 = source$raw_sha256)
 }
 
-pairwise_decisions_companion <- function(cut, name) {
+pairwise_decisions_companion <- function(cut, name, execution_deadline = NULL) {
   fail <- function() pairwise_decisions_error("provenance companion")
   entries <- Filter(function(x) backend_json_object(x) && identical(x[["name"]], name),
                     cut$manifest$files)
@@ -384,7 +384,8 @@ pairwise_decisions_companion <- function(cut, name) {
       !identical(a[["relative_path"]], pairwise_decisions_object_path(a$sha256))) fail()
   path <- paste0(cut$directory, "/", a$relative_path)
   if (isTRUE(cut$managed_stream)) {
-    return(pairwise_live_lines(path, a, entry[["rows"]], fail, pairwise_decisions_jsonl_record))
+    check <- if (!is.null(execution_deadline)) function(...) pairwise_check_execution_deadline(execution_deadline)
+    return(pairwise_live_lines(path, a, entry[["rows"]], fail, pairwise_decisions_jsonl_record, check))
   }
   lapply(pairwise_decisions_lines(path, a, entry[["rows"]], fail,
                                  read_bytes = cut$read_bytes %||% pairwise_decisions_read_bytes),

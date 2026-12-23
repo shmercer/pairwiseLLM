@@ -257,15 +257,17 @@ pairwise_decisions_run_directory <- function(store, run_id) {
 }
 
 pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, provider = "openai",
-                                               destination = NULL) {
+                                               destination = NULL, execution_deadline = NULL) {
   if (!pairwise_sha256(digest)) pairwise_decisions_error("saved result handoff")
   portable <- !is.null(destination) && !is.null(reader$managed)
   if (portable) destination <- pairwise_base_dir(destination)
   args <- c(paste0("--handoff-sha256=", digest), if (!is.null(destination)) paste0("--destination=", destination))
   report <- if (portable) {
     pairwise_batch_query(reader, c("results", "open-decisions"),
-      c(paste0("--run=", ref$run_id), args, "--json"), ref$run_id, pairwise_decisions_run_error)
-  } else pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"), args)
+      c(paste0("--run=", ref$run_id), args, "--json"), ref$run_id, pairwise_decisions_run_error,
+      execution_deadline = execution_deadline)
+  } else pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"), args,
+                                      execution_deadline)
   read_bytes <- if (portable) pairwise_decisions_read_bytes else pairwise_decisions_retained_bytes
   directory <- destination %||% pairwise_decisions_run_directory(ref$store, ref$run_id)
   receipt_path <- pairwise_decisions_handoff_reply(report, directory, digest, version)
@@ -302,6 +304,7 @@ pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, pro
     media <- if (endsWith(entry$name, ".jsonl")) "application/x-ndjson" else "text/csv"
     pairwise_decisions_check_handoff_file(entry[["artifact"]], media, rows_limit, fail)
   }
+  pairwise_check_execution_deadline(execution_deadline)
   list(cut = list(manifest = manifest, directory = directory, provider = provider,
                   read_bytes = read_bytes, managed_stream = portable),
        receipt = receipt, manifest_path = path, handoff_sha256 = digest)

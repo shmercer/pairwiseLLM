@@ -126,7 +126,8 @@ pairwise_batch_copy_verified <- function(path, artifact, snapshot, fail, inspect
     if (length(readBin(con, "raw", n = 1L))) fail()
     seek(snapshot, 0, rw = "read")
     identical(paste0(openssl::sha256(snapshot)), artifact$sha256)
-  }, warning = function(w) FALSE, error = function(e) FALSE)
+  }, pairwisellm_execution_deadline = function(e) stop(e),
+     warning = function(w) FALSE, error = function(e) FALSE)
   if (!isTRUE(ok)) fail()
   seek(snapshot, 0, rw = "read")
 }
@@ -150,7 +151,8 @@ pairwise_batch_read_audit_file <- function(path, artifact, rows, snapshot, fail,
   }, on_rows = on_rows)
 }
 
-pairwise_batch_verify_jsonl <- function(path, artifact, rows, snapshot, fail, archive, line_limit) {
+pairwise_batch_verify_jsonl <- function(path, artifact, rows, snapshot, fail, archive, line_limit,
+                                        on_rows = NULL) {
   counted <- 0
   pending <- 0
   inspect <- function(bytes) {
@@ -164,6 +166,7 @@ pairwise_batch_verify_jsonl <- function(path, artifact, rows, snapshot, fail, ar
       pending <<- pending + length(bytes)
     }
     if (pending > line_limit || counted > rows) fail()
+    if (!is.null(on_rows)) on_rows(counted, rows)
   }
   pairwise_batch_copy_verified(path, artifact, snapshot, fail, inspect, archive)
   if (pending != 0 || counted != rows) fail()

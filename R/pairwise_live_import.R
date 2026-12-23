@@ -281,7 +281,7 @@ pairwise_live_companion <- function(bundle, name, schema, project = identity) {
   })
 }
 
-pairwise_live_lines <- function(path, artifact, rows, fail, project_line) {
+pairwise_live_lines <- function(path, artifact, rows, fail, project_line, on_rows = NULL) {
   size <- artifact[["byte_length"]]
   if (!pairwise_batch_count(size) || size >= 2^53 ||
       !pairwise_batch_count(rows) || rows > min(size, .Machine$integer.max) ||
@@ -289,8 +289,8 @@ pairwise_live_lines <- function(path, artifact, rows, fail, project_line) {
   snapshot <- file(open = "w+b")
   on.exit(close(snapshot))
   pairwise_batch_verify_jsonl(path, artifact, rows, snapshot, fail, archive = TRUE,
-                             line_limit = pairwise_batch_large_line_limit)
-  pairwise_batch_scan_jsonl(snapshot, rows, fail, project_line)
+                             line_limit = pairwise_batch_large_line_limit, on_rows = on_rows)
+  pairwise_batch_scan_jsonl(snapshot, rows, fail, project_line, on_rows = on_rows)
 }
 
 pairwise_live_occurrences <- function(rows, schedule, schema) {

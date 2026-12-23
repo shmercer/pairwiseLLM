@@ -128,7 +128,7 @@ test_that("ordinary Batch checks bounded identity metadata on the selected conso
       expect_null(executable)
       "/resolved/judgmentllm"
     },
-    run_backend_process = function(executable, args, timeout, max_output_bytes) {
+    run_backend_process = function(executable, args, timeout, max_output_bytes, ...) {
       calls[[length(calls) + 1L]] <<- list(executable, args, timeout, max_output_bytes)
       list(status = 0L, stdout = if (identical(args, "--version")) {
         paste("judgmentllm", expected$version)
@@ -381,7 +381,7 @@ test_that("setup distinguishes a wrong version from missing or unrecognized iden
   calls <- 0L
   local_mocked_bindings(
     find_backend_executable = function(executable) "/resolved/judgmentllm",
-    run_backend_process = function(executable, args, timeout, max_output_bytes) {
+    run_backend_process = function(executable, args, timeout, max_output_bytes, ...) {
       expect_identical(executable, "/resolved/judgmentllm")
       expect_identical(timeout, 5)
       expect_identical(max_output_bytes, 4096L)

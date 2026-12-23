@@ -74,6 +74,14 @@ test_that("Gemini resource usage is optional and separate from physical token co
     confirmed_prefix_tokens = 2000L, estimated_storage_token_seconds = 7200000L,
     actual_charge_usd = NULL)
   expect_true(pairwise_valid_gemini_cache_usage(resource, "gemini"))
+  reconciled <- resource
+  reconciled$unsent_creates <- 1L
+  reconciled$schema_version <- 1L
+  expect_true(pairwise_valid_gemini_cache_usage(reconciled, "gemini"))
+  expect_false(pairwise_valid_gemini_cache_usage(utils::modifyList(reconciled, list(schema_version = 2L)),
+    "gemini"))
+  reconciled$unsent_creates <- -1L
+  expect_false(pairwise_valid_gemini_cache_usage(reconciled, "gemini"))
   expect_false(pairwise_valid_gemini_cache_usage(resource, "openai"))
   resource$confirmed_resources <- -1L
   expect_false(pairwise_valid_gemini_cache_usage(resource, "gemini"))
@@ -121,7 +129,7 @@ test_that("managed discovery prefers the current build and reopens with the exac
   candidates <- c("exact", "current")
   local_mocked_bindings(read_backend_pin = function() pin,
     pairwise_backend_path_candidates = function() candidates, resolve_backend_file = identity,
-    pairwise_check_backend_identity = function(executable, pin, role, purpose, error_class) {
+    pairwise_check_backend_identity = function(executable, pin, role, purpose, error_class, ...) {
       available <- vapply(pin[role], `[[`, "", "package_payload_sha256")
       if (!executable %in% available) {
         stop(errorCondition("Wrong JudgmentLLM build", class = paste0(error_class, "_build_mismatch")))
@@ -134,4 +142,74 @@ test_that("managed discovery prefers the current build and reopens with the exac
   candidates <- "exact"
   expect_identical(pairwisellm_backend(managed = TRUE)$executable, "exact")
   expect_error(pairwise_current_managed_backend(NULL, payload = "current"), "Wrong JudgmentLLM build")
+})
+
+test_that("Gemini uses the version-one installed provider cache feature names", {
+  expect_identical(pairwise_ordinary_cache_feature("gemini", "live"), "gemini-explicit-cache-live")
+  expect_identical(pairwise_ordinary_cache_feature("gemini", "batch"), "gemini-explicit-cache-batch")
+})
+
+test_that("typed Decisions preparation and start share the same elapsed deadline", {
+  now <- 100
+  spec <- structure(list(pair_presentations = structure(list(), class = "pairwise_decisions_design")),
+                    class = "pairwise_spec")
+  local_mocked_bindings(pairwise_elapsed_clock = function() now,
+    pairwise_prepare_decisions_data = function(spec, run_id, store, reference, executable, progress, deadline) {
+      expect_equal(deadline$at, 105)
+      now <<- 104
+      list(saved_reference = "saved.json")
+    },
+    pairwise_start_bound_decisions = function(reference, executable, recover, progress, deadline) {
+      expect_equal(deadline$at, 105)
+      expect_equal(pairwise_check_execution_deadline(deadline), 1)
+      expect_identical(deadline$reference, reference)
+      list(run_status = "completed")
+    })
+  expect_identical(run_pairwise_decisions(spec, timeout = 5)$saved_reference, "saved.json")
+})
+
+test_that("bound Decisions deadline exhaustion during verification blocks the initial start", {
+  skip_if_not_installed("filelock")
+  now <- 100
+  store <- withr::local_tempdir()
+  path <- file.path(store, "run.json")
+  ref <- list(store = store, run_id = "bound", schema_version = 5L,
+              source_manifest_sha256 = strrep("a", 64))
+  withr::local_envvar(c(OPENAI_API_KEY = "synthetic-bound-deadline"))
+  local_mocked_bindings(pairwise_elapsed_clock = function() now,
+    pairwise_decisions_read_run_ref = function(reference) ref,
+    pairwise_decisions_run_provider = function(ref) "openai",
+    pairwise_managed_decisions_reference = function(...) TRUE,
+    pairwise_decisions_run_backend = function(ref, executable, deadline) {
+      expect_equal(pairwise_check_execution_deadline(deadline), 2)
+      now <<- 101
+      list(managed = list())
+    },
+    pairwise_decisions_run_target = function(ref, backend, execution_deadline) {
+      expect_equal(pairwise_check_execution_deadline(execution_deadline), 1)
+      list(status = list(data = list(preparation = list())))
+    },
+    pairwise_decisions_unstarted = function(target) TRUE,
+    pairwise_decisions_run_cut = function(ref, target, deadline) { now <<- 102 },
+    pairwise_decisions_launch = function(...) stop("Attempted launch after deadline"))
+  failure <- expect_error(start_pairwise_decisions_run(path, timeout = 2, progress = FALSE),
+                          class = "pairwisellm_backend_timeout")
+  expect_identical(failure$reference, path)
+  expect_false(pairwise_decisions_start_requested(ref))
+})
+
+test_that("the bound Decisions lock waits only for the remaining caller budget", {
+  now <- 100
+  wait_ms <- NULL
+  ref <- list(store = tempdir(), run_id = "deadline-lock")
+  local_mocked_bindings(pairwise_elapsed_clock = function() now,
+    pairwise_decisions_lock_start = function(path, timeout) {
+      wait_ms <<- timeout
+      now <<- 102
+      NULL
+    })
+  deadline <- pairwise_execution_deadline(2, "saved.json")
+  now <- 101.5
+  expect_error(pairwise_decisions_acquire_start_lock(ref, deadline), class = "pairwisellm_backend_timeout")
+  expect_identical(wait_ms, 500L)
 })

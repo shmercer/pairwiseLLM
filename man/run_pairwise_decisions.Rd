@@ -45,7 +45,8 @@ to use the local pairwiseLLM data folder.}
 in scripts and \code{FALSE} suppresses progress.}
 
 \item{timeout}{Optional positive deadline in seconds. The typed one-call
-workflow shares it across preparation and start.}
+workflow shares one elapsed deadline across discovery, preparation,
+verification, the start lock, and execution.}
 }
 \value{
 Verified status for the saved preparation or execution.

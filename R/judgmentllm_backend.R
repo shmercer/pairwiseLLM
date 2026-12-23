@@ -35,7 +35,8 @@ pairwisellm_backend <- function(executable = NULL, managed = FALSE) {
   backend
 }
 
-pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(), payload = NULL) {
+pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(), payload = NULL,
+                                               execution_deadline = NULL) {
   roles <- intersect(pairwise_current_managed_roles, names(pin))
   if (!is.null(payload)) {
     roles <- intersect(pairwise_managed_backend_roles, names(pin))
@@ -46,12 +47,13 @@ pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(
     identical(backend$managed$package_payload_sha256, pin[[roles[[1L]]]]$package_payload_sha256)
   }
   pairwise_discover_managed_backend(executable, function(path) {
-    pairwise_check_backend_identity(path, pin, roles, "managed execution", "pairwisellm_managed_backend")$backend
+    pairwise_check_backend_identity(path, pin, roles, "managed execution", "pairwisellm_managed_backend",
+      execution_deadline = execution_deadline)$backend
   }, preferred)
 }
 
-pairwise_probe_current_managed_backend <- function(executable, pin) {
-  tryCatch(pairwise_current_managed_backend(executable, pin),
+pairwise_probe_current_managed_backend <- function(executable, pin, execution_deadline = NULL) {
+  backend <- tryCatch(pairwise_current_managed_backend(executable, pin, execution_deadline = execution_deadline),
     pairwisellm_backend_not_found = function(e) NULL,
     pairwisellm_backend_process_error = function(e) NULL,
     pairwisellm_backend_version_failed = function(e) NULL,
@@ -60,17 +62,20 @@ pairwise_probe_current_managed_backend <- function(executable, pin) {
     pairwisellm_managed_backend_unavailable = function(e) NULL,
     pairwisellm_managed_backend_identity_unavailable = function(e) NULL,
     pairwisellm_managed_backend_build_mismatch = function(e) NULL)
+  pairwise_check_execution_deadline(execution_deadline)
+  backend
 }
 
-check_installed_backend <- function(executable, pin) {
+check_installed_backend <- function(executable, pin, execution_deadline = NULL) {
   executable <- find_backend_executable(executable)
-  version <- probe_backend_version(executable, pin$backend$version)
+  version <- probe_backend_version(executable, pin$backend$version, execution_deadline)
   list(executable = executable, version = version, schemas = pin$schemas)
 }
 
-probe_backend_version <- function(executable, expected) {
+probe_backend_version <- function(executable, expected, execution_deadline = NULL) {
   result <- run_backend_process(
-    executable, "--version", timeout = 5, max_output_bytes = 4096L
+    executable, "--version", timeout = 5, max_output_bytes = 4096L,
+    execution_deadline = execution_deadline
   )
   if (!identical(result$status, 0L)) {
     stop(errorCondition(
@@ -82,18 +87,20 @@ probe_backend_version <- function(executable, expected) {
 }
 
 pairwise_check_backend_identity <- function(executable, pin, role, purpose, error_class,
-                                             allow_legacy_preparation = FALSE) {
+                                             allow_legacy_preparation = FALSE, execution_deadline = NULL) {
+  pairwise_check_execution_deadline(execution_deadline)
   expected <- lapply(role, function(name) pin[[name]])
   if (!pairwise_backend_explicit(executable) &&
       any(vapply(expected, function(x) !is.null(x$managed_installation_version), logical(1L)))) {
     return(pairwise_discover_managed_backend(executable, function(path) {
-      pairwise_check_backend_identity(path, pin, role, purpose, error_class, allow_legacy_preparation)
+      pairwise_check_backend_identity(path, pin, role, purpose, error_class,
+                                      allow_legacy_preparation, execution_deadline)
     }))
   }
   pin$backend <- expected[[1L]]
   pin$backend$version <- unique(vapply(expected, `[[`, "", "version"))
-  backend <- check_installed_backend(executable, pin)
-  report <- probe_backend_identity(backend$executable, allow_legacy_preparation)
+  backend <- check_installed_backend(executable, pin, execution_deadline)
+  report <- probe_backend_identity(backend$executable, allow_legacy_preparation, execution_deadline)
   reinstall <- paste0("Install the reviewed ", paste(role, collapse = " or "), " wheel ",
                       "from judgmentllm-compatibility.json and select its console ",
                       "with `executable` or the pairwisellm.backend option.")
@@ -121,17 +128,18 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
   }
   selected_pin <- expected[[selected]]
   if (!is.null(selected_pin$managed_installation_version)) {
-    backend$managed <- pairwise_verify_managed_backend(backend, selected_pin)
+    backend$managed <- pairwise_verify_managed_backend(backend, selected_pin, execution_deadline)
     backend$ordinary_capability_contract_version <- selected_pin$ordinary_capability_contract_version
   }
   list(backend = backend, identity = data, pin = selected_pin)
 }
 
-probe_backend_identity <- function(executable, include_unknown = FALSE) {
+probe_backend_identity <- function(executable, include_unknown = FALSE, execution_deadline = NULL) {
   command <- "installed-identity"
-  tryCatch({
+  report <- tryCatch({
     result <- run_backend_process(executable, c(command, "--json"),
-                                  timeout = 5, max_output_bytes = 4096L)
+                                  timeout = 5, max_output_bytes = 4096L,
+                                  execution_deadline = execution_deadline)
     if (identical(result$status, 0L)) {
       parse_backend_control(result$stdout, command)
     } else if (include_unknown && identical(result$status, 2L)) {
@@ -140,6 +148,8 @@ probe_backend_identity <- function(executable, include_unknown = FALSE) {
   }, pairwisellm_backend_process_error = function(e) NULL,
      pairwisellm_invalid_backend_control = function(e) NULL,
      pairwisellm_unsupported_backend_schema = function(e) NULL)
+  pairwise_check_execution_deadline(execution_deadline)
+  report
 }
 
 legacy_backend_identity <- function(report) {
@@ -227,6 +237,7 @@ pairwise_discover_managed_backend <- function(executable, check, preferred = NUL
     path <- resolve_backend_file(candidate)
     if (is.null(path)) next
     result <- tryCatch(check(path), error = function(e) {
+      if (inherits(e, "pairwisellm_execution_deadline")) stop(e)
       if (!inherits(e, c("pairwisellm_backend_process_error", "pairwisellm_backend_version_failed",
         "pairwisellm_invalid_backend_version", "pairwisellm_unsupported_backend_version",
         "pairwisellm_managed_backend_unavailable")) &&

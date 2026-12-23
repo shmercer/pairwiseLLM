@@ -19,13 +19,14 @@ pairwise_ordinary_backend_features <- function(backend) {
 }
 
 pairwise_ordinary_cache_feature <- function(provider, mode) {
-  prefix <- if (identical(provider, "gemini")) "gemini-named-cache" else paste0(provider, "-explicit-cache")
-  paste0(prefix, "-", mode)
+  paste0(provider, "-explicit-cache-", mode)
 }
 
-pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[pairwise_managed_backend_role]]) {
+pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[pairwise_managed_backend_role]],
+                                             execution_deadline = NULL) {
   process <- run_backend_process(backend$executable, c("installed-identity", "--managed", "--json"),
-                                 timeout = 30, max_output_bytes = 4096L)
+                                 timeout = 30, max_output_bytes = 4096L,
+                                 execution_deadline = execution_deadline)
   report <- if (identical(process$status, 0L)) {
     tryCatch(parse_backend_control(process$stdout, "installed-identity"),
              pairwisellm_invalid_backend_control = function(e) NULL)
@@ -63,14 +64,15 @@ pairwise_initialize_managed_store <- function(backend, store) {
   pairwise_check_managed_storage(backend, store, "init")
 }
 
-pairwise_prepare_managed_decisions_store <- function(backend, store) {
+pairwise_prepare_managed_decisions_store <- function(backend, store, execution_deadline = NULL) {
   action <- if (length(list.files(store, all.files = TRUE, no.. = TRUE))) "storage" else "init"
-  pairwise_check_managed_storage(backend, store, action)
+  pairwise_check_managed_storage(backend, store, action, execution_deadline)
 }
 
-pairwise_check_managed_storage <- function(backend, store, action) {
+pairwise_check_managed_storage <- function(backend, store, action, execution_deadline = NULL) {
   process <- run_backend_process(backend$executable, c("runs", action, paste0("--store=", store), "--json"),
-                                 timeout = 30, max_output_bytes = 4096L)
+                                 timeout = 30, max_output_bytes = 4096L,
+                                 execution_deadline = execution_deadline)
   command <- if (identical(action, "init")) "runs" else "runs storage"
   report <- parse_backend_control(process$stdout, command)
   if (identical(process$status, 2L) && identical(report$status, "error") &&
@@ -100,7 +102,8 @@ pairwise_managed_decisions_source <- function(source, manifest, provider) {
 
 
 pairwise_managed_decisions_publication <- function(ref, backend, destination, cut_id = NULL,
-                                                   reference = ref, wait_callback = NULL) {
+                                                   reference = ref, wait_callback = NULL,
+                                                   execution_deadline = NULL) {
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store),
             paste0("--destination=", destination),
             if (is.null(cut_id)) "--snapshot" else paste0("--cut-id=", cut_id), "--json")
@@ -128,18 +131,20 @@ pairwise_managed_decisions_publication <- function(ref, backend, destination, cu
   }
   pairwise_batch_query(backend, c("results", "publish-decisions"), args, ref$run_id,
                        pairwise_decisions_run_error, timeout = 3600, on_error = on_error,
-                       wait_callback = wait_callback)
+                       wait_callback = wait_callback, execution_deadline = execution_deadline)
 }
 
 pairwise_publish_managed_decisions <- function(ref, backend, destination, cut_id = NULL,
-                                                reference = ref, wait_callback = NULL) {
+                                                reference = ref, wait_callback = NULL,
+                                                execution_deadline = NULL) {
   destination <- pairwise_external_decisions_destination(destination, ref$store)
   reply <- pairwise_managed_decisions_publication(ref, backend, destination, cut_id, reference,
-                                                   wait_callback)
+                                                   wait_callback, execution_deadline)
   digest <- reply$data$handoff_sha256
   version <- ref$backend$decisions_snapshot_version
   pairwise_open_decisions_result_cut(ref, digest, backend, version,
-    provider = pairwise_decisions_run_provider(ref), destination = destination)
+    provider = pairwise_decisions_run_provider(ref), destination = destination,
+    execution_deadline = execution_deadline)
 }
 
 

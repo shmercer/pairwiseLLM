@@ -66,7 +66,8 @@ local progress and \code{FALSE} suppresses it. The default \code{NULL} requests
 progress in interactive R. The earlier bound Jev build reports start and
 finish events on POSIX.}
 
-\item{timeout}{Optional local deadline in seconds.}
+\item{timeout}{Optional elapsed deadline in seconds, including backend
+discovery, local verification, and any wait for the start lock.}
 
 \item{recover}{Set to \code{TRUE} to recover the original Gemini or current bound
 Jev execution after a start was recorded. This can send eligible,

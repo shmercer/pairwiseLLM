@@ -314,9 +314,15 @@ pairwise_valid_gemini_cache_usage <- function(cache, provider) {
               "rejected_creates", "resources_with_usage")
   totals <- c("confirmed_prefix_tokens", "estimated_storage_token_seconds")
   fields <- c("usage_version", counts, totals, "actual_charge_usd")
+  if ("unsent_creates" %in% names(cache)) {
+    counts <- c(counts, "unsent_creates")
+    fields <- c(fields, "unsent_creates")
+  }
   optional_count <- function(x) is.null(x) || pairwise_batch_count(x)
   identical(provider, "gemini") && backend_json_object(cache) &&
-    setequal(names(cache), fields) && identical(cache$usage_version, 1L) &&
+    setequal(setdiff(names(cache), "schema_version"), fields) &&
+    (!("schema_version" %in% names(cache)) || identical(cache$schema_version, 1L)) &&
+    identical(cache$usage_version, 1L) &&
     all(vapply(cache[counts], pairwise_batch_count, logical(1L))) &&
     all(vapply(cache[totals], optional_count, logical(1L))) &&
     (is.null(cache$actual_charge_usd) ||

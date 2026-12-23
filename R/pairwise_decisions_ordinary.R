@@ -16,7 +16,8 @@
 #' @param progress `NULL` shows progress in interactive R. `TRUE` enables it
 #'   in scripts and `FALSE` suppresses progress.
 #' @param timeout Optional positive deadline in seconds. The typed one-call
-#'   workflow shares it across preparation and start.
+#'   workflow shares one elapsed deadline across discovery, preparation,
+#'   verification, the start lock, and execution.
 #' @return Verified status for the saved preparation or execution.
 #' @details With a reviewed backend that supports sealed synthetic comparisons,
 #'   `run_pairwise_decisions()` saves the preparation identity before calling
@@ -31,16 +32,12 @@
 run_pairwise_decisions <- function(spec, run_id = NULL, store = NULL, reference = NULL,
                                    executable = NULL, progress = NULL, timeout = NULL) {
   if (pairwise_has_decisions_design(spec)) {
-    if (!is.null(timeout)) pairwise_live_timeout(timeout)
-    start <- proc.time()[["elapsed"]]
-    prepared <- prepare_pairwise_decisions_run(spec, run_id, store, reference = reference,
-      executable = executable, progress = progress, timeout = timeout)
-    remaining <- if (!is.null(timeout)) timeout - (proc.time()[["elapsed"]] - start)
-    if (!is.null(remaining) && remaining <= 0) backend_process_error(
-      "The execution deadline ended after preparation. Start the saved run to dispatch.",
-      "pairwisellm_backend_timeout", reference = prepared$saved_reference)
-    started <- start_pairwise_decisions_run(prepared$saved_reference, executable, remaining,
-                                           progress = progress)
+    deadline <- pairwise_execution_deadline(timeout, reference)
+    prepared <- pairwise_prepare_decisions_data(spec, run_id, store, reference, executable,
+                                                progress, deadline)
+    if (!is.null(deadline)) deadline$reference <- prepared$saved_reference
+    started <- pairwise_start_bound_decisions(prepared$saved_reference, executable,
+                                              recover = FALSE, progress = progress, deadline = deadline)
     started$saved_reference <- prepared$saved_reference
     return(started)
   }

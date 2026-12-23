@@ -25,7 +25,8 @@
 #'   grouped live or independent live or managed bulk-live `jev-1.14.0`
 #'   Choice. Install the exact `jev_comparative_decisions_bound` build with
 #'   its `typesafe` extra. Grouped managed bulk-live fails before reservation.
-#' @param timeout Optional local deadline in seconds.
+#' @param timeout Optional elapsed deadline in seconds, including backend
+#'   discovery, local verification, and any wait for the start lock.
 #' @param recover Set to `TRUE` to recover the original Gemini or current bound
 #'   Jev execution after a start was recorded. This can send eligible,
 #'   previously untouched requests from the original schedule and incur charges.
@@ -101,13 +102,20 @@ prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
                                           schedule_file = NULL, reference = NULL,
                                           executable = NULL, provider = NULL,
                                           progress = NULL, timeout = NULL) {
+  deadline <- pairwise_execution_deadline(timeout, reference)
   if (pairwise_has_decisions_design(config)) {
     if (!is.null(schedule_file) || (!is.null(provider) && !identical(provider, config$provider))) {
       pairwise_config_error("config", "use the design and provider from the typed Decisions specification")
     }
     return(pairwise_prepare_decisions_data(config, run_id, store, reference, executable,
-                                           progress, timeout))
+                                           progress, deadline))
   }
+  pairwise_prepare_bound_decisions(config, run_id, store, schedule_file, reference,
+                                   executable, provider, progress, deadline)
+}
+
+pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_file, reference,
+                                             executable, provider, progress, deadline) {
   provider <- provider %||% "openai"
   report <- pairwise_operation_progress(progress, "Decisions")
   if (!is.null(report)) report("Checking original preparation inputs")
@@ -119,10 +127,10 @@ prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
   pin <- read_backend_pin()
   jev <- identical(provider, "typesafe")
   if (!pairwise_backend_explicit(executable)) {
-    executable <- pairwise_probe_current_managed_backend(executable, pin)$executable
+    executable <- pairwise_probe_current_managed_backend(executable, pin, deadline)$executable
   }
   selected <- find_backend_executable(executable)
-  identity <- probe_backend_identity(selected)$data
+  identity <- probe_backend_identity(selected, execution_deadline = deadline)$data
   managed_pins <- pin[intersect(pairwise_current_managed_roles, names(pin))]
   matches <- vapply(managed_pins, function(record) {
     identical(identity$package_payload_sha256, record$package_payload_sha256)
@@ -154,15 +162,16 @@ prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
   if (managed || jev) intent$provider <- provider
   intent$schedule_sha256 <- pairwise_decisions_file_sha(intent$schedule_file)
   pairwise_grouped_decisions_schedule(pairwise_read_decisions_schedule(intent$schedule_file))
-  backend <- pairwise_decisions_run_backend(intent, selected)
+  backend <- pairwise_decisions_run_backend(intent, selected, deadline)
   intent_path <- paste0(reference, ".prepare.json")
   if (pairwise_decisions_record_exists(reference) || pairwise_decisions_record_exists(intent_path)) {
     pairwise_decisions_run_error("a new reference and preparation intent path")
   }
   pairwise_decisions_require_no_start(intent)
-  if (managed) pairwise_prepare_managed_decisions_store(backend, intent$store)
-  binding_args <- pairwise_decisions_prepare_binding_args(backend, intent, provider)
-  identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"))
+  if (managed) pairwise_prepare_managed_decisions_store(backend, intent$store, deadline)
+  binding_args <- pairwise_decisions_prepare_binding_args(backend, intent, provider, deadline)
+  identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"),
+                                            execution_deadline = deadline)
   if (!pairwise_decisions_reply_store_matches(identity, intent$store) ||
       !identical(identity$data[["preparation_identity_version"]], backend$schemas$decisions_preparation_identity) ||
       !pairwise_id(identity$data[["preparation_identity"]])) {
@@ -172,23 +181,24 @@ prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
     pairwise_decisions_run_error("the unchanged configuration before saving the preparation intent")
   }
   intent$preparation_identity <- identity$data$preparation_identity
+  pairwise_check_execution_deadline(deadline)
   pairwise_write_decisions_record(intent_path, intent)
   if (!is.null(report)) report("Preparing and sealing the original run")
   launch <- pairwise_decisions_launch(backend, intent, "prepare",
     c(paste0("--config=", config), paste0("--preparation-identity=", intent$preparation_identity),
-      binding_args), timeout = timeout %||% if (managed) 3600 else 30,
-    wait_callback = if (!is.null(report)) function() report())
+      binding_args), timeout = deadline$timeout %||% if (managed) 3600 else 30,
+    wait_callback = if (!is.null(report)) function() report(), execution_deadline = deadline)
   if (!identical(launch$exit_status, 0L) || !identical(launch$report$status, "ok") ||
       !is.null(launch$report$error)) {
     pairwise_backend_command_error("runs prepare", launch$exit_status, launch$report$error$category)
   }
   seal <- pairwise_decisions_preparation_seal(launch$report, intent, backend)
   if (!identical(provider, "openai") &&
-      !identical(seal, pairwise_decisions_original_preparation_seal(intent, backend))) {
+      !identical(seal, pairwise_decisions_original_preparation_seal(intent, backend, deadline))) {
     pairwise_decisions_run_error("the original preparation proof")
   }
   if (!is.null(report)) report("Verifying the original schedule and saved reference")
-  prepared <- pairwise_decisions_complete_preparation(reference, intent, backend, seal)
+  prepared <- pairwise_decisions_complete_preparation(reference, intent, backend, seal, deadline)
   if (!is.null(report)) report("Preparation complete")
   prepared
 }
@@ -227,8 +237,9 @@ pairwise_decisions_data_spec <- function(spec, directory = NULL, store = NULL) {
 }
 
 pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, executable,
-                                            progress, timeout) {
-  executable <- pairwisellm_backend(executable, managed = TRUE)$executable
+                                            progress, deadline) {
+  executable <- pairwise_current_managed_backend(executable, execution_deadline = deadline)$executable
+  pairwise_check_execution_deadline(deadline)
   if (is.null(reference)) {
     project <- pairwise_decisions_data_directory()
     if (!dir.exists(project)) dir.create(project, recursive = TRUE, mode = "0700")
@@ -241,6 +252,7 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
     directory <- tempfile("comparison-", tmpdir = parent)
     if (!dir.create(directory, mode = "0700")) pairwise_config_error("reference", "choose a new run directory")
   }
+  if (!is.null(deadline)) deadline$reference <- reference
   if (is.null(store)) {
     store <- file.path(directory, "store")
     if (!dir.create(store, mode = "0700")) pairwise_config_error("store", "choose a new local directory")
@@ -250,13 +262,14 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
   material <- pairwise_decisions_data_spec(spec, directory, pairwise_base_dir(store))
   config <- write_pairwise_spec(material$spec, file.path(directory, "config.json"))
   prepared <- tryCatch(
-    prepare_pairwise_decisions_run(config, run_id, store, material$schedule_file,
-      reference, executable, spec$provider, progress, timeout),
+    pairwise_prepare_bound_decisions(config, run_id, store, material$schedule_file,
+      reference, executable, spec$provider, progress, deadline),
     pairwisellm_decisions_prepare_response_lost = function(e) {
       e$reference <- reference
       stop(e)
     })
   prepared$pairs$backend_pair_uid <- vapply(prepared$occurrences, function(row) row$pair$pair_uid, "")
+  pairwise_check_execution_deadline(deadline)
   prepared$saved_reference <- reference
   prepared
 }
@@ -294,9 +307,9 @@ pairwise_decisions_prepare_config <- function(config, provider) {
   paste0(openssl::sha256(bytes))
 }
 
-pairwise_decisions_prepare_binding_args <- function(backend, intent, provider) {
+pairwise_decisions_prepare_binding_args <- function(backend, intent, provider, execution_deadline = NULL) {
   args <- c("plan", paste0("--config=", intent$config), "--preparation-binding", "--json")
-  process <- run_backend_process(backend$executable, args)
+  process <- run_backend_process(backend$executable, args, execution_deadline = execution_deadline)
   reply <- parse_backend_control(process$stdout, "plan")
   if (!is.null(reply$run_id) || !is.null(reply$run_status) || length(reply$artifacts)) {
     pairwise_backend_protocol_error("plan", process$status)
@@ -372,9 +385,9 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
   pairwise_decisions_complete_preparation(reference, intent, backend, seal)
 }
 
-pairwise_decisions_original_preparation_seal <- function(intent, backend) {
+pairwise_decisions_original_preparation_seal <- function(intent, backend, execution_deadline = NULL) {
   proof <- pairwise_decisions_run_query(backend, intent, c("runs", "preparation-proof"),
-    paste0("--preparation-identity=", intent$preparation_identity))
+    paste0("--preparation-identity=", intent$preparation_identity), execution_deadline)
   if (!pairwise_decisions_reply_store_matches(proof, intent$store) ||
       !identical(proof$data[["preparation_proof_version"]], backend$schemas$decisions_preparation_proof) ||
       !identical(proof$data[["preparation_identity"]], intent$preparation_identity) ||
@@ -417,14 +430,17 @@ pairwise_decisions_read_preparation_intent <- function(path) {
 #' @export
 start_pairwise_decisions_run <- function(reference, executable = NULL, timeout = NULL, recover = FALSE,
                                          progress = NULL) {
-  if (!is.null(timeout) && (!pairwise_number(timeout) || timeout <= 0)) {
-    pairwise_config_error("timeout", "supply a positive number of seconds")
-  }
+  pairwise_start_bound_decisions(reference, executable, recover, progress,
+                                  pairwise_execution_deadline(timeout, reference))
+}
+
+pairwise_start_bound_decisions <- function(reference, executable, recover, progress, deadline) {
+  pairwise_check_execution_deadline(deadline)
   recover <- pairwise_value(recover, "logical", "recover")
   ref <- pairwise_decisions_read_run_ref(reference)
   provider <- pairwise_decisions_run_provider(ref)
   managed <- pairwise_managed_decisions_reference(ref, read_backend_pin())
-  timeout <- timeout %||% if (managed) 3600 else 300
+  timeout <- deadline$timeout %||% if (managed) 3600 else 300
   gemini <- identical(provider, "gemini")
   jev <- identical(provider, "typesafe")
   jev_bound <- jev && identical(pairwise_decisions_jev_role(ref, read_backend_pin()),
@@ -445,13 +461,14 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
   if (recover && !(gemini || jev_bound || managed)) {
     pairwise_config_error("recover", "sealed execution recovery requires a supported Gemini or Jev Decisions reference")
   }
-  backend <- pairwise_decisions_run_backend(ref, executable)
+  backend <- pairwise_decisions_run_backend(ref, executable, deadline)
   locked <- gemini || jev_bound || managed
   if (locked) {
-    lock <- pairwise_decisions_acquire_start_lock(ref)
+    lock <- pairwise_decisions_acquire_start_lock(ref, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  target <- pairwise_decisions_run_target(ref, backend)
+  pairwise_check_execution_deadline(deadline)
+  target <- pairwise_decisions_run_target(ref, backend, execution_deadline = deadline)
   status <- target$status
   if (recover) {
     start_path <- pairwise_decisions_start_path(ref)
@@ -466,7 +483,7 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
       pairwise_decisions_start_blocked("The original preparation has no verified clean start state.")
     }
   }
-  pairwise_decisions_run_cut(ref, target)
+  pairwise_decisions_run_cut(ref, target, deadline)
 
   key <- NULL
   if (jev || identical(provider, "openai")) {
@@ -482,12 +499,13 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
                           class = "pairwisellm_decisions_invalid_key"))
     }
   }
+  pairwise_check_execution_deadline(deadline)
   # The same store/run always uses one claim, even with a copied reference.
   if (!recover) {
     start_path <- pairwise_decisions_start_path(ref)
     tryCatch({
       if (locked) pairwise_write_decisions_record(start_path, ref)
-      else pairwise_decisions_write_unstarted(ref, start_path)
+      else pairwise_decisions_write_unstarted(ref, start_path, deadline)
     }, pairwisellm_file_write_failed = function(e) {
       pairwise_decisions_start_blocked("Could not reserve the single start for this run.")
     })
@@ -496,10 +514,12 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
   callback <- if (managed && stream) pairwise_ordinary_decisions_progress(ref$run_id)
   if (!is.null(callback)) seal_arg <- c(seal_arg, "--decisions-progress")
   launch_run <- function(...) {
-    if (is.null(callback)) return(pairwise_decisions_launch(...))
+    if (is.null(callback) && is.null(deadline)) return(pairwise_decisions_launch(...))
     status <- pairwise_operation_progress(progress, "Decisions")
-    status("Waiting for original provider requests and retained results")
-    pairwise_decisions_launch(..., wait_callback = function() status())
+    if (!is.null(status)) status("Waiting for original provider requests and retained results")
+    pairwise_check_execution_deadline(deadline)
+    pairwise_decisions_launch(..., wait_callback = if (!is.null(status)) function() status(),
+                               execution_deadline = deadline)
   }
   launch <- if (gemini) {
     gemini_env <- Sys.getenv(c("GOOGLE_API_KEY", "GEMINI_API_KEY"), unset = NA_character_)
@@ -526,6 +546,7 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
     message("Decisions returned partial results. Inspect the saved run with pairwise_decisions_status().")
   }
   target$status <- report
+  pairwise_check_execution_deadline(deadline)
   c(pairwise_decisions_run_status(ref, target), list(exit_status = launch$exit_status))
 }
 
@@ -547,7 +568,7 @@ pairwise_decisions_start_path <- function(ref) {
   paste0(sub("/$", "", ref$store), "/pairwise-decisions-start-", id, ".json")
 }
 
-pairwise_decisions_lock_start <- function(path) {
+pairwise_decisions_lock_start <- function(path, timeout = 10000L) {
   # filelock normalizes and UTF-8 encodes its path. On POSIX, use a UTF-8
   # character locale for that conversion when path bytes require it.
   if (.Platform$OS.type == "unix" && !l10n_info()[["UTF-8"]] &&
@@ -559,22 +580,26 @@ pairwise_decisions_lock_start <- function(path) {
       if (l10n_info()[["UTF-8"]]) break
     }
   }
-  filelock::lock(path, exclusive = TRUE, timeout = 10000L)
+  filelock::lock(path, exclusive = TRUE, timeout = timeout)
 }
 
-pairwise_decisions_acquire_start_lock <- function(ref) {
+pairwise_decisions_acquire_start_lock <- function(ref, execution_deadline = NULL) {
   lock_path <- paste0(pairwise_decisions_start_path(ref), ".lock")
-  lock <- tryCatch(pairwise_decisions_lock_start(lock_path), error = function(e) NULL)
+  remaining <- pairwise_check_execution_deadline(execution_deadline)
+  wait_ms <- as.integer(ceiling(min(10, remaining %||% Inf) * 1000))
+  lock <- tryCatch(pairwise_decisions_lock_start(lock_path, wait_ms), error = function(e) NULL)
   if (is.null(lock)) {
+    pairwise_check_execution_deadline(execution_deadline)
     pairwise_decisions_start_blocked("Could not acquire the publication and start lock for this run.")
   }
   lock
 }
 
-pairwise_decisions_write_unstarted <- function(ref, path) {
-  lock <- pairwise_decisions_acquire_start_lock(ref)
+pairwise_decisions_write_unstarted <- function(ref, path, execution_deadline = NULL) {
+  lock <- pairwise_decisions_acquire_start_lock(ref, execution_deadline)
   # Keep the lock file in place so every process locks the same object.
   on.exit(filelock::unlock(lock))
+  pairwise_check_execution_deadline(execution_deadline)
   pairwise_decisions_require_no_start(ref)
   pairwise_write_decisions_record(path, ref)
 }
@@ -635,10 +660,11 @@ pairwise_decisions_file_bytes <- function(path) {
 
 pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 30, key = NULL,
                                       gemini_env = character(), typesafe_key = NULL, stderr_callback = NULL,
-                                      wait_callback = NULL) {
+                                      wait_callback = NULL, execution_deadline = NULL) {
   command <- c("runs", operation)
   args <- c(command, paste0("--run=", ref$run_id), paste0("--store=", ref$store), extra, "--json")
   lost <- function(e) {
+    if (inherits(e, "pairwisellm_execution_deadline")) stop(e)
     if (identical(operation, "start")) {
       pairwise_decisions_start_blocked("The paid start response is unavailable.")
     }
@@ -650,7 +676,7 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
   }
   run <- function(...) {
     pairwise_run_backend_operation(if (operation == "start") ref, ...,
-                                   wait_callback = wait_callback)
+                                   wait_callback = wait_callback, execution_deadline = execution_deadline)
   }
   tryCatch({
     if (length(gemini_env)) {
@@ -679,9 +705,11 @@ pairwise_decisions_preparation_seal <- function(report, ref, backend) {
   preparation$source_manifest_sha256
 }
 
-pairwise_decisions_complete_preparation <- function(reference, intent, backend, seal) {
+pairwise_decisions_complete_preparation <- function(reference, intent, backend, seal,
+                                                     execution_deadline = NULL) {
   pairwise_decisions_require_no_start(intent)
-  status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
+  status <- pairwise_decisions_run_query(backend, intent, c("runs", "status"),
+                                          execution_deadline = execution_deadline)
   if (!identical(seal, pairwise_decisions_preparation_seal(status, intent, backend))) {
     pairwise_decisions_run_error("the original preparation seal")
   }
@@ -692,12 +720,13 @@ pairwise_decisions_complete_preparation <- function(reference, intent, backend, 
     source_manifest_sha256 = seal, schedule_file = intent$schedule_file,
     preparation_identity = intent$preparation_identity)
   if (managed || jev) ref$provider <- intent$provider
-  target <- pairwise_decisions_run_target(ref, backend, status)
+  target <- pairwise_decisions_run_target(ref, backend, status, execution_deadline)
   pairwise_decisions_verify_unstarted_preparation(intent, target)
   ref$configuration_sha256 <- target$settings$configuration_sha256
   ref$schedule_sha256 <- target$source$schedule_sha256
-  recovery <- pairwise_decisions_run_recovery(ref, target)
-  pairwise_decisions_write_unstarted(ref, reference)
+  recovery <- pairwise_decisions_run_recovery(ref, target, execution_deadline)
+  pairwise_decisions_write_unstarted(ref, reference, execution_deadline)
+  pairwise_check_execution_deadline(execution_deadline)
   recovery
 }
 
