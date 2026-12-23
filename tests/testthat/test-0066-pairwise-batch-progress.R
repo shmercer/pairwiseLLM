@@ -295,7 +295,7 @@ test_that("managed frames show durable invocation and resumed counts", {
   feed <- function(line) read(charToRaw(paste0(line, "\n")))
   expect_message(feed(frame), paste0("provider jobs settled 1/2.*40/100 physical results saved",
     ".*25 already saved, 15 this collection, 2 saved outcomes unsuccessful",
-    ".*source 1.00/2.00 MiB.*5.00 results/s recently.*00:00:14 elapsed.*about 00:00:12 remaining"))
+    ".*source 1.00 MiB/2.00 MiB.*5.00 results/s recently.*00:00:14 elapsed.*about 00:00:12 remaining"))
   expect_no_message(feed(sub('"new":15', '"new":-1', frame, fixed = TRUE)))
   expect_no_message(feed(sub('"new":15', '"new":15,"new":15', frame, fixed = TRUE)))
   expect_no_message(feed(sub('"mode":"extended_wait"', '"mode":"prepare"', frame, fixed = TRUE)))
