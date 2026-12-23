@@ -1,5 +1,9 @@
 # Compare essays with Anthropic Batch
 
+For a new study using the managed JudgmentLLM installation, use the
+[current study Batch example](../study-handoff/README.md#study-batch-with-openai-anthropic-or-gemini-developer).
+This example covers the earlier Anthropic Batch pins and their saved runs.
+
 This example uses invented essays and schedules three presentations of one pair:
 the original order, its reversal, and a repeat. Edit the texts, criterion, and
 prompt in `study.R` for your study. Keep the prompt placeholders and criterion
@@ -7,8 +11,8 @@ ID consistent with the schedule. For a different design, give each presentation
 a distinct character `pair_uid` and preserve the source and order of reversals
 and repeats. See `?write_pairwise_pairs`.
 
-For a new study on Pop!_OS, install the verified JudgmentLLM #273 wheel to
-use the timed retry workflow below. Copy both example files to a
+For the historical timed retry workflow on Pop!_OS, use the verified
+JudgmentLLM #273 wheel. Copy both example files to a
 private working directory on a local filesystem that supports hard links. Set
 R's working directory to the copy and choose a new study directory in
 `study.R`. Keep that directory at the same path for the life of the study.

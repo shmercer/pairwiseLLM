@@ -107,6 +107,25 @@ test_that("transport bounds both streams and keeps arguments and errors literal"
   expect_false(grepl("private-timeout-sentinel", conditionMessage(error), fixed = TRUE))
 })
 
+test_that("a quiet backend waits on its output streams", {
+  skip_if_not_installed("fs")
+  skip_if_not_installed("processx", "3.9.0")
+  polled_process <- FALSE
+  polled_stream <- FALSE
+  poll <- processx::poll
+  local_mocked_bindings(poll = function(processes, ms) {
+    polled_process <<- polled_process || any(vapply(processes, inherits, logical(1), "process"))
+    polled_stream <<- polled_stream || any(names(processes) %in% c("stdout", "stderr"))
+    poll(processes, ms)
+  }, .package = "processx")
+  executable <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  result <- pairwiseLLM:::run_backend_process(executable,
+    c("--vanilla", "-e", "Sys.sleep(0.2); cat('ready')"))
+  expect_identical(result, list(status = 0L, stdout = "ready", stderr = ""))
+  expect_true(polled_stream)
+  expect_false(polled_process)
+})
+
 test_that("POSIX launch rejection cannot fall back to a shell", {
   installed_judgmentllm_console()
   skip_on_os("windows")

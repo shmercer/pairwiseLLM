@@ -34,6 +34,12 @@
 #'   byte and queue limits and reports effective limits in `data`.
 #' @param queue_input_tokens,queue_utilization_percent Optional OpenAI model
 #'   queue limit and the share (1 to 100 percent) to use for planning.
+#' @param batch_capacity Optional list with `basis` (`"total"` or
+#'   `"available"`) and positive whole-number `amount`. Messages uses
+#'   physical requests. Responses and Gemini use estimated input tokens.
+#'   Use the total limit or the available allowance for this saved run.
+#'   Omit the list to rely on provider acceptance. Requires managed native
+#'   Batch with cache off. Use one queue allowance.
 #' @param progress Show study Batch preparation progress. The default shows
 #'   progress interactively on POSIX. Use `FALSE` for quiet scripts.
 #' @param original_job_offset Optional study Batch job ordinal for the next
@@ -110,10 +116,18 @@
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and
 #'   the SHA-256 commitments for the original schedule and crosswalk.
+#'
+#'   Managed preparation and local status can report advisory storage in
+#'   `data$storage_estimate`. A forecast shortage during preparation is
+#'   informational. If a write fails, free space at the reported location
+#'   and continue with the original saved Batch reference.
 #' @details For the shared study wheel, see the editable
 #'   `system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM")`
 #'   script. Use [make_pairwise_batch_schedule()] for a fixed study with
-#'   repetitions and reversed presentations.
+#'   repetitions and reversed presentations. Use the normally configured
+#'   provider key for ordinary submission and eligible continuation.
+#'   Choose a private local store. An unsupported managed location raises
+#'   `pairwisellm_managed_storage_unsupported` with the backend's storage advice.
 #'
 #'   For an editable Anthropic comparative example, open
 #'   `system.file("examples", "anthropic-comparative", "README.md", package = "pairwiseLLM")`.
@@ -131,15 +145,18 @@
 #'   If interrupted, retain the store and inspect the supplied run ID with the
 #'   installed CLI's plain local Batch status.
 #'
-#'   The configured Gemini role prepares a V16 execution intent offline and
-#'   saves the original config for later controls. The streamed role
-#'   uses V19. Keep the source files in place. Other Gemini preparations retain the earlier offline path.
+#'   The historical configured Gemini role prepares a V16 execution intent
+#'   offline and saves the original config for later controls. The earlier
+#'   streamed role uses V19. Keep the source files in place. Gemini seals
+#'   prepared for offline inspection retain that scope.
 #'   See [submit_pairwise_batch()] and [collect_pairwise_batch()] for the
 #'   ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
 #'   For partitioned OpenAI Responses and Anthropic Messages,
 #'   `data$original_jobs` lists the sealed jobs in order. A durable create receipt can appear there before local
-#'   projection increments `data$batch$accepted_jobs`. Use
-#'   [resume_pairwise_batch()] to advance the original work explicitly.
+#'   projection increments `data$batch$accepted_jobs`. On the managed study
+#'   backend, advance eligible originals with a bounded
+#'   [collect_pairwise_batch()] call and `advance_waves = TRUE`. Compatible
+#'   historical waves also support advancement with [resume_pairwise_batch()].
 #'   Ordinary preparation and subsequent status on its saved reference
 #'   verify the selected console's installed build fingerprint.
 #'
@@ -178,7 +195,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "gemini_comparative_batch_stream", "comparative_study_batch"),
                                    max_job_requests = NULL, max_job_input_bytes = NULL,
                                    queue_input_tokens = NULL, queue_utilization_percent = NULL,
-                                   progress = NULL) {
+                                   progress = NULL, batch_capacity = NULL) {
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
   waves <- role %in% pairwise_openai_wave_roles
@@ -213,6 +230,21 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   anthropic <- anthropic_waves || anthropic_retry ||
     identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   explicit <- identical(wire$execution$cache_policy, "explicit")
+  if (!is.null(batch_capacity)) {
+    if (!study || is.null(study_backend$backend$managed) || explicit ||
+        !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
+      pairwise_config_error("batch_capacity", "use managed cache-off native Batch and omit the separate queue options")
+    }
+    if (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
+        !setequal(names(batch_capacity), c("basis", "amount")) ||
+        !pairwise_string(batch_capacity$basis) ||
+        !batch_capacity$basis %in% c("total", "available") ||
+        !pairwise_batch_count(batch_capacity$amount) ||
+        batch_capacity$amount < 1 || batch_capacity$amount > 2^53 - 1) {
+      pairwise_config_error("batch_capacity", "supply basis 'total' or 'available' and a positive whole-number amount")
+    }
+    wire$execution$batch_capacity <- batch_capacity
+  }
   if (explicit && (!study ||
       !identical(study_backend$pin, pin[[pairwise_managed_backend_role]]))) {
     pairwise_config_error("spec", "explicit caching requires the verified managed Batch backend for offline preparation")
@@ -293,7 +325,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   if (anthropic_waves && interactive()) message("Anthropic Batch: preparing the original job partition.")
   prepared <- if (study) {
-    pairwise_study_batch_prepare(backend, c(prepare_args, study_args), run_id, progress)
+    pairwise_study_batch_prepare(backend, c(prepare_args, study_args), run_id, progress,
+                                 length(schedule))
   } else pairwise_batch_query(backend, c("batch", "prepare"), prepare_args,
                               run_id, pairwise_native_batch_error)
   directory <- pairwise_native_batch_directory(prepared, store)
@@ -317,7 +350,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   schedule_sha <- pairwise_batch_verify_schedule(manifest, schedule)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, directory, source$sha256,
-                                             error = pairwise_native_batch_error)
+    error = pairwise_native_batch_error,
+    timeout = if (study) pairwise_study_local_timeout(manifest$batch_member_count) else 30)
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
   if (study) pairwise_verify_study_jobs(prepared, manifest, links)
@@ -334,6 +368,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     writeBin(charToRaw(pairwise_jsonl_line(ref)), con)
   })
   if (anthropic_waves && interactive()) pairwise_anthropic_wave_progress(prepared$data)
+  pairwise_storage_advisory(prepared$data$storage_estimate)
   list(reference = ref, run_status = prepared$run_status, data = prepared$data,
        crosswalk = links)
 }
@@ -344,8 +379,38 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
   ref <- pairwise_verify_native_batch_reference(reference)
   pin <- read_backend_pin()
   if (pairwise_is_study_batch(ref, pin)) {
-    return(pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin, ref = ref)$backend,
-      original_job_offset)$status)
+    status <- pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin, ref = ref)$backend,
+      original_job_offset)$status
+    if (interactive() && !is.null(status$data$original_progress)) {
+      jobs <- status$data$original_progress
+      message(sprintf("Batch originals: %d prepared, %d accepted, %d unsubmitted, %d uncertain.",
+                      jobs$prepared, jobs$accepted, jobs$unsubmitted, jobs$uncertain))
+      message(sprintf("%d observed processing, %d observed terminal, %d accepted awaiting provider status.",
+                      jobs$observed_processing, jobs$observed_terminal, jobs$accepted_without_status))
+      message(sprintf("%d physical attempts lack a local result.", status$data$batch$missing_members))
+      if (isTRUE(status$data$batch$accepted_collection_pending)) {
+        message("Accepted jobs still have results to collect locally.")
+      }
+      if (jobs$previously_capacity_deferred > 0L) {
+        message(sprintf("%d originals remain unsubmitted after a recorded local capacity deferral.",
+                        jobs$previously_capacity_deferred))
+      }
+      capacity <- status$data$processing_capacity
+      if (!is.null(capacity)) message(sprintf(
+        "Configured %s allowance: %s %s. Known local reservations: %s. Known local remaining: %s.",
+        capacity$basis, capacity$amount, gsub("_", " ", capacity$unit),
+        capacity$known_reserved %||% "unavailable", capacity$known_remaining %||% "unavailable"))
+      if (length(status$data$provider_pressure)) {
+        message("A rate-limit response was recorded for an unresolved provider operation. Acceptance remains uncertain.")
+      }
+      if (jobs$uncertain > 0L) {
+        message("Keep this saved run and collect accepted jobs. Reconcile the uncertain operation before submitting replacement work.")
+      } else if (jobs$unsubmitted > 0L) {
+        message("Use collect_pairwise_batch() with wait_seconds and advance_waves = TRUE on this saved run to advance when capacity is available.")
+      }
+      return(invisible(status))
+    }
+    return(status)
   }
   if (!is.null(original_job_offset)) pairwise_config_error("original_job_offset", "use a study Batch reference")
   openai_role <- pairwise_openai_batch_role(ref, pin)
@@ -694,12 +759,17 @@ pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
   # Retain the V1 reference digest of the sorted R JSON array. Encode in
   # pages so a large crosswalk never needs a single JSON string in R.
   sorted <- order(vapply(initial, `[[`, "", "pair_uid"), method = "radix")
+  fields <- pairwise_batch_crosswalk_fields
+  keys <- vapply(fields, pairwise_encode_json, "", USE.NAMES = FALSE)
+  encode_row <- function(row) {
+    pairwise_encode_json(row, encoded_keys = if (identical(names(row), fields)) keys)
+  }
   con <- file(open = "w+b")
   on.exit(close(con))
   writeBin(charToRaw("["), con)
   for (start in seq.int(1L, n, by = 256L)) {
     page <- initial[sorted[seq.int(start, min(start + 255L, n))]]
-    encoded <- vapply(page, pairwise_encode_json, "", USE.NAMES = FALSE)
+    encoded <- vapply(page, encode_row, "", USE.NAMES = FALSE)
     writeBin(charToRaw(paste0(if (start > 1L) ",", paste(encoded, collapse = ","))), con)
   }
   writeBin(charToRaw("]"), con)

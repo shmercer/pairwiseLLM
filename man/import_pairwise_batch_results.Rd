@@ -26,7 +26,8 @@ import_pairwise_batch_results(
     "openai_comparative_partitioned_retry", "openai_comparative_portable_retry",
     "openai_comparative_retry_wait", "openai_comparative_expanded_waves"),
   reference = NULL,
-  result_cut = NULL
+  result_cut = NULL,
+  progress = NULL
 )
 
 verify_pairwise_batch_result_cut(
@@ -105,6 +106,10 @@ an original-wave pin or an OpenAI run on \code{openai_comparative_expanded_waves
 omit \code{result_cut} to publish and import the current partial or final audit
 with the original reference and schedule.}
 
+\item{progress}{Logical or \code{NULL}. Show local verification and R assembly
+progress by default in interactive R. Use \code{FALSE} for quiet reading or
+\code{TRUE} to show progress in a script.}
+
 \item{bundle_id}{The ID from an already published native Batch audit
 manifest. An earlier and a later cut of the same run have separate IDs.}
 
@@ -135,7 +140,8 @@ Import a sealed JudgmentLLM comparative Batch result cut
 \details{
 Study imports can reopen original, partial or cumulative cuts using
 their saved references offline. With just a study reference, the function
-publishes a current cut from local evidence.
+publishes a current cut from local evidence. For retry diagnostics, use
+\code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}} separately.
 
 With \code{reference} and \code{result_cut}, import reopens that exact audit
 and its existing crosswalk using the reviewed result reader. Both verification

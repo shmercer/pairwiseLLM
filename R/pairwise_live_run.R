@@ -1,0 +1,316 @@
+#' Prepare, execute, and reopen fixed generative comparisons
+#'
+#' @param spec A [pairwise_spec()] for a supported V3 generative route with
+#'   an explicit `"live"` or `"bulk_live"` mode and an authored fixed schedule.
+#' @param run_id A new character run ID.
+#' @param store The explicitly selected local V3 store directory.
+#' @param reference Path to a new run reference file, or to the saved reference
+#'   when inspecting or continuing. Keep its configuration and seal beside it.
+#' @param executable Installed console path. Omit for ordinary discovery.
+#' @param progress Show local progress while executing.
+#' @param timeout Positive local process deadline in seconds. For reopening,
+#'   it applies to each backend export command.
+#' @param max_new_requests Optional positive integer. Admit at most that many
+#'   new original physical requests during this invocation.
+#' @param pairs The original fixed schedule used in `spec`.
+#' @param include_audit,on_chunk,chunk_size Reopening options passed to
+#'   [import_pairwise_live_results()]. Use a callback to receive result and
+#'   usage pages in original schedule order.
+#' @return Preparation, execution and status return the verified backend
+#'   envelope. Reopening returns the verified scientific and physical
+#'   evidence from [import_pairwise_live_results()].
+#' @details Preparation and status are credential-free. Execution uses the
+#'   configured credential for the original route and account. Resume requires
+#'   the saved seal and unchanged original store and inputs. It preserves
+#'   successful and unresolved submissions without sending them again.
+#'   Inspect partial work with `pairwise_live_status()` before explicitly
+#'   continuing. Result admission verifies each winner in its original essay
+#'   orientation. Reversed or repeated presentations may yield different winners.
+#' @seealso [pairwise_request_usage()], [pairwise_coverage()]
+#' @export
+prepare_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
+                                  timeout = 300) {
+  pairwise_live_timeout(timeout)
+  wire <- pairwise_spec_wire(spec)
+  if (!identical(wire$schema_version, 3L) || !pairwise_original_live_route(wire) ||
+      !pairwise_string(wire$execution$mode) || !wire$execution$mode %in% c("live", "bulk_live") ||
+      (!is.null(wire$execution$cache_policy) && wire$execution$cache_policy != "off")) {
+    pairwise_config_error("spec", "use a supported V3 generative live route with cache off")
+  }
+  backend <- pairwise_original_live_backend(executable)
+  run_id <- pairwise_value(run_id, "id", "run_id")
+  store <- pairwise_base_dir(store)
+  reference <- pairwise_path(reference, "reference")
+  if (!identical(pairwise_base_dir(dirname(reference)), dirname(reference)) ||
+      pairwise_decisions_record_exists(reference) ||
+      pairwise_decisions_record_exists(paste0(reference, ".seal.json"))) {
+    pairwise_config_error("reference", "choose a new file in its original local directory")
+  }
+  wire$execution$original_only <- TRUE
+  config <- paste0(reference, ".config.json")
+  write_pairwise_wire(wire, config)
+  intent <- c(
+    list(reference_version = 1L, run_id = run_id, store = store, reference = reference,
+         configuration_file_sha256 = pairwise_decisions_file_sha(config),
+         backend_payload_sha256 = backend$managed$package_payload_sha256),
+    wire[c("provider", "endpoint", "model")], list(mode = wire$execution$mode)
+  )
+  write_pairwise_wire(intent, reference)
+  status <- pairwise_batch_query(backend, c("runs", "prepare"),
+    c(pairwise_native_batch_args(intent), paste0("--config=", config)), run_id,
+    pairwise_original_live_error, timeout = timeout,
+    on_error = function(report, status) pairwise_original_live_diagnostic("runs prepare", report, status))
+  pairwise_original_live_save_seal(intent, status)
+  status
+}
+
+#' @rdname prepare_pairwise_live
+#' @export
+run_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
+                              progress = interactive(), timeout = 300,
+                              max_new_requests = NULL) {
+  prepare_pairwise_live(spec, run_id, store, reference, executable, timeout)
+  resume_pairwise_live_run(reference, executable, progress, timeout, max_new_requests)
+}
+
+#' @rdname prepare_pairwise_live
+#' @export
+pairwise_live_status <- function(reference, executable = NULL) {
+  intent <- pairwise_read_original_live(reference)
+  pairwise_original_live_status(intent, pairwise_original_live_backend(executable, intent))
+}
+
+#' @rdname prepare_pairwise_live
+#' @param pair_uid Occurrence ID to preview from the original schedule.
+#' @export
+preview_pairwise_live <- function(reference, pair_uid, executable = NULL) {
+  intent <- pairwise_read_original_live(reference)
+  backend <- pairwise_original_live_backend(executable, intent)
+  status <- pairwise_original_live_status(intent, backend)
+  seal <- pairwise_verify_original_live_status(intent, status)
+  pair_uid <- pairwise_value(pair_uid, "id", "pair_uid")
+  process <- run_backend_process(backend$executable,
+    c("runs", "preview", pairwise_native_batch_args(intent),
+      paste0("--expected-seal=", seal), paste0("--pair-uid=", pair_uid)),
+    max_stdout_bytes = 16L * 1024L^2 + 4096L)
+  response <- parse_backend_control(process$stdout, "runs preview")
+  if (!identical(process$status, 0L) || !identical(response$status, "ok")) {
+    pairwise_backend_command_error("runs preview", process$status, response$error$category)
+  }
+  report <- response$data
+  if (!identical(report$prepared_request_preview_version, 1L) ||
+      !pairwise_string(report$availability) ||
+      !report$availability %in% c("exact", "minimal_capture", "withheld") ||
+      (identical(report$availability, "exact") &&
+       (!identical(report$preparation_run_id, intent$run_id) ||
+        !pairwise_batch_same(report, intent, c("provider", "endpoint", "model", "mode")) ||
+        !is.list(report$requests) || length(report$requests) != 1L ||
+        !pairwise_prepared_bytes_match(report$requests[[1L]]$prompt_text, report$requests[[1L]]$prompt) ||
+        !pairwise_prepared_bytes_match(report$requests[[1L]]$payload_text, report$requests[[1L]]$payload)))) {
+    pairwise_original_live_error("prepared preview")
+  }
+  report
+}
+
+#' @rdname prepare_pairwise_live
+#' @export
+resume_pairwise_live_run <- function(reference, executable = NULL,
+                                     progress = interactive(), timeout = 300,
+                                     max_new_requests = NULL) {
+  pairwise_live_timeout(timeout)
+  progress <- pairwise_value(progress, "logical", "progress")
+  if (!is.null(max_new_requests) &&
+      (!pairwise_batch_count(max_new_requests) || max_new_requests < 1 ||
+       max_new_requests > .Machine$integer.max)) {
+    pairwise_config_error("max_new_requests", "use a positive integer")
+  }
+  intent <- pairwise_read_original_live(reference)
+  backend <- pairwise_original_live_backend(executable, intent)
+  status <- pairwise_original_live_status(intent, backend)
+  seal <- pairwise_original_live_seal(intent)
+  if (is.null(seal)) seal <- pairwise_original_live_save_seal(intent, status)
+  if (status$run_status %in% c("completed", "cancelled") &&
+      identical(status$data$unresolved_submissions, 0L)) return(status)
+  config <- paste0(intent$reference, ".config.json")
+  if (!identical(pairwise_saved_run_real_path(config), config) ||
+      !identical(pairwise_decisions_file_sha(config), intent$configuration_file_sha256)) {
+    pairwise_original_live_error("original configuration")
+  }
+  args <- c("runs", "start", pairwise_native_batch_args(intent),
+    paste0("--preparation-seal=", seal),
+    if (!is.null(max_new_requests)) paste0("--max-new-requests=", as.integer(max_new_requests)),
+    if (progress) "--progress-jsonl")
+  variables <- switch(intent$provider, openai = "OPENAI_API_KEY", anthropic = "ANTHROPIC_API_KEY",
+                      gemini = c("GOOGLE_API_KEY", "GEMINI_API_KEY"))
+  credentials <- Sys.getenv(variables, unset = NA_character_, names = TRUE)
+  credentials <- credentials[!is.na(credentials) & nzchar(trimws(credentials))]
+  if (!length(credentials)) pairwise_config_error("credentials", "configure the original provider account in this R session")
+  credential <- function(name) if (name %in% names(credentials)) credentials[[name]]
+  result <- run_backend_process(
+    backend$executable, args, timeout = timeout,
+    openai_key = credential("OPENAI_API_KEY"),
+    anthropic_key = credential("ANTHROPIC_API_KEY"),
+    gemini_env = credentials[names(credentials) %in% c("GOOGLE_API_KEY", "GEMINI_API_KEY")],
+    generative_live = TRUE,
+    stderr_callback = if (progress) pairwise_original_live_progress(intent$mode)
+  )
+  reply <- parse_backend_control(result$stdout, "runs start")
+  if (!result$status %in% c(0L, 3L) ||
+      !identical(reply$status, if (result$status == 0L) "ok" else "partial")) {
+    pairwise_original_live_diagnostic("runs start", reply, result$status)
+    pairwise_backend_command_error("runs start", result$status, reply$error$category)
+  }
+  pairwise_verify_original_live_status(intent, reply, seal)
+  reply
+}
+
+#' @rdname prepare_pairwise_live
+#' @export
+read_pairwise_live_run <- function(reference, pairs, executable = NULL, include_audit = TRUE,
+                                   on_chunk = NULL, chunk_size = 1024L, timeout = 3600) {
+  intent <- pairwise_read_original_live(reference)
+  backend <- pairwise_original_live_backend(executable, intent)
+  seal <- pairwise_original_live_seal(intent)
+  if (is.null(seal)) pairwise_original_live_error("saved preparation seal")
+  pairwise_original_live_status(intent, backend)
+  import_pairwise_live_results(pairs, intent$run_id, intent$store, seal, backend$executable,
+                               include_audit, on_chunk, chunk_size, timeout)
+}
+
+pairwise_original_live_route <- function(wire) {
+  paste(wire$provider, wire$endpoint) %in%
+    c("openai responses", "anthropic messages", "gemini models.generate_content")
+}
+
+pairwise_live_timeout <- function(timeout) {
+  if (!pairwise_number(timeout) || timeout <= 0) {
+    pairwise_config_error("timeout", "supply a positive local deadline")
+  }
+}
+
+pairwise_original_live_error <- function(field) {
+  stop(errorCondition(sprintf("Could not verify the original generative run %s.", field),
+                      class = "pairwisellm_original_live_reference_error"))
+}
+
+pairwise_original_live_diagnostic <- function(command, reply, status) {
+  error <- reply$error
+  if (!identical(reply$status, "error")) return(invisible(NULL))
+  known <- switch(command,
+    `runs prepare` = if (identical(error$category, "unsupported_capability")) {
+      c("Native output is unavailable for this provider, model, schema and settings.",
+        "Native output requires reviewed exact-scope qualification.",
+        "The reviewed native output scope excludes this assessment shape.")
+    },
+    `runs start` = if (identical(error$category, "validation")) {
+      "Continue this original generative live run with its original provider credential."
+    }
+  )
+  if (is.character(error$message) && length(error$message) == 1L && error$message %in% known) {
+    stop(errorCondition(error$message, class = "pairwisellm_backend_command_error",
+                        command = command, exit_status = status, category = error$category))
+  }
+}
+
+pairwise_original_live_backend <- function(executable, intent = NULL) {
+  backend <- pairwisellm_backend(executable, managed = TRUE)
+  if (!is.null(intent) &&
+      !identical(backend$managed$package_payload_sha256, intent$backend_payload_sha256)) {
+    pairwise_original_live_error("backend identity")
+  }
+  process <- run_backend_process(backend$executable, "--capabilities",
+                                 timeout = 5, max_output_bytes = 4096L)
+  protocols <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
+  if (!identical(process$status, 0L) || !"generative-original-live-v1" %in% protocols) {
+    pairwise_original_live_error("backend capability")
+  }
+  backend
+}
+
+pairwise_read_original_live <- function(reference) {
+  reference <- pairwise_path(reference, "reference")
+  intent <- pairwise_decisions_read_manifest(reference, limit = 16384L)
+  fields <- c("reference_version", "run_id", "store", "reference", "configuration_file_sha256",
+              "backend_payload_sha256", "provider", "endpoint", "model", "mode")
+  if (!backend_json_object(intent) || !setequal(names(intent), fields) ||
+      !identical(intent$reference_version, 1L) || !identical(intent$reference, reference) ||
+      !identical(pairwise_saved_run_real_path(reference), reference) ||
+      !pairwise_id(intent$run_id) || !pairwise_id(intent$model) ||
+      !pairwise_original_live_route(intent) || !pairwise_string(intent$mode) ||
+      !intent$mode %in% c("live", "bulk_live") ||
+      !pairwise_sha256(intent$configuration_file_sha256) ||
+      !pairwise_sha256(intent$backend_payload_sha256) ||
+      !identical(pairwise_base_dir(intent$store), intent$store)) {
+    pairwise_original_live_error("identity")
+  }
+  intent
+}
+
+pairwise_original_live_seal <- function(intent) {
+  path <- paste0(intent$reference, ".seal.json")
+  if (!pairwise_decisions_record_exists(path)) return(NULL)
+  record <- pairwise_decisions_read_manifest(path, limit = 16384L)
+  if (!backend_json_object(record) ||
+      !setequal(names(record), c("intent", "source_manifest_sha256")) ||
+      !identical(record$intent, intent) || !pairwise_sha256(record$source_manifest_sha256)) {
+    pairwise_original_live_error("saved seal")
+  }
+  record$source_manifest_sha256
+}
+
+pairwise_verify_original_live_status <- function(intent, status, seal = NULL) {
+  ref <- status$data$generative_run
+  if (!identical(status$run_id, intent$run_id) ||
+      !identical(status$data$task_kind, "pairwise") ||
+      !pairwise_batch_same(status$data, intent, c("provider", "endpoint", "model")) ||
+      !pairwise_decisions_reply_store_matches(status, intent$store) ||
+      !backend_json_object(ref) || !identical(ref$reference_version, 1L) ||
+      !pairwise_batch_same(ref, intent, c("run_id", "mode", "configuration_file_sha256")) ||
+      !identical(pairwise_base_dir(ref$store), intent$store) ||
+      !pairwise_sha256(ref$source_manifest_sha256) ||
+      (!is.null(seal) && !identical(ref$source_manifest_sha256, seal))) {
+    pairwise_original_live_error("backend reference")
+  }
+  ref$source_manifest_sha256
+}
+
+pairwise_original_live_status <- function(intent, backend) {
+  status <- pairwise_batch_query(backend, c("runs", "status"),
+    pairwise_native_batch_args(intent), intent$run_id, pairwise_original_live_error)
+  pairwise_verify_original_live_status(intent, status, pairwise_original_live_seal(intent))
+  status
+}
+
+pairwise_original_live_save_seal <- function(intent, status) {
+  seal <- pairwise_verify_original_live_status(intent, status)
+  if (!identical(status$run_status, "submitted") ||
+      !identical(status$data$executor_active, FALSE) ||
+      !identical(status$data$untouched_original_requests, status$data$planned_requests) ||
+      !identical(status$data$attempts, status$data$untouched_original_requests) ||
+      !identical(status$data$results, 0L) ||
+      !identical(status$data$unresolved_submissions, 0L)) {
+    pairwise_original_live_error("unstarted preparation")
+  }
+  write_pairwise_wire(list(intent = intent, source_manifest_sha256 = seal),
+                      paste0(intent$reference, ".seal.json"))
+  seal
+}
+
+pairwise_original_live_progress <- function(mode) {
+  backend_stderr_line_reader(function(bytes) {
+    line <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL)
+    stages <- c("preparing", "executing", "settled", "partial", "failed", "interrupted")
+    if (!backend_json_object(line) || !identical(line$schema_version, 1L) ||
+        !identical(line$event, "live_progress") || !identical(line$mode, mode) ||
+        !pairwise_string(line$stage) || !line$stage %in% stages) return(invisible(NULL))
+    local <- if (backend_json_object(line$local)) line$local else list()
+    counts <- list(
+      planned = local$planned_requests, completed = local$completed_tasks,
+      in_flight = line$physical_in_flight, peak = line$peak_physical_concurrency
+    )
+    counts <- Filter(function(x) pairwise_batch_count(x) && x <= .Machine$integer.max, counts)
+    detail <- if (length(counts)) paste0(" (", paste(paste(names(counts), unlist(counts)),
+                                                        collapse = ", "), ")") else ""
+    cat("Comparison ", line$stage, detail, ".\n", sep = "", file = stderr())
+  }, max_bytes = 511L)
+}

@@ -22,7 +22,8 @@ example <- function(name) {
 }
 
 prepare_batch_case <- function(prepare, provider, folder, policy = "off") {
-  saved <- prepare(folder, provider, max_job_requests = 2L, cache_policy = policy)
+  saved <- prepare(folder, provider, max_job_requests = 2L, cache_policy = policy,
+                   concurrency = if (provider == "anthropic" && policy == "off") 1L)
   preview <- saved$preview$data
   stopifnot(identical(preview$availability, "exact"), length(preview$requests) == 1L)
   entry <- preview$requests[[1L]]

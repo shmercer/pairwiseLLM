@@ -284,3 +284,41 @@ test_that("the verified ordinary console streams collection of the original rece
                    list(c("POST", "/v1/files"), c("POST", "/v1/batches")))
   drive("ordinary-privacy")
 })
+
+test_that("managed frames show durable invocation and resumed counts", {
+  read <- pairwise_batch_progress_reader()
+  frame <- paste0('{"schema_version":1,"event":"batch_progress","mode":"extended_wait",',
+                  '"stage":"pending","elapsed_seconds":14,"wait_seconds":100,"local":null,',
+                  '"collection":{"phase":"processing","expected":100,"saved":25,"new":15,',
+                  '"failed":2,"jobs":2,"accepted":1,"ready":1,"source_bytes":1048576,',
+                  '"source_total":2097152,"rate":5.0,"eta_seconds":12}}')
+  feed <- function(line) read(charToRaw(paste0(line, "\n")))
+  expect_message(feed(frame), paste0("provider jobs settled 1/2.*40/100 physical results saved",
+    ".*25 already saved, 15 this collection, 2 saved outcomes unsuccessful",
+    ".*source 1.00 MiB/2.00 MiB.*5.00 results/s recently.*00:00:14 elapsed.*about 00:00:12 remaining"))
+  expect_no_message(feed(sub('"new":15', '"new":-1', frame, fixed = TRUE)))
+  expect_no_message(feed(sub('"new":15', '"new":15,"new":15', frame, fixed = TRUE)))
+  expect_no_message(feed(sub('"mode":"extended_wait"', '"mode":"prepare"', frame, fixed = TRUE)))
+  expect_no_message(feed(sub('"schema_version":1', '"schema_version":1,"schema_version":1',
+                             frame, fixed = TRUE)))
+})
+
+test_that("managed Batch progress uses the already verified console", {
+  local_mocked_bindings(run_backend_process = function(...) stop("Unexpected CLI help probe"))
+  expect_true(pairwise_batch_progress_enabled(TRUE, "verified-console", managed = TRUE))
+  expect_false(pairwise_batch_progress_enabled(FALSE, "verified-console", managed = TRUE))
+  if (!interactive()) {
+    expect_false(pairwise_batch_progress_enabled(NULL, "verified-console", managed = TRUE))
+  }
+})
+
+test_that("local audit progress is quiet when disabled and throttles record counts", {
+  expect_null(pairwise_batch_read_progress(FALSE))
+  now <- 0
+  progress <- pairwise_batch_read_progress(TRUE, clock = function() c(elapsed = now))
+  expect_message(progress("Opening verified evidence"), "Batch | Opening verified evidence.", fixed = TRUE)
+  expect_no_message(progress("Parsing", 1024, 2050))
+  now <- 3
+  expect_message(progress("Parsing", 2048, 2050), "2048/2050 records", fixed = TRUE)
+  expect_message(progress("Assembling comparisons"), "Batch | Assembling comparisons.", fixed = TRUE)
+})

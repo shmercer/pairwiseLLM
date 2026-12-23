@@ -95,7 +95,7 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
       }
       backend <- pairwise_decisions_run_backend(saved, executable)
       target <- pairwise_decisions_run_target(saved, backend)
-      opened <- pairwise_publish_managed_decisions(saved, backend, destination, cut_id)
+      opened <- pairwise_publish_managed_decisions(saved, backend, destination, cut_id, reference)
       mapped <- pairwise_map_decisions_result_cut(opened, target$pairs, target$schedule,
                                                  target$source, backend$schemas, saved)
       pin <- saved$backend
@@ -123,7 +123,8 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
       if (!is.null(checked$backend$managed)) {
         if (missing(destination)) pairwise_config_error("destination", "use a separate managed export directory")
         destination <- pairwise_external_decisions_destination(destination, intent$store)
-        reply <- pairwise_managed_decisions_publication(target$status$reference, checked$backend, destination, cut_id)
+        reply <- pairwise_managed_decisions_publication(target$status$reference, checked$backend,
+                                                        destination, cut_id, reference)
       } else if (!missing(destination)) {
         pairwise_config_error("destination", "only managed synthetic Decisions uses a separate export directory")
       } else {

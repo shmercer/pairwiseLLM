@@ -705,3 +705,11 @@ test_that("installed synthetic V4 preview matches public prepared Decisions comm
     expect_null(request$provider_remote_id)
   }
 })
+test_that("storage advisories summarize available capacity in decimal units", {
+  estimate <- list(storage_estimate_version = 1L, forecast_shortage = TRUE,
+                   estimated_peak_additional_bytes = 1.5e9, available_bytes = 2.5e8)
+  expect_message(pairwiseLLM:::pairwise_storage_advisory(estimate),
+                 "1.50 GB with 250.00 MB available", fixed = TRUE)
+  estimate$forecast_shortage <- FALSE
+  expect_no_message(pairwiseLLM:::pairwise_storage_advisory(estimate))
+})

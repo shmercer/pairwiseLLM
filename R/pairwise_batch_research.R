@@ -142,7 +142,15 @@ pairwise_batch_copy_bytes <- function(from, to, remaining, fail, inspect = ident
 }
 
 pairwise_batch_read_audit_file <- function(path, artifact, rows, snapshot, fail, project, archive,
-                                          line_limit) {
+                                          line_limit, on_rows = NULL) {
+  pairwise_batch_verify_jsonl(path, artifact, rows, snapshot, fail, archive, line_limit)
+  pairwise_batch_scan_jsonl(snapshot, rows, fail, function(text) {
+    value <- if (validUTF8(text)) tryCatch(jsonlite::parse_json(text), error = function(e) NULL)
+    project(if (backend_json_object(value)) value else text)
+  }, on_rows = on_rows)
+}
+
+pairwise_batch_verify_jsonl <- function(path, artifact, rows, snapshot, fail, archive, line_limit) {
   counted <- 0
   pending <- 0
   inspect <- function(bytes) {
@@ -159,7 +167,9 @@ pairwise_batch_read_audit_file <- function(path, artifact, rows, snapshot, fail,
   }
   pairwise_batch_copy_verified(path, artifact, snapshot, fail, inspect, archive)
   if (pending != 0 || counted != rows) fail()
+}
 
+pairwise_batch_scan_jsonl <- function(snapshot, rows, fail, project_line, on_rows = NULL) {
   # Slice the authenticated bytes at LF only. In particular, preserve the
   # literal bytes of malformed audit records as the V1 reader did.
   records <- vector("list", rows)
@@ -177,12 +187,12 @@ pairwise_batch_read_audit_file <- function(path, artifact, rows, snapshot, fail,
       }
       text <- rawToChar(line)
       Encoding(text) <- "UTF-8"
-      value <- if (validUTF8(text)) tryCatch(jsonlite::parse_json(text), error = function(e) NULL)
       offset <- offset + 1
-      records[offset] <- list(project(if (backend_json_object(value)) value else text))
+      records[offset] <- list(project_line(text))
       start <- end + 1L
     }
     if (start <= length(bytes)) fragments <- c(fragments, list(bytes[start:length(bytes)]))
+    if (!is.null(on_rows)) on_rows(offset, rows)
   }
   if (offset != rows || length(fragments)) fail()
   records

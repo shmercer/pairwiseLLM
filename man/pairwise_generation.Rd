@@ -55,7 +55,9 @@ and floating-point sampling values, including zero.}
 \item{explanations}{Optional logical. V4 permits only \code{FALSE}.}
 
 \item{concurrency, requests_per_minute}{Optional positive whole-number
-limits. Requests per minute requires \code{"bulk_live"}.}
+limits. Requests per minute requires \code{"bulk_live"}.
+For managed Anthropic Messages Batch, concurrency limits outstanding
+original jobs in the saved run. Omitting it uses one outstanding job.}
 
 \item{tier}{Optional V3 service tier. The backend checks route support.}
 

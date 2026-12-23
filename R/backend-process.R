@@ -59,7 +59,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
                                 max_stdout_bytes = max_output_bytes, openai_key = NULL,
                                 openai_batch_keyring = FALSE, stderr_callback = NULL,
                                 gemini_env = character(), anthropic_key = NULL, typesafe_key = NULL,
-                                anthropic_wave = FALSE) {
+                                anthropic_wave = FALSE, generative_live = FALSE) {
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
@@ -86,7 +86,9 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     wave <- isTRUE(anthropic_wave) && operation %in% c("batch collect", "batch resume") &&
       proof_args == 0L && "--json" %in% args &&
       sum(startsWith(args, "--run=")) == 1L && sum(startsWith(args, "--store=")) == 1L
-    stopifnot(identical(operation, "batch submit") || wave ||
+    original <- isTRUE(generative_live) && identical(operation, "runs start") &&
+      sum(grepl("^--preparation-seal=[0-9a-f]{64}$", args)) == 1L
+    stopifnot(identical(operation, "batch submit") || wave || original ||
                 ((retry || identical(operation, "batch collect")) && proof_args == 1L),
               !any(startsWith(args, "--anthropic-study-seal")),
               is.null(openai_key), !openai_batch_keyring, !length(gemini_env),
@@ -257,18 +259,18 @@ backend_launcher_format <- function(executable) {
 
 collect_backend_output <- function(process, deadline, limits, stderr_callback = NULL,
                                    stderr_pipe = NULL) {
-  explicit_pipe <- !is.null(stderr_pipe)
+  channels <- list(stdout = process$get_output_connection(),
+                   stderr = if (is.null(stderr_pipe)) process$get_error_connection() else stderr_pipe)
   reads <- list(stdout = process$read_output_bytes, stderr = process$read_error_bytes)
-  stderr_open <- process$is_incomplete_error
-  if (explicit_pipe) {
+  if (!is.null(stderr_pipe)) {
     reads$stderr <- function(n) processx::conn_read_bytes(stderr_pipe, n)
-    stderr_open <- function() processx::conn_is_incomplete(stderr_pipe)
   }
   chunks <- list(stdout = list(), stderr = list())
   sizes <- c(stdout = 0L, stderr = 0L)
 
   repeat {
-    pipes_open <- process$is_incomplete_output() || stderr_open()
+    open <- vapply(channels, processx::conn_is_incomplete, logical(1))
+    pipes_open <- any(open)
     if (!pipes_open && !process$is_alive()) break
     remaining <- deadline - proc.time()[["elapsed"]]
     if (remaining <= 0) {
@@ -280,17 +282,11 @@ collect_backend_output <- function(process, deadline, limits, stderr_callback = 
       process$wait(wait_ms)
       next
     }
-    stderr_ready <- TRUE
-    if (explicit_pipe) {
-      # The explicit pipe has a blocking read end. Poll for data or EOF first.
-      ready <- processx::poll(list(process, stderr_pipe), wait_ms)
-      stderr_ready <- identical(ready[[2L]], "ready")
-    } else {
-      process$poll_io(wait_ms)
-    }
-    for (stream in names(reads)) {
+    # The completed launch handshake can keep process-wide polling ready.
+    # Poll only streams that can still deliver bytes or EOF.
+    ready <- processx::poll(channels[open], wait_ms)
+    for (stream in names(ready)[vapply(ready, identical, logical(1), "ready")]) {
       drain <- stream == "stderr" && !is.null(stderr_callback)
-      if (drain && !stderr_ready) next
       limit <- limits[[stream]]
       size <- if (drain) 8192L else min(8192L, limit + 1L - sizes[[stream]])
       bytes <- reads[[stream]](size)

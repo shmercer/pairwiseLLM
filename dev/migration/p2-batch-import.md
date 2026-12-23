@@ -303,6 +303,58 @@ a sealed V3 executable manifest (versions 3–7) with the initial transport
 commitment. The original sample, schedule and configuration files can be
 removed once the run has finished or stopped.
 
+For original-only saved runs, call `read_pairwise_live_run(reference, pairs)`
+in a fresh R session. Use `include_audit = FALSE` to keep the full scientific
+and model tables while trimming the physical records and omitting raw
+normalized audit records. Pass the result to `pairwise_coverage(pairs, cut)`,
+`pairwise_request_usage(cut)` and `pairwise_request_usage_summary(usage)`.
+The usage table retains the original preparation and cut identities, physical
+and scientific identities, invocation disposition and available usage
+counters. A missing counter and a reported zero have different meanings.
+
+```r
+cut <- read_pairwise_live_run(reference, pairs, include_audit = FALSE)
+usage <- pairwise_request_usage(cut)
+saveRDS(list(scientific = cut$scientific, model = cut$model,
+             coverage = pairwise_coverage(pairs, cut), usage = usage,
+             usage_summary = pairwise_request_usage_summary(usage),
+             provenance = cut$provenance), "comparison-analysis.rds")
+```
+
+Use a page handler when you want to write out results without retaining the
+full scientific data frame in memory.
+
+```r
+dir.create("comparison-analysis")
+page_number <- 0L
+provenance <- read_pairwise_live_run(reference, pairs, chunk_size = 1024L,
+  on_chunk = function(page) {
+    page_number <<- page_number + 1L
+    saveRDS(page, file.path("comparison-analysis", sprintf("page-%06d.rds", page_number)))
+  })
+saveRDS(provenance, file.path("comparison-analysis", "provenance.rds"))
+```
+
+Each page contains `scientific`, `model` and `usage`. Comparison rows follow
+the authored schedule. Attempts for the same comparison stay together.
+The importer checks all artifact lengths, digests and result links before
+calling the page handler. It uses temporary disk space for one verified
+companion at a time and stages verified result records for page reads.
+It accepts JSONL records up to 8 MiB. The verified indices, schedule and
+compact physical evidence remain in memory. Holding a full
+data frame or retaining callback pages uses additional memory. The saved
+pages are portable analysis files that can be opened with `readRDS()` without
+credentials or the backend. Keep the reference and original run directory
+when you need to continue execution.
+
+The opt-in scale check uses the [synthetic cut generator](../../tests/testthat/fixtures/generative-live/probe-large-live-cut.py).
+Generate the cut into a new local directory and set `PAIRWISELLM_TEST_LARGE_LIVE`
+to its path in a fresh installed R test session. Run test `0093` for paging and
+set `PAIRWISELLM_TEST_LARGE_LIVE_MODE=frame` to repeat with a full scientific
+data frame and compact audit. The test reports artifact bytes, row counts,
+elapsed time and peak R memory on Linux. The cut includes scientific results,
+a refusal and an unresolved attempt over 100,000 occurrences.
+
 The importer checks one published provenance manifest and its version-1
 `occurrences.jsonl` and `physical.jsonl` companions. It verifies their
 digests, lengths and row counts and reads canonical results at that

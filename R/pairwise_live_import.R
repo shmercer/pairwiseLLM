@@ -1,6 +1,15 @@
 #' Import a sealed JudgmentLLM V3 comparative live result cut
 #'
 #' @inheritParams import_pairwise_batch_results
+#' @param include_audit Keep complete physical and normalized audit records.
+#'   Set to `FALSE` to keep scientific and usage tables with a smaller audit.
+#' @param on_chunk Optional function called once per page in original schedule
+#'   order. Each page contains `scientific`, `model` and `usage`. The import
+#'   returns the provenance invisibly after calling the function.
+#' @param chunk_size Maximum number of scheduled comparisons in a callback
+#'   page. A comparison's attempts stay together.
+#' @param timeout Positive process timeout in seconds for each local backend
+#'   export command. It does not limit the subsequent R verification.
 #' @return A versioned list with `provenance`, the verified occurrence
 #'   `crosswalk`, the `audit` of results and physical attempts, a `scientific`
 #'   data frame in schedule order, and traceable binary `model` rows suitable
@@ -22,16 +31,35 @@
 #'   Ties stay out of the binary model rows. Explicit
 #'   winners, independent confidence and both probability orientations are
 #'   preserved when present.
+#'
+#'   The reader verifies byte lengths and SHA-256 digests using local scratch
+#'   files. Each JSONL record may occupy up to 8 MiB. The schedule, verified
+#'   identity indices and compact evidence remain in memory for all reads.
+#'   A complete data frame uses memory proportional to its rows, and full
+#'   audit records use memory proportional to retained evidence. Use
+#'   `include_audit = FALSE` to omit raw results and trim physical records.
+#'   With `on_chunk`, the reader checks all artifacts and result links before
+#'   calling the function. It stages verified result records on local scratch
+#'   space and returns one page of result and usage tables at a time. Write
+#'   those tables to local files for portable analysis. Retain their
+#'   provenance and keep the
+#'   original run directory and saved reference for executable recovery.
 #' @seealso [write_pairwise_pairs()], [build_bt_data()]
 #' @family installed backend
 #' @export
 import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_sha256,
-                                         executable = NULL) {
-  check_pairwise_pairs_table(pairs)
-  columns <- as.list(pairs)
-  schedule <- lapply(seq_len(nrow(pairs)), function(i) {
-    pairwise_pair_wire(lapply(columns, `[[`, i))
-  })
+                                         executable = NULL, include_audit = TRUE,
+                                         on_chunk = NULL, chunk_size = 1024L, timeout = 3600) {
+  pairwise_live_timeout(timeout)
+  include_audit <- pairwise_value(include_audit, "logical", "include_audit")
+  if (!is.null(on_chunk) && !is.function(on_chunk)) {
+    pairwise_config_error("on_chunk", "supply a function")
+  }
+  if (!pairwise_batch_count(chunk_size) || chunk_size < 1L || chunk_size > .Machine$integer.max) {
+    pairwise_config_error("chunk_size", "supply a positive integer")
+  }
+  keep_records <- include_audit && is.null(on_chunk)
+  schedule <- pairwise_batch_schedule(pairs)
   run_id <- pairwise_value(run_id, "id", "run_id")
   store <- pairwise_base_dir(store)
   if (!pairwise_sha256(source_manifest_sha256)) {
@@ -40,54 +68,130 @@ import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_s
   backend <- pairwisellm_backend(executable)
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
   report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id,
-                                 pairwise_live_import_error)
+                                 pairwise_live_import_error, timeout = timeout)
   bundle <- pairwise_live_bundle(report, backend$schemas, store, source_manifest_sha256)
   manifest <- bundle$manifest
   mode <- bundle$mode
-  schedule_sha <- pairwise_batch_schedule_sha(bundle, schedule, run_id, source_manifest_sha256, mode)
+  preparation <- pairwise_batch_source_manifest(bundle$run_directory, run_id,
+                                                source_manifest_sha256, mode)$manifest
+  schedule_sha <- pairwise_batch_verify_schedule(preparation, schedule, mode,
+                                                  pairwise_live_schedule_commitment(schedule))
   crosswalk <- pairwise_live_occurrences(
     pairwise_live_companion(bundle, "occurrences.jsonl", backend$schemas$live_occurrences),
     schedule, backend$schemas$live_occurrences
   )
-  physical <- pairwise_live_companion(bundle, "physical.jsonl", backend$schemas$live_provenance)
-  membership <- pairwise_live_attempts(physical, crosswalk, manifest, mode)
+  membership <- pairwise_live_attempts(bundle, crosswalk, backend$schemas$live_provenance,
+                                       keep_records)
 
   export <- pairwise_batch_query(
     backend, c("results", "export"),
     c(args, "--format=jsonl", "--view=canonical",
       paste0("--high-water-mark=", manifest$result_high_water_mark)), run_id,
-    pairwise_live_import_error
+    pairwise_live_import_error, timeout = timeout
   )
-  raw <- pairwise_live_results(export, bundle, membership, backend$schemas$normalized_result)
-  members <- lapply(membership$result_seq, function(seq) {
-    list(result_ids = if (is.na(seq)) list() else list(seq))
-  })
-  occurrence_index <- match(membership$pair_uid, enc2utf8(pairs$pair_uid))
-  links <- lapply(seq_len(nrow(membership)), function(i) {
-    occurrence <- crosswalk[[occurrence_index[i]]]
-    c(occurrence$pair, occurrence[c("task_id", "request_uid")],
-      list(attempt_id = membership$attempt_id[i]))
-  })
-  out <- pairwise_batch_map(
-    pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
-    backend$schemas$normalized_result, rep(FALSE, length(links)), mode,
-    unresolved = is.na(membership$result_seq)
-  )
-  out$model$attempt_number <- membership$attempt_number[
-    match(out$model$attempt_id, membership$attempt_id)
-  ]
+  result_cache <- if (!is.null(on_chunk)) file(open = "w+b")
+  if (!is.null(result_cache)) on.exit(close(result_cache))
+  raw <- pairwise_live_results(export, bundle, membership, backend$schemas$normalized_result,
+                               keep_records, result_cache)
+  route <- pairwise_live_prepared_route(preparation, bundle$run_directory)
   provenance <- list(
     backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
     store = store, run_id = run_id, mode = mode, schedule_sha256 = schedule_sha,
+    provider = route[["provider"]], endpoint = route[["endpoint"]], model = route[["model"]],
     crosswalk_version = backend$schemas$live_occurrences,
     manifest_path = bundle$manifest_path, manifest_sha256 = bundle$manifest_sha256,
     manifest = manifest, export = export$data, run_status = export$run_status,
-    incomplete_source = export$data$incomplete_source || export$run_status != "completed" ||
-      !all(out$scientific$status %in% c("accepted", "tie"))
+    incomplete_source = export$data$incomplete_source || export$run_status != "completed"
   )
+  if (!is.null(on_chunk)) {
+    return(invisible(pairwise_live_pages(pairs, schedule, crosswalk, membership, raw,
+                                        result_cache, provenance, on_chunk, chunk_size)))
+  }
+  out <- pairwise_live_map(pairs, schedule, crosswalk, membership, raw, provenance)
+  provenance$incomplete_source <- provenance$incomplete_source ||
+    !all(out$scientific$status %in% c("accepted", "tie"))
+  if (!keep_records) out$result_audit$record <- NULL
   list(mapping_version = 1L, provenance = provenance, crosswalk = crosswalk,
        audit = list(results = out$result_audit, attempts = membership),
        scientific = out$scientific, model = out$model)
+}
+
+pairwise_live_schedule_commitment <- function(schedule) {
+  # A validated authored pair contains only strings, integers, logical
+  # values and arrays of strings. It can use the same JSON spelling
+  # without recursively encoding each scalar as a separate document.
+  pairwise_batch_schedule_commitment(schedule, function(row) {
+    paste0(jsonlite::toJSON(row, auto_unbox = TRUE, digits = NA, null = "null"), "\n")
+  })
+}
+
+pairwise_live_prepared_route <- function(preparation, directory) {
+  artifact <- preparation[["specification"]]
+  # Usage can identify an invoked attempt independently. For prepared work,
+  # use the frozen specification when its verified metadata is available.
+  if (!backend_json_object(artifact) || !pairwise_sha256(artifact[["sha256"]]) ||
+      !pairwise_batch_count(artifact[["byte_length"]]) ||
+      artifact$byte_length > pairwise_batch_manifest_limit) return(NULL)
+  relative <- paste0("objects/", substr(artifact$sha256, 1L, 2L), "/", artifact$sha256)
+  if (!identical(artifact[["relative_path"]], relative)) return(NULL)
+  bytes <- pairwise_batch_read_bytes(file.path(directory, relative), artifact$byte_length)
+  if (is.null(bytes) || length(bytes) != artifact$byte_length ||
+      !pairwise_batch_matches_sha(bytes, artifact$sha256) || any(bytes == as.raw(0L))) return(NULL)
+  spec <- pairwise_live_json(rawToChar(bytes))
+  fields <- c("provider", "endpoint", "model")
+  if (!backend_json_object(spec) || !all(vapply(spec[fields], pairwise_id, logical(1L)))) return(NULL)
+  spec[fields]
+}
+
+pairwise_live_map <- function(pairs, schedule, crosswalk, attempts, raw, provenance) {
+  members <- lapply(attempts$result_seq, function(seq) {
+    list(result_ids = if (is.na(seq)) list() else list(seq))
+  })
+  occurrence_index <- match(attempts$pair_uid, enc2utf8(pairs$pair_uid))
+  links <- lapply(seq_len(nrow(attempts)), function(i) {
+    occurrence <- crosswalk[[occurrence_index[i]]]
+    c(occurrence$pair, occurrence[c("task_id", "request_uid")],
+      list(attempt_id = attempts$attempt_id[i]))
+  })
+  out <- pairwise_batch_map(
+    pairs, schedule, links, members, raw, provenance$run_id,
+    provenance$manifest$source_manifest_sha256, provenance$manifest$normalized_result_schema,
+    rep(FALSE, length(links)), provenance$mode, unresolved = is.na(attempts$result_seq)
+  )
+  out$model$attempt_number <- attempts$attempt_number[
+    match(out$model$attempt_id, attempts$attempt_id)
+  ]
+  out
+}
+
+pairwise_live_pages <- function(pairs, schedule, crosswalk, attempts, results, result_cache, provenance,
+                                on_chunk, chunk_size) {
+  # Use the schedule's positions to keep all attempts of a comparison
+  # together, even when the physical rows and canonical results are shuffled.
+  chunk_size <- as.double(chunk_size)
+  page <- function(index) (index - 1L) %/% chunk_size + 1L
+  n <- nrow(pairs)
+  levels <- seq_len(ceiling(n / chunk_size))
+  attempt_page <- page(match(attempts$pair_uid, enc2utf8(pairs$pair_uid)))
+  groups <- split(seq_len(nrow(attempts)), factor(attempt_page, levels = levels))
+  result_page <- attempt_page[results$attempt_index]
+  result_groups <- split(results$offsets, factor(result_page, levels = levels))
+  for (i in levels) {
+    index <- seq.int((i - 1L) * chunk_size + 1L, min(i * chunk_size, n))
+    physical <- attempts[groups[[i]], ]
+    raw <- lapply(result_groups[[i]], function(offset) {
+      seek(result_cache, offset, rw = "read")
+      unserialize(result_cache)
+    })
+    views <- pairwise_live_map(pairs[index, , drop = FALSE], schedule[index], crosswalk[index],
+                               physical, raw, provenance)
+    audit <- list(attempts = physical, results = views$result_audit)
+    on_chunk(list(scientific = views$scientific, model = views$model,
+      usage = pairwise_request_usage(list(provenance = provenance, audit = audit))))
+    provenance$incomplete_source <- provenance$incomplete_source ||
+      !all(views$scientific$status %in% c("accepted", "tie"))
+  }
+  provenance
 }
 
 pairwise_live_import_error <- function(part) {
@@ -146,7 +250,7 @@ pairwise_live_json <- function(text) {
   if (validUTF8(text)) tryCatch(jsonlite::parse_json(text), error = function(e) NULL)
 }
 
-pairwise_live_companion <- function(bundle, name, schema) {
+pairwise_live_companion <- function(bundle, name, schema, project = identity) {
   fail <- function() pairwise_live_import_error(name)
   entries <- Filter(function(x) backend_json_object(x) && identical(x[["name"]], name),
                     bundle$manifest$files)
@@ -158,25 +262,24 @@ pairwise_live_companion <- function(bundle, name, schema) {
       !pairwise_sha256(artifact[["sha256"]])) fail()
   relative <- paste0("objects/", substr(artifact$sha256, 1L, 2L), "/", artifact$sha256)
   if (!identical(artifact[["relative_path"]], relative)) fail()
-  lines <- pairwise_live_lines(file.path(bundle$run_directory, relative), artifact, entry[["rows"]], fail)
-  records <- lapply(lines, pairwise_live_json)
-  if (!all(vapply(records, backend_json_object, logical(1L)))) fail()
-  records
+  pairwise_live_lines(file.path(bundle$run_directory, relative), artifact, entry[["rows"]], fail,
+                      function(text) {
+    value <- pairwise_live_json(text)
+    if (!backend_json_object(value)) fail()
+    project(value)
+  })
 }
 
-pairwise_live_lines <- function(path, artifact, rows, fail) {
+pairwise_live_lines <- function(path, artifact, rows, fail, project_line) {
   size <- artifact[["byte_length"]]
-  if (!pairwise_batch_count(size) || size >= .Machine$integer.max ||
-      !pairwise_batch_count(rows) || !pairwise_sha256(artifact[["sha256"]])) fail()
-  bytes <- pairwise_batch_read_bytes(path, size)
-  if (length(bytes) != size || !pairwise_batch_matches_sha(bytes, artifact$sha256) ||
-      any(bytes == as.raw(0L))) fail()
-  text <- rawToChar(bytes)
-  Encoding(text) <- "UTF-8"
-  if (!validUTF8(text) || (nzchar(text) && !endsWith(text, "\n"))) fail()
-  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
-  if (length(lines) != rows) fail()
-  lines
+  if (!pairwise_batch_count(size) || size >= 2^53 ||
+      !pairwise_batch_count(rows) || rows > min(size, .Machine$integer.max) ||
+      !pairwise_sha256(artifact[["sha256"]])) fail()
+  snapshot <- file(open = "w+b")
+  on.exit(close(snapshot))
+  pairwise_batch_verify_jsonl(path, artifact, rows, snapshot, fail, archive = TRUE,
+                             line_limit = pairwise_batch_large_line_limit)
+  pairwise_batch_scan_jsonl(snapshot, rows, fail, project_line)
 }
 
 pairwise_live_occurrences <- function(rows, schedule, schema) {
@@ -205,18 +308,27 @@ pairwise_live_occurrences <- function(rows, schedule, schema) {
   rows
 }
 
-pairwise_live_attempts <- function(physical, crosswalk, manifest, mode) {
+pairwise_live_index <- function(ids) {
+  list2env(stats::setNames(as.list(seq_along(ids)), ids), parent = emptyenv(),
+           size = max(29L, length(ids)))
+}
+
+pairwise_live_attempts <- function(bundle, crosswalk, schema, keep_records) {
   fail <- function() pairwise_live_import_error("physical attempt membership")
+  manifest <- bundle$manifest
+  mode <- bundle$mode
   request_ids <- vapply(crosswalk, `[[`, "", "request_uid")
+  request_index <- pairwise_live_index(request_ids)
   identities <- c("submission_id", "observation_id")
   usage_identity <- c("run_id", "request_uid", "attempt_id", identities)
   states <- c("prepared", "claimed", "submitting", "acknowledged", "response_saved",
               "normalized", "uncertain", "not_submitted", "errored", "cancelled")
-  rows <- lapply(physical, function(attempt) {
+  rows <- pairwise_live_companion(bundle, "physical.jsonl", schema, function(attempt) {
     if (!identical(attempt[["schema_version"]], manifest$schema_version) ||
         !identical(attempt[["run_id"]], manifest$run_id) ||
         !pairwise_id(attempt[["request_uid"]]) || !pairwise_id(attempt[["attempt_id"]]) ||
-        !pairwise_batch_count(attempt[["attempt_number"]]) || attempt$attempt_number < 1L ||
+        !pairwise_batch_count(attempt[["attempt_number"]]) ||
+        attempt$attempt_number < 1L || attempt$attempt_number > .Machine$integer.max ||
         !pairwise_string(attempt[["attempt_state"]]) || !attempt$attempt_state %in% states ||
         !pairwise_sha256(attempt[["payload_sha256"]]) ||
         !pairwise_batch_array(attempt[["members"]]) || length(attempt$members) != 1L ||
@@ -229,9 +341,9 @@ pairwise_live_attempts <- function(physical, crosswalk, manifest, mode) {
     if (!is.null(certainty) &&
         (!pairwise_string(certainty) || !certainty %in% c("not_started", "not_submitted", "unknown", "accepted"))) fail()
 
-    i <- match(attempt$request_uid, request_ids)
+    i <- get0(attempt$request_uid, envir = request_index, inherits = FALSE)
     member <- attempt$members[[1L]]
-    if (is.na(i) || !backend_json_object(member) ||
+    if (is.null(i) || !backend_json_object(member) ||
         !identical(member[["schema_version"]], manifest$normalized_result_schema) ||
         !identical(member[["task_id"]], crosswalk[[i]]$task_id) ||
         !all(c("result_seq", "result_sha256") %in% names(member))) fail()
@@ -269,28 +381,35 @@ pairwise_live_attempts <- function(physical, crosswalk, manifest, mode) {
                                                    "submission_id", "payload_sha256"))) fail()
     }
 
-    tibble::tibble(
-      pair_uid = crosswalk[[i]]$pair$pair_uid, task_id = member$task_id,
-      request_uid = attempt$request_uid, attempt_id = attempt$attempt_id,
-      attempt_number = attempt$attempt_number, attempt_state = attempt$attempt_state,
-      certainty = if (is.null(certainty)) NA_character_ else certainty,
-      authorization_id = if (is.null(auth)) NA_character_ else auth,
-      result_seq = if (has_result) member$result_seq else NA_integer_,
-      result_sha256 = if (has_result) member$result_sha256 else NA_character_,
-      physical = list(attempt)
-    )
+    if (!keep_records) {
+      fields <- c(usage_identity, "selected_usage", "attempt_number", "attempt_state",
+                  "submission_state", "certainty")
+      attempt <- attempt[fields]
+    }
+    list(pair_uid = crosswalk[[i]]$pair$pair_uid, task_id = member$task_id,
+         result_seq = if (has_result) member$result_seq else NA_integer_,
+         result_sha256 = if (has_result) member$result_sha256 else NA_character_,
+         authorization_id = if (is.null(auth)) NA_character_ else auth,
+         attempt_number = as.integer(attempt$attempt_number), physical = attempt)
   })
-  empty <- tibble::tibble(pair_uid = character(), task_id = character(), request_uid = character(),
-    attempt_id = character(), attempt_number = integer(), attempt_state = character(), certainty = character(),
-    authorization_id = character(), result_seq = integer(), result_sha256 = character(), physical = list())
-  attempts <- dplyr::bind_rows(c(list(empty), rows))
+  physical <- lapply(rows, `[[`, "physical")
+  field <- function(name) vapply(physical, function(row) {
+    value <- row[[name]]
+    if (is.null(value)) NA_character_ else value
+  }, "")
+  sequences <- vapply(rows, `[[`, 0, "result_seq")
+  if (all(is.na(sequences) | sequences <= .Machine$integer.max)) sequences <- as.integer(sequences)
+  attempts <- tibble::tibble(
+    pair_uid = vapply(rows, `[[`, "", "pair_uid"), task_id = vapply(rows, `[[`, "", "task_id"),
+    request_uid = field("request_uid"), attempt_id = field("attempt_id"),
+    attempt_number = vapply(rows, `[[`, 1L, "attempt_number"), attempt_state = field("attempt_state"),
+    certainty = field("certainty"), authorization_id = vapply(rows, `[[`, "", "authorization_id"),
+    result_seq = sequences,
+    result_sha256 = vapply(rows, `[[`, "", "result_sha256"), physical = physical
+  )
   # Both live routes bind each non-null ID to one physical attempt in this run.
-  for (field in identities) {
-    ids <- vapply(physical, function(attempt) {
-      id <- attempt[[field]]
-      if (is.null(id)) NA_character_ else id
-    }, "")
-    if (anyDuplicated(ids, incomparables = NA_character_)) fail()
+  for (name in identities) {
+    if (anyDuplicated(field(name), incomparables = NA_character_)) fail()
   }
   sequences <- attempts$result_seq[!is.na(attempts$result_seq)]
   numbers <- split(attempts$attempt_number, attempts$request_uid)
@@ -301,7 +420,7 @@ pairwise_live_attempts <- function(physical, crosswalk, manifest, mode) {
   attempts
 }
 
-pairwise_live_results <- function(report, bundle, attempts, schema) {
+pairwise_live_results <- function(report, bundle, attempts, schema, keep_records, result_cache) {
   fail <- function() pairwise_live_import_error("canonical results and physical result links")
   data <- report$data
   manifest <- bundle$manifest
@@ -318,28 +437,41 @@ pairwise_live_results <- function(report, bundle, attempts, schema) {
       !identical(artifact$path, report$artifacts[["export"]])) fail()
   path <- file.path(bundle$run_directory, "objects", substr(artifact$sha256, 1L, 2L), artifact$sha256)
   if (!identical(pairwise_path(artifact$path, "result export"), path)) fail()
-  lines <- pairwise_live_lines(path, artifact, data$row_count, fail)
-  results <- lapply(lines, pairwise_live_json)
-  valid <- function(row) {
-    backend_json_object(row) && identical(row[["schema_version"]], schema) &&
-      identical(row[["task_kind"]], "pairwise") && identical(row[["mode"]], bundle$mode) &&
-      identical(row[["run_id"]], manifest$run_id) &&
-      identical(row[["manifest_sha256"]], manifest$source_manifest_sha256) &&
-      pairwise_id(row[["attempt_id"]])
-  }
-  if (!all(vapply(results, valid, logical(1L)))) fail()
-  indices <- match(vapply(results, `[[`, "", "attempt_id"), attempts$attempt_id)
-  if (anyNA(indices) || anyDuplicated(indices) ||
-      !setequal(indices, which(!is.na(attempts$result_seq)))) fail()
-  for (i in seq_along(results)) {
-    row <- results[[i]]
-    attempt <- attempts[indices[i], ]
-    if (!pairwise_batch_same(row, attempt, c("request_uid", "task_id", "pair_uid")) ||
-        !identical(pairwise_live_result_sha(lines[i], row, fail), attempt$result_sha256)) fail()
-    if (!pairwise_live_terminal_result(row, attempt$physical[[1L]])) {
+  attempt_index <- pairwise_live_index(attempts$attempt_id)
+  mapping_fields <- c("schema_version", "task_kind", "run_id", "manifest_sha256", "mode",
+    "pair_uid", "pair_id", "trait_id", "task_id", "request_uid", "attempt_id", "original_order",
+    "presented_order", "left_item_id", "right_item_id", "source_pair_uid", "repetition_index",
+    "is_reversal", "reversal_group", "status", "winner_id", "tie", "allow_ties", "confidence",
+    "p_left", "p_right", "p_tie", "probability_sum_tolerance")
+  results <- pairwise_live_lines(path, artifact, data$row_count, fail, function(line) {
+    row <- pairwise_live_json(line)
+    if (!backend_json_object(row) || !identical(row[["schema_version"]], schema) ||
+        !identical(row[["task_kind"]], "pairwise") || !identical(row[["mode"]], bundle$mode) ||
+        !identical(row[["run_id"]], manifest$run_id) ||
+        !identical(row[["manifest_sha256"]], manifest$source_manifest_sha256) ||
+        !pairwise_id(row[["attempt_id"]])) fail()
+    i <- get0(row$attempt_id, envir = attempt_index, inherits = FALSE)
+    if (is.null(i) || is.na(attempts$result_seq[i]) ||
+        !identical(row[["request_uid"]], attempts$request_uid[i]) ||
+        !identical(row[["task_id"]], attempts$task_id[i]) ||
+        !identical(row[["pair_uid"]], attempts$pair_uid[i]) ||
+        !identical(pairwise_live_result_sha(line, row, fail), attempts$result_sha256[i])) fail()
+    if (!pairwise_live_terminal_result(row, attempts$physical[[i]])) {
       pairwise_live_import_error("terminal result evidence")
     }
+    if (!keep_records) row <- row[intersect(mapping_fields, names(row))]
+    if (is.null(result_cache)) return(row)
+    offset <- seek(result_cache, rw = "write")
+    serialize(row, result_cache, xdr = FALSE, version = 3L)
+    c(i, offset)
+  })
+  if (!is.null(result_cache)) {
+    indices <- vapply(results, `[[`, 0, 1L)
+    if (anyDuplicated(indices)) fail()
+    return(list(attempt_index = indices, offsets = vapply(results, `[[`, 0, 2L)))
   }
+  indices <- match(vapply(results, `[[`, "", "attempt_id"), attempts$attempt_id)
+  if (anyDuplicated(indices)) fail()
   results
 }
 

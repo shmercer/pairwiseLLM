@@ -32,13 +32,17 @@
 #'   complete receipt and its commitment. Save it with the original
 #'   reference and schedule. Exit 3 preserves an unresolved outcome.
 #' @details On the shared study wheel, supply the saved reference and use the
-#'   intended configured credential. The same call starts the first job of
-#'   a single- or multi-job run. The backend verifies the sealed preparation
-#'   and journals the operation. Use [recover_pairwise_batch_receipt()] after
-#'   an interruption.
+#'   normally configured provider credential. An explicit submit starts
+#'   eligible original jobs within the backend's limits. The backend verifies
+#'   the preparation seal and journals each operation. After an interruption,
+#'   inspect the original reference with [pairwise_batch_status()].
+#'   On managed Responses, continue an eligible first job after a pre-dispatch
+#'   failure or retained upload via [collect_pairwise_batch()] with a bounded
+#'   `wait_seconds` and `advance_waves = TRUE`. Keep an uncertain upload or
+#'   create for reconciliation. Plain collection reads accepted work.
 #'
-#' This explicitly invokes the installed `batch submit` once on
-#'   Linux for an original OpenAI Responses preparation with
+#'   For the historical provider-specific pins, this invokes the installed
+#'   `batch submit` once on Linux for an original OpenAI Responses preparation with
 #'   `"gpt-6-luna"` or `"gpt-6.1-terra"`, or for a bounded Anthropic Messages
 #'   preparation with `"claude-haiku-5-5"` or `"claude-sonnet-5-5"`, or
 #'   a configured V16 or V19 Gemini Developer preparation with `"gemini-3.5-flash-lite"`
@@ -64,11 +68,11 @@
 #'   key only to the submitting CLI child. JudgmentLLM journals the create,
 #'   verifies the original receipt and controls whether a first send is allowed.
 #'
-#'   For partitioned OpenAI or Anthropic, use submit to start the first wave, local status
+#'   For compatible historical OpenAI or Anthropic waves, use submit to start the first wave, local status
 #'   to inspect saved receipts, and [resume_pairwise_batch()] to advance
 #'   eligible original work. Use the original credential for remote controls.
 #'
-#'   For single-job OpenAI or Anthropic recovery, start with the
+#'   For historical single-job OpenAI or Anthropic recovery, start with the
 #'   original reference in a fresh R session with the route's key unset.
 #'   Call this function to recover a retained original receipt, including one
 #'   written before local projection. JudgmentLLM recovers that receipt

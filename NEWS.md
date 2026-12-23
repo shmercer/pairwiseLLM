@@ -1,5 +1,44 @@
 # pairwiseLLM (development version)
 
+* `import_pairwise_batch_results()` shows local cut verification and R
+  assembly progress in interactive R. Use `progress = TRUE` in scripts
+  or `FALSE` for quiet reads. Retry diagnostics remain a separate inspection.
+
+* Preserve the backend's local storage advice when managed preparation
+  rejects a run directory. The Batch guide shows how to advance an eligible
+  original Responses job after a first submission failure.
+
+* Managed study preparation reports advisory storage estimates. A forecast
+  shortage leaves the ordinary workflow available. Storage write failures
+  direct the researcher to the affected volume and original saved run.
+  Storage messages use GB or MB when applicable. For a plan or preview
+  without a configured output path, check the estimate from saved preparation
+  for the chosen study store.
+
+* Managed Batch collection reports durable physical results, local throughput,
+  result-source acquisition and verification in interactive R on Linux, macOS
+  and Windows. Use `progress = TRUE` in scripts or `progress = FALSE` for quiet
+  collection.
+
+* Reduce idle CPU use while waiting for JudgmentLLM to return results or report
+  progress.
+
+* Use normal provider credentials with supported public launch, submission
+  and eligible continuation calls. The private Package G backend adds
+  candidate native forced choice on fixed presentations for Luna Responses,
+  Haiku Messages and Gemini Flash-Lite GenerateContent in live and managed
+  bulk-live. Provider qualification is tracked separately.
+
+* Prepare, launch and resume saved original V3 comparative live and managed
+  bulk-live runs. Inspect progress and reopen scientific judgments, coverage
+  and physical usage with the original fixed presentation schedule.
+
+* Clarify how to advance queued original jobs for managed native Batch with
+  timed collection. Plain resume reconciles and collects existing managed work.
+
+* Allow an optional provider queue allowance when preparing managed native
+  Batch for a fixed comparison schedule.
+
 * Inspect exact Responses and Messages Batch requests. Prepare applicable
   explicit cache settings locally. Distinguish a Gemini terminal job without
   a result File from a verified member failure, and retain the Package E

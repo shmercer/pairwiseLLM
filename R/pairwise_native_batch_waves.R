@@ -1,7 +1,8 @@
 #' Resume an original comparative Batch wave run
 #'
-#' @param reference The saved reference from [prepare_pairwise_batch()] using
-#'   a sealed wave run and its `openai_comparative_original_waves` or
+#' @param reference The saved reference from [prepare_pairwise_batch()] for
+#'   a managed study run or a historical sealed wave run. Historical pins
+#'   include `openai_comparative_original_waves` or
 #'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`,
 #'   `openai_comparative_partitioned_retry`, `openai_comparative_portable_retry`,
 #'   `openai_comparative_retry_wait`, `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
@@ -22,26 +23,30 @@
 #'   integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 leaves work pending. Read
 #'   `data$original_jobs` for each sealed job's state and any create receipt.
-#' @details The shared study wheel also accepts the saved Gemini Developer
-#'   reference. For a bounded wait that can start further original jobs,
-#'   use [collect_pairwise_batch()] with `wait_seconds` and `advance_waves = TRUE`.
-#'   A study response can include a named `result_cut`.
+#' @details On the managed study backend, resume reconciles and collects
+#'   existing Responses, Messages and Gemini Developer work. For a bounded
+#'   wait that can start eligible queued originals, use [collect_pairwise_batch()]
+#'   with `wait_seconds` and `advance_waves = TRUE`. This includes an eligible
+#'   managed Responses first job after a pre-dispatch failure or once its
+#'   upload receipt is retained. Inspect [pairwise_batch_status()] on the
+#'   same reference first. An uncertain upload or create remains held for
+#'   reconciliation. A study response can include a named `result_cut`.
 #'
-#' Start the first wave with [submit_pairwise_batch()]. Set the
-#'   original `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in the R environment
-#'   before resuming. This
-#'   function explicitly invokes one installed `batch resume` command.
-#'   JudgmentLLM owns the journal, verifies the original credential, and may
-#'   start at most one eligible original job in seal order. It can also
-#'   collect verified accepted jobs during that pass. An unresolved upload
-#'   or create holds capacity across invocations.
+#' Start the first wave with [submit_pairwise_batch()]. Keep the original
+#'   provider key configured in R for remote continuation. Use
+#'   `OPENAI_API_KEY` for Responses, `ANTHROPIC_API_KEY` for Messages, or
+#'   `GOOGLE_API_KEY` or `GEMINI_API_KEY` for Gemini Developer.
+#'   This function explicitly invokes one installed
+#'   `batch resume` command. JudgmentLLM owns the journal and verifies the
+#'   original credential. On compatible historical waves, resume can
+#'   start at most one eligible original job in seal order. An unresolved
+#'   upload or create holds capacity across invocations.
 #'
 #'   After an interrupted response, reopen the original reference with
 #'   [pairwise_batch_status()] for offline receipt inspection. Use
-#'   [collect_pairwise_batch()] to read jobs with verified acceptance or
-#'   resume again to authorize continued original work. The
-#'   Anthropic wave and OpenAI wave-wait and wave-retry pins also support
-#'   advancing eligible originals during [collection][collect_pairwise_batch()].
+#'   [collect_pairwise_batch()] to read jobs with verified acceptance.
+#'   The historical Anthropic wave and OpenAI wave-wait and wave-retry pins
+#'   also support advancing eligible originals during collection.
 #'   On OpenAI, after an expiration,
 #'   the backend wait can return before polling a later accepted original job.
 #'   Use a bounded resume pass and collect again to settle the originals.

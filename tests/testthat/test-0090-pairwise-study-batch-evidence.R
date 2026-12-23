@@ -35,7 +35,8 @@ test_that("study OpenAI and Anthropic named verification only opens an existing 
       pin = list(named_batch_audit_verification_version = 1L, package_payload_sha256 = seal),
       identity = list(named_batch_audit_verification = list(schema_version = 1L,
         audit_schema_versions = list(2L, 3L)))),
-    pairwise_batch_source_manifest = function(...) list(manifest = list(generation = list(provider = provider))),
+    pairwise_batch_source_manifest = function(...) list(manifest = list(
+      generation = list(provider = provider), batch_member_count = 3L)),
     pairwise_verify_native_batch_manifest = function(...) invisible(NULL),
     pairwise_batch_query = function(backend, command, ...) {
       queried[[length(queried) + 1L]] <<- command
@@ -600,7 +601,7 @@ test_that("comparative Batch inspection separates failed jobs, member results an
     pairwise_batch_source_manifest = function(...) list(manifest = source),
     pairwise_verify_native_batch_manifest = function(...) invisible(NULL),
     pairwise_verify_native_batch_crosswalk = function(...) invisible(NULL),
-    pairwise_batch_jsonl = function(bundle, name, research_path = NULL, project = identity) {
+    pairwise_batch_jsonl = function(bundle, name, research_path = NULL, project = identity, ...) {
       lapply(audit_files[[name]], project)
     },
     pairwise_read_terminal_outcomes = function(...) list(provider = "gemini", rows = list(c(
@@ -615,6 +616,9 @@ test_that("comparative Batch inspection separates failed jobs, member results an
       tibble::tibble(request_uid = "request-4", reason = "provider_candidate", eligible = TRUE, dispatch_ready = FALSE)
     }
   )
+  ordinary <- import_pairwise_batch_results(pairs, reference = ref, result_cut = cut, progress = FALSE)
+  expect_identical(inspected, 0L)
+  expect_identical(ordinary$scientific$status[1:4], c("missing", "missing", "accepted", "errored"))
   expect_message(report <- inspect_pairwise_batch(pairs, ref, quiet = FALSE),
                  "Terminal jobs without verified member outcomes total 1 and affect 2 physical attempts", fixed = TRUE)
   expect_identical(report$result_cut, cut)
@@ -639,4 +643,36 @@ test_that("comparative Batch inspection separates failed jobs, member results an
   expect_error(retry_pairwise_batch(ref, cut, pair_uids = pairs$pair_uid[[1L]]),
                "Gemini Developer retry dispatch awaits provider qualification", class = "pairwisellm_invalid_spec")
   expect_identical(inspected, 1L)
+})
+
+test_that("managed store checks preserve the backend's local storage diagnostic", {
+  store <- withr::local_tempdir()
+  reply <- list(schema_version = 1L, command = "runs", status = "error",
+    run_id = NULL, run_status = NULL, artifacts = stats::setNames(list(), character()),
+    data = stats::setNames(list(), character()),
+    error = list(category = "unsupported_capability", message = "", retryable = FALSE))
+  operation <- "init"
+  local_mocked_bindings(run_backend_process = function(executable, args, ...) {
+    expect_identical(args, c("runs", operation, paste0("--store=", store), "--json"))
+    list(status = 2L, stdout = pairwise_encode_json(reply), stderr = "Private subprocess output")
+  })
+  check <- function() pairwise_check_managed_storage(list(executable = "fixture"), store, operation)
+  for (operation in c("init", "storage")) {
+    reply$command <- if (operation == "init") "runs" else "runs storage"
+    for (volume in c("ext4 with barriers", "APFS", "fixed NTFS")) {
+      reply$error$message <- paste(
+        "Choose a private writable directory owned by your account on local", volume,
+        "for active run storage. Use the original run directory when recovering existing execution.")
+      error <- expect_error(check(), class = "pairwisellm_managed_storage_unsupported")
+      expect_identical(conditionMessage(error), reply$error$message)
+      expect_s3_class(error, "pairwisellm_backend_command_error")
+      expect_identical(error$store, store)
+      expect_identical(error$category, "unsupported_capability")
+      expect_false(error$retryable)
+    }
+  }
+  reply$error$category <- "validation"
+  error <- expect_error(check(), class = "pairwisellm_backend_command_error")
+  expect_false(inherits(error, "pairwisellm_managed_storage_unsupported"))
+  expect_identical(conditionMessage(error), "JudgmentLLM runs storage failed during offline processing.")
 })

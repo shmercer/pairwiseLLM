@@ -74,16 +74,18 @@ For an expanded Anthropic partition, omission uses JudgmentLLM's sealed
 default. The maximum is 128 or the sealed requests per job plus one,
 whichever is larger. OpenAI Responses envelope version 2 also uses the
 sealed default when omitted, with a maximum of 128 or the sealed
-requests per job, whichever is larger.}
+requests per job, whichever is larger. New managed Gemini Developer
+runs default to 128 rows or the sealed requests per job, whichever is larger.}
 
 \item{credential}{Use \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.
 The original-waves reference selects \code{"ordinary"} by default.
 Historical sealed jobs default to \code{"keyring"}.}
 
 \item{progress}{A logical scalar or \code{NULL} (default). \code{NULL} shows progress
-in interactive POSIX R sessions with a capable console. Use \code{FALSE} for
+in interactive R or RStudio with a capable console. Use \code{FALSE} for
 quiet collection or \code{TRUE} to request progress in interactive R or in a
-script. \code{TRUE} requires POSIX and a console advertising \code{--progress-jsonl}.}
+script. Managed study collection supports Windows, macOS and Linux.
+Earlier consoles may require POSIX for \code{--progress-jsonl}.}
 
 \item{pairs}{The original scientific schedule. Optional with a study
 reference. Required for historical Anthropic and configured Gemini routes.}
@@ -128,15 +130,20 @@ Collect native comparative Batch jobs
 On a study run, use the intended configured credential. Collection
 without \code{advance_waves} reads accepted jobs. Supply a positive
 \code{wait_seconds} with \code{advance_waves = TRUE} to explicitly allow further
-original starts within that wait. To advance an authorized retry, repeat
+original starts within that wait. For managed Responses, this includes
+an eligible first job after a pre-dispatch failure or when its upload
+was accepted before the job was created. Inspect \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}
+and fix any local problem before advancing the same reference. Keep
+uncertain uploads or creates for reconciliation and use plain collection
+to read independently accepted jobs. To advance an authorized retry, repeat
 its saved \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} call with a bounded wait.
 
 This invokes one installed \verb{batch collect} command with the original
 run ID and store. JudgmentLLM verifies the original accepted job and its
 receipts and owns the wait and provider reads. Keep the original source
-files in place. Historical jobs require the preparation seal and original
-Linux Secret Service session. Ordinary collection uses the original
-configured \code{OPENAI_API_KEY} on the Linux routes in
+files in place. Historical keyring jobs require the preparation seal and
+original Linux Secret Service session. Historical ordinary collection uses
+the original configured \code{OPENAI_API_KEY} on the Linux routes in
 \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}. The key reaches only the collecting CLI child.
 JudgmentLLM refuses a replacement credential before remote reads.
 Verify the wheel digest when provisioning the executable. Ordinary
@@ -179,13 +186,15 @@ starts eligible original jobs only within the remaining wait budget.
 Missing evidence and uncertain uploads or creates hold capacity. On #266,
 \code{original_wave_release_unverified} in \code{data$collection$codes} reports a
 partial result when the backend cannot verify a predecessor's release.
-\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} authorizes a separate pass advancing up to
+On compatible historical waves, \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} advances up to
 one eligible original job. A one-pass collection reads ready
-sources. Progress appears as R messages with elapsed time and available
-local counts. During a wait, JudgmentLLM can report at most once per
-10 seconds between start and completion. Poll intervals and wait limits
-control collection independently of reporting. Progress frames are
-best effort. The terminal JSON and exit status determine the result,
+sources. Managed collection reports the provider jobs observed locally,
+source bytes where available, and physical results saved durably.
+On resume it distinguishes earlier results from this invocation.
+Updates appear about every three seconds and at phase changes.
+The estimated time remaining uses the recent local collection rate.
+Polling intervals and wait limits operate independently of reporting.
+Progress frames are best effort. The terminal JSON and exit status determine the result,
 including when exit 3 has zero missing local members or exit 0 includes
 terminal failures. Keep the original reference after pending work or interruption
 and call again using that reference. Use \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} for

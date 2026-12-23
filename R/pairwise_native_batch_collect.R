@@ -48,14 +48,16 @@
 #'   default. The maximum is 128 or the sealed requests per job plus one,
 #'   whichever is larger. OpenAI Responses envelope version 2 also uses the
 #'   sealed default when omitted, with a maximum of 128 or the sealed
-#'   requests per job, whichever is larger.
+#'   requests per job, whichever is larger. New managed Gemini Developer
+#'   runs default to 128 rows or the sealed requests per job, whichever is larger.
 #' @param credential Use `"ordinary"` for jobs from [submit_pairwise_batch()].
 #'   The original-waves reference selects `"ordinary"` by default.
 #'   Historical sealed jobs default to `"keyring"`.
 #' @param progress A logical scalar or `NULL` (default). `NULL` shows progress
-#'   in interactive POSIX R sessions with a capable console. Use `FALSE` for
+#'   in interactive R or RStudio with a capable console. Use `FALSE` for
 #'   quiet collection or `TRUE` to request progress in interactive R or in a
-#'   script. `TRUE` requires POSIX and a console advertising `--progress-jsonl`.
+#'   script. Managed study collection supports Windows, macOS and Linux.
+#'   Earlier consoles may require POSIX for `--progress-jsonl`.
 #' @param pairs The original scientific schedule. Optional with a study
 #'   reference. Required for historical Anthropic and configured Gemini routes.
 #' @param create_proof For earlier single-job Anthropic references, supply the
@@ -88,15 +90,20 @@
 #' @details On a study run, use the intended configured credential. Collection
 #'   without `advance_waves` reads accepted jobs. Supply a positive
 #'   `wait_seconds` with `advance_waves = TRUE` to explicitly allow further
-#'   original starts within that wait. To advance an authorized retry, repeat
+#'   original starts within that wait. For managed Responses, this includes
+#'   an eligible first job after a pre-dispatch failure or when its upload
+#'   was accepted before the job was created. Inspect [pairwise_batch_status()]
+#'   and fix any local problem before advancing the same reference. Keep
+#'   uncertain uploads or creates for reconciliation and use plain collection
+#'   to read independently accepted jobs. To advance an authorized retry, repeat
 #'   its saved [retry_pairwise_batch()] call with a bounded wait.
 #'
 #' This invokes one installed `batch collect` command with the original
 #'   run ID and store. JudgmentLLM verifies the original accepted job and its
 #'   receipts and owns the wait and provider reads. Keep the original source
-#'   files in place. Historical jobs require the preparation seal and original
-#'   Linux Secret Service session. Ordinary collection uses the original
-#'   configured `OPENAI_API_KEY` on the Linux routes in
+#'   files in place. Historical keyring jobs require the preparation seal and
+#'   original Linux Secret Service session. Historical ordinary collection uses
+#'   the original configured `OPENAI_API_KEY` on the Linux routes in
 #'   [submit_pairwise_batch()]. The key reaches only the collecting CLI child.
 #'   JudgmentLLM refuses a replacement credential before remote reads.
 #'   Verify the wheel digest when provisioning the executable. Ordinary
@@ -139,13 +146,15 @@
 #'   Missing evidence and uncertain uploads or creates hold capacity. On #266,
 #'   `original_wave_release_unverified` in `data$collection$codes` reports a
 #'   partial result when the backend cannot verify a predecessor's release.
-#'   [resume_pairwise_batch()] authorizes a separate pass advancing up to
+#'   On compatible historical waves, [resume_pairwise_batch()] advances up to
 #'   one eligible original job. A one-pass collection reads ready
-#'   sources. Progress appears as R messages with elapsed time and available
-#'   local counts. During a wait, JudgmentLLM can report at most once per
-#'   10 seconds between start and completion. Poll intervals and wait limits
-#'   control collection independently of reporting. Progress frames are
-#'   best effort. The terminal JSON and exit status determine the result,
+#'   sources. Managed collection reports the provider jobs observed locally,
+#'   source bytes where available, and physical results saved durably.
+#'   On resume it distinguishes earlier results from this invocation.
+#'   Updates appear about every three seconds and at phase changes.
+#'   The estimated time remaining uses the recent local collection rate.
+#'   Polling intervals and wait limits operate independently of reporting.
+#'   Progress frames are best effort. The terminal JSON and exit status determine the result,
 #'   including when exit 3 has zero missing local members or exit 0 includes
 #'   terminal failures. Keep the original reference after pending work or interruption
 #'   and call again using that reference. Use [pairwise_batch_status()] for
@@ -417,8 +426,10 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
        status = report$status, run_status = report$run_status, data = report$data)
 }
 
-pairwise_batch_progress_enabled <- function(progress, executable) {
+pairwise_batch_progress_enabled <- function(progress, executable, managed = FALSE) {
   if (identical(progress, FALSE) || (is.null(progress) && !interactive())) return(FALSE)
+  # Managed callers have already verified a pinned console that accepts this flag.
+  if (managed) return(TRUE)
   if (.Platform$OS.type == "unix") {
     help <- tryCatch(run_backend_process(executable, c("batch", "collect", "--help"), timeout = 5),
                      pairwisellm_backend_process_error = function(e) NULL)
@@ -429,7 +440,7 @@ pairwise_batch_progress_enabled <- function(progress, executable) {
   }
   if (isTRUE(progress)) {
     stop(errorCondition(
-      paste("Batch progress requires POSIX and a JudgmentLLM console with --progress-jsonl.",
+      paste("Batch progress requires a supported JudgmentLLM console with --progress-jsonl.",
             "Use the reviewed progress-capable wheel for the selected route or set progress = FALSE."),
       class = "pairwisellm_batch_progress_unavailable"
     ))
@@ -444,6 +455,7 @@ pairwise_native_batch_control <- function(process, command, ref, target, retry =
   partial <- identical(process$status, 3L) && identical(report$status, "partial") &&
     identical(report$error$category, "partial_completion") && identical(report$error$retryable, FALSE)
   if (!(ok || partial)) {
+    pairwise_storage_failure(report, command, process$status, ref)
     if (original_only && identical(process$status, 2L) &&
         identical(report$error$category, "validation") &&
         identical(report$error$message, "Original-only Anthropic Batch operation refused: a retry is registered")) {

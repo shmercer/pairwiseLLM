@@ -57,6 +57,9 @@
 #'   an original-wave pin or an OpenAI run on `openai_comparative_expanded_waves`,
 #'   omit `result_cut` to publish and import the current partial or final audit
 #'   with the original reference and schedule.
+#' @param progress Logical or `NULL`. Show local verification and R assembly
+#'   progress by default in interactive R. Use `FALSE` for quiet reading or
+#'   `TRUE` to show progress in a script.
 #' @param bundle_id The ID from an already published native Batch audit
 #'   manifest. An earlier and a later cut of the same run have separate IDs.
 #' @param include_retries For named verification of a run prepared with
@@ -78,7 +81,8 @@
 #'   bundle ID, exact audit manifest digest and reviewed installed reader identity.
 #' @details Study imports can reopen original, partial or cumulative cuts using
 #'   their saved references offline. With just a study reference, the function
-#'   publishes a current cut from local evidence.
+#'   publishes a current cut from local evidence. For retry diagnostics, use
+#'   [inspect_pairwise_batch()] separately.
 #'
 #'   With `reference` and `result_cut`, import reopens that exact audit
 #'   and its existing crosswalk using the reviewed result reader. Both verification
@@ -144,7 +148,9 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                                           "openai_comparative_portable_retry",
                                                           "openai_comparative_retry_wait",
                                                           "openai_comparative_expanded_waves"),
-                                          reference = NULL, result_cut = NULL) {
+                                          reference = NULL, result_cut = NULL, progress = NULL) {
+  if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
+  report_progress <- pairwise_batch_read_progress(progress)
   with_reference <- !is.null(reference)
   saved <- with_reference && !is.null(result_cut)
   pin <- read_backend_pin()
@@ -178,18 +184,22 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!is.null(result_cut)) pairwise_config_error("result_cut", "supply the saved preparation reference")
     backend_pin <- match.arg(backend_pin)
   }
+  if (!is.null(report_progress)) report_progress("Checking the saved comparison schedule")
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
   if (with_reference) {
-    commitment <- pairwise_batch_schedule_commitment(schedule)
+    # Both imports use the same validated authored pair records and JSON bytes.
+    commitment <- pairwise_live_schedule_commitment(schedule)
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
   }
   if (study && !saved) {
+    if (!is.null(report_progress)) report_progress("Publishing the current result cut from local evidence")
     backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
     result_cut <- pairwise_publish_study_cut(ref, backend)
     saved <- TRUE
   }
   if (saved) {
+    if (!is.null(report_progress)) report_progress("Verifying the saved result cut and crosswalk")
     opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
                                              result_cut$crosswalk_store, saved = result_cut,
                                              allow_partitioned_reader = TRUE)
@@ -202,6 +212,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     run_status <- NULL
     manifest_path <- bundle$manifest_path
   } else {
+    if (!is.null(report_progress)) report_progress("Verifying the original Batch evidence")
     run_id <- pairwise_value(run_id, "id", "run_id")
     store <- pairwise_base_dir(store)
     if (!pairwise_sha256(source_manifest_sha256)) {
@@ -322,6 +333,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, bundle$run_directory,
                                                source_manifest_sha256, bundle$manifest)
   }
+  if (!is.null(report_progress)) report_progress("Matching verified comparisons to the original schedule")
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk,
                                source_manifest_sha256)
   if (native) {
@@ -358,7 +370,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   }
   read_audit <- function(name) {
     project <- if (include_audit) identity else function(row) pairwise_batch_project_audit(row, name)
-    pairwise_batch_jsonl(bundle, paste0(name, ".jsonl"), research_path, project)
+    pairwise_batch_jsonl(bundle, paste0(name, ".jsonl"), research_path, project,
+                         progress = report_progress)
   }
   members <- read_audit("members")
   jobs <- read_audit("jobs")
@@ -369,6 +382,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   conflicted <- pairwise_batch_conflict_members(controls, member_keys, cut$fact_high_water_mark)
 
   raw <- read_audit("results")
+  if (!is.null(report_progress)) report_progress("Assembling verified R comparisons")
   out <- pairwise_batch_map(pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
                             backend$schemas$normalized_result, conflicted)
   provenance <- list(
@@ -394,6 +408,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     published <- TRUE
   }
   if (!include_audit) imported$audit <- NULL
+  if (!is.null(report_progress)) report_progress("Verified comparative Batch results are ready")
   imported
 }
 
@@ -406,6 +421,7 @@ pairwise_batch_query <- function(backend, command, args, run_id,
   report <- parse_backend_control(process$stdout, envelope_command %||% command)
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
     if (!is.null(on_error)) on_error(report, process$status)
+    pairwise_storage_failure(report, command, process$status)
     pairwise_backend_command_error(command, process$status, report$error$category)
   }
   if (!identical(report$run_id, run_id)) import_error("run identity")
@@ -473,7 +489,7 @@ pairwise_batch_checked_bundle <- function(manifest, path, reported_store, run_id
        run_directory = substr(path, 1L, nchar(path) - nchar(suffix)))
 }
 
-pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identity) {
+pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identity, progress = NULL) {
   archive <- !is.null(bundle$research_dir)
   research <- archive || !is.null(copy_dir)
   fail <- function() {
@@ -508,8 +524,12 @@ pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identi
   snapshot <- if (is.null(copy_dir)) file(open = "w+b") else
     file(pairwise_os_path(file.path(copy_dir, name)), "w+b")
   on.exit(close(snapshot))
+  on_rows <- if (!is.null(progress)) {
+    progress(sprintf("Reading and verifying %s (%.2f MiB)", name, artifact$byte_length / 1024^2))
+    function(done, total) progress(paste("Parsing", name), done, total)
+  }
   records <- pairwise_batch_read_audit_file(path, artifact, entry$rows, snapshot, fail, project,
-                                           archive = archive, line_limit = line_limit)
+                                           archive = archive, line_limit = line_limit, on_rows = on_rows)
   if (!is.null(copy_dir) &&
       !isTRUE(Sys.chmod(pairwise_os_path(file.path(copy_dir, name)), "0600", use_umask = FALSE))) fail()
   records
@@ -525,10 +545,10 @@ pairwise_batch_schedule_bytes <- function(schedule) {
   charToRaw(paste(vapply(schedule, pairwise_jsonl_line, ""), collapse = ""))
 }
 
-pairwise_batch_schedule_commitment <- function(schedule) {
+pairwise_batch_schedule_commitment <- function(schedule, serialize_row = pairwise_jsonl_line) {
   con <- file(open = "w+b")
   on.exit(close(con))
-  for (row in schedule) writeBin(charToRaw(pairwise_jsonl_line(row)), con)
+  for (row in schedule) writeBin(charToRaw(serialize_row(row)), con)
   size <- seek(con, rw = "write")
   seek(con, 0, rw = "read")
   list(byte_length = size, sha256 = paste0(openssl::sha256(con)))
@@ -537,11 +557,6 @@ pairwise_batch_schedule_commitment <- function(schedule) {
 pairwise_batch_schedule_error <- function(mode) {
   if (mode != "batch_native") pairwise_live_import_error("preparation schedule commitment")
   pairwise_batch_import_error("preparation schedule commitment")
-}
-
-pairwise_batch_schedule_sha <- function(bundle, schedule, run_id, seal, mode = "batch_native") {
-  source <- pairwise_batch_source_manifest(bundle$run_directory, run_id, seal, mode)
-  pairwise_batch_verify_schedule(source$manifest, schedule, mode)
 }
 
 pairwise_batch_run_directory <- function(store, run_id) {
@@ -779,52 +794,63 @@ pairwise_batch_map <- function(pairs, schedule, links, members, raw, run_id, sea
   duplicated_attempt <- tabulate(link_index[known], nbins = length(links)) > 1L | result_count > 1L
   status[known & duplicated_attempt[link_index] %in% TRUE] <- "duplicate_attempt"
 
-  by_pair <- split(seq_along(raw), link_pair[link_index])
-  member_groups <- split(seq_along(links), link_pair)
+  pair_levels <- seq_len(nrow(pairs))
+  by_pair <- split(seq_along(raw), factor(link_pair[link_index], levels = pair_levels))
+  member_groups <- split(seq_along(links), factor(link_pair, levels = pair_levels))
   scientific <- tibble::as_tibble(pairs)
   scientific$original_order <- lapply(schedule, function(x) unlist(x$original_order))
   scientific$presented_order <- lapply(schedule, function(x) unlist(x$presented_order))
   n <- nrow(scientific)
-  scientific$status <- rep("missing", n)
-  scientific$attempt_id <- scientific$winner_id <- rep(NA_character_, n)
-  scientific$winner_pos <- rep(NA_integer_, n)
-  for (name in c("confidence", "p_left", "p_right", "p_tie", "p_first", "p_second")) {
-    scientific[[name]] <- rep(NA_real_, n)
-  }
+  scientific_status <- rep("missing", n)
   selected <- rep(NA_integer_, n)
   for (i in seq_len(n)) {
-    group <- by_pair[[as.character(i)]]
-    attempts <- member_groups[[as.character(i)]]
+    group <- by_pair[[i]]
+    attempts <- member_groups[[i]]
     complete <- group[status[group] == "complete"]
     duplicate <- any(duplicated_attempt[attempts])
     conflict <- length(complete) > 1L || any(conflicted[attempts])
     if (duplicate || conflict || any(unreconciled[attempts])) {
-      scientific$status[i] <- if (duplicate) "duplicate_attempt" else if (conflict) "conflict" else "unresolved"
+      scientific_status[i] <- if (duplicate) "duplicate_attempt" else if (conflict) "conflict" else "unresolved"
       status[complete] <- "unresolved_success"
     } else if (length(complete) == 1L) {
-      row <- raw[[complete]]
-      selected[i] <- link_index[complete]
-      scientific$status[i] <- if (row$tie) "tie" else "accepted"
+      selected[i] <- complete
+      scientific_status[i] <- if (raw[[complete]]$tie) "tie" else "accepted"
       status[complete] <- "selected"
-      scientific$attempt_id[i] <- row$attempt_id
-      if (!is.null(row$winner_id)) scientific$winner_id[i] <- row$winner_id
-      scientific$winner_pos[i] <- match(scientific$winner_id[i], scientific$presented_order[[i]])
-      for (name in c("confidence", "p_left", "p_right", "p_tie")) {
-        if (!is.null(row[[name]])) scientific[[name]][i] <- row[[name]]
-      }
-      presented <- match(scientific$presented_order[[i]], scientific$original_order[[i]])
-      original_probability <- c(scientific$p_left[i], scientific$p_right[i])
-      scientific$p_first[i] <- original_probability[presented[1L]]
-      scientific$p_second[i] <- original_probability[presented[2L]]
     } else if (any(result_count[attempts] > 0L) || length(group)) {
       outcomes <- unique(status[group])
-      scientific$status[i] <- if (length(outcomes) == 1L &&
+      scientific_status[i] <- if (length(outcomes) == 1L &&
           outcomes %in% c("invalid", "refused", "errored", "cancelled")) outcomes else "unresolved"
     }
   }
 
+  # Construct columns once; scalar replacement in a tibble copies the column
+  # for each comparison on large cut reopens.
+  positions <- which(!is.na(selected))
+  selected_rows <- raw[selected[positions]]
+  selected_field <- function(key, missing) {
+    values <- rep(missing, n)
+    values[positions] <- vapply(selected_rows, function(row) row[[key]] %||% missing, missing)
+    values
+  }
+  scientific$status <- scientific_status
+  scientific$attempt_id <- selected_field("attempt_id", NA_character_)
+  scientific$winner_id <- selected_field("winner_id", NA_character_)
+  scientific$winner_pos <- rep(NA_integer_, n)
+  placed <- which(!is.na(scientific$winner_id))
+  scientific$winner_pos[placed] <- 1L + as.integer(scientific$winner_id[placed] ==
+    vapply(scientific$presented_order[placed], `[[`, "", 2L))
+  for (name in c("confidence", "p_left", "p_right", "p_tie")) {
+    scientific[[name]] <- selected_field(name, NA_real_)
+  }
+  reversed <- !vapply(schedule, function(pair) identical(pair$original_order, pair$presented_order),
+                      logical(1L))
+  scientific$p_first <- scientific$p_left
+  scientific$p_second <- scientific$p_right
+  scientific$p_first[reversed] <- scientific$p_right[reversed]
+  scientific$p_second[reversed] <- scientific$p_left[reversed]
+
   keep <- which(scientific$status == "accepted")
-  admitted <- links[selected[keep]]
+  admitted <- links[link_index[selected[keep]]]
   model <- tibble::tibble(
     pair_uid = scientific$pair_uid[keep], trait_id = scientific$trait_id[keep],
     A_id = vapply(scientific$presented_order[keep], `[[`, "", 1L),

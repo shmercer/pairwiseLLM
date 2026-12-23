@@ -28,7 +28,8 @@ prepare_pairwise_batch(
   max_job_input_bytes = NULL,
   queue_input_tokens = NULL,
   queue_utilization_percent = NULL,
-  progress = NULL
+  progress = NULL,
+  batch_capacity = NULL
 )
 
 pairwise_batch_status(reference, executable = NULL, original_job_offset = NULL)
@@ -145,6 +146,13 @@ queue limit and the share (1 to 100 percent) to use for planning.}
 \item{progress}{Show study Batch preparation progress. The default shows
 progress interactively on POSIX. Use \code{FALSE} for quiet scripts.}
 
+\item{batch_capacity}{Optional list with \code{basis} (\code{"total"} or
+\code{"available"}) and positive whole-number \code{amount}. Messages uses
+physical requests. Responses and Gemini use estimated input tokens.
+Use the total limit or the available allowance for this saved run.
+Omit the list to rely on provider acceptance. Requires managed native
+Batch with cache off. Use one queue allowance.}
+
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
 
@@ -156,6 +164,11 @@ A list with the versioned \code{reference}, the backend's \code{run_status}
 and local Batch status \code{data}, and the verified occurrence \code{crosswalk}.
 The reference includes the store, run ID, executable manifest seal and
 the SHA-256 commitments for the original schedule and crosswalk.
+
+Managed preparation and local status can report advisory storage in
+\code{data$storage_estimate}. A forecast shortage during preparation is
+informational. If a write fails, free space at the reported location
+and continue with the original saved Batch reference.
 }
 \description{
 Prepare and inspect a native comparative Batch locally
@@ -164,7 +177,10 @@ Prepare and inspect a native comparative Batch locally
 For the shared study wheel, see the editable
 \code{system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM")}
 script. Use \code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}} for a fixed study with
-repetitions and reversed presentations.
+repetitions and reversed presentations. Use the normally configured
+provider key for ordinary submission and eligible continuation.
+Choose a private local store. An unsupported managed location raises
+\code{pairwisellm_managed_storage_unsupported} with the backend's storage advice.
 
 For an editable Anthropic comparative example, open
 \code{system.file("examples", "anthropic-comparative", "README.md", package = "pairwiseLLM")}.
@@ -182,15 +198,18 @@ RunSpec in the private store for JudgmentLLM to verify.
 If interrupted, retain the store and inspect the supplied run ID with the
 installed CLI's plain local Batch status.
 
-The configured Gemini role prepares a V16 execution intent offline and
-saves the original config for later controls. The streamed role
-uses V19. Keep the source files in place. Other Gemini preparations retain the earlier offline path.
+The historical configured Gemini role prepares a V16 execution intent
+offline and saves the original config for later controls. The earlier
+streamed role uses V19. Keep the source files in place. Gemini seals
+prepared for offline inspection retain that scope.
 See \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} and \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for the
 ordinary Luna, Terra, Haiku and Sonnet study routes and receipt-backed collection.
 For partitioned OpenAI Responses and Anthropic Messages,
 \code{data$original_jobs} lists the sealed jobs in order. A durable create receipt can appear there before local
-projection increments \code{data$batch$accepted_jobs}. Use
-\code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}} to advance the original work explicitly.
+projection increments \code{data$batch$accepted_jobs}. On the managed study
+backend, advance eligible originals with a bounded
+\code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} call and \code{advance_waves = TRUE}. Compatible
+historical waves also support advancement with \code{\link[=resume_pairwise_batch]{resume_pairwise_batch()}}.
 Ordinary preparation and subsequent status on its saved reference
 verify the selected console's installed build fingerprint.
 
