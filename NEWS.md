@@ -1,5 +1,12 @@
 # pairwiseLLM (development version)
 
+- Prepare ordinary provider-backed Decisions from data-frame responses and
+  `make_pairwise_decisions_design()`. Keep the saved run reference for explicit
+  execution, continuation and verified, credential-free result reopening.
+- Use the reviewed backend's capability contract for ordinary provider controls
+  and managed runtime compatibility. Report supported Batch, Decisions and live
+  workflow phases while work is in progress.
+
 * `import_pairwise_batch_results()` shows local cut verification and R
   assembly progress in interactive R. Use `progress = TRUE` in scripts
   or `FALSE` for quiet reads. Retry diagnostics remain a separate inspection.

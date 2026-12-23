@@ -9,7 +9,8 @@ import_pairwise_decisions_result_cut(
   handoff_sha256 = NULL,
   executable = NULL,
   reference_out = NULL,
-  destination = NULL
+  destination = NULL,
+  progress = NULL
 )
 }
 \arguments{
@@ -36,6 +37,8 @@ original execution store. Save the verified result reference there after
 importing the selected cut.}
 
 \item{destination}{Separate directory holding a managed Decisions export.}
+
+\item{progress}{Show verification progress. \code{NULL} follows interactive R.}
 }
 \value{
 The \code{mapping_version}, \code{provenance}, \code{audit}, \code{scientific}, and
@@ -50,8 +53,6 @@ count toward completeness.
 Import a saved grouped Decisions result cut
 }
 \details{
-Ordinary synthetic runs use the original \code{.decisions-run.json} reference and the saved V5 handoff digest. Keep the original store available for verified cut delivery.
-
 On a supported Linux filesystem, the backend verifies the original
 store and reopens the published cut without opening the registry database
 or writing artifacts. A result reference records the verified handoff
@@ -61,7 +62,11 @@ store and schedule, and the external cut directory when applicable.
 A zero or partial cut retains all scheduled
 occurrences and only the outcomes and usage recorded at that cut.
 The reference, schedule and retained artifacts must be regular files at
-paths without symlinks. The saved schedule is limited to 16 MiB.
+paths without symlinks. Managed portable result and companion JSONL
+files are streamed to private temporary storage for verification. The
+installed backend's supported artifact size and the reader's per-record
+limit apply. Historical nonportable cuts retain their whole-file bounds.
+The saved schedule is limited to 16 MiB.
 Saving requires a new path without symlinks, empty components, \code{.} or \code{..}.
 Use a stable directory on the same Linux mount as the store, with support
 for unnamed temporary files and hard links. The saved result reference is

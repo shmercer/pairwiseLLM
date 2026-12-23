@@ -11,7 +11,7 @@ pairwisellm_backend(executable = NULL, managed = FALSE)
 explicit relative file path such as \code{./.venv/bin/judgmentllm}. On
 Windows, select the installed console \code{.exe}.}
 
-\item{managed}{Require the exact shared managed wheel and native runtime.}
+\item{managed}{Require a reviewed managed backend and a compatible runtime.}
 }
 \value{
 A list containing the resolved absolute \code{executable}, its checked
@@ -23,6 +23,8 @@ the \code{pairwisellm.backend} R option, the \code{PAIRWISELLM_BACKEND} environm
 variable, and \code{judgmentllm} on \code{PATH} (\code{judgmentllm.exe} on Windows).
 An empty environment variable is ignored. An invalid configured path
 reports the source of the setting and stops discovery.
+Managed discovery without an explicit selection looks for the current
+reviewed build on PATH, then uses the supported exact fallback when found.
 }
 \details{
 Install the reviewed wheel in a trusted local environment and
@@ -41,6 +43,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},

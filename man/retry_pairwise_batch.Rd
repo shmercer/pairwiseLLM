@@ -10,9 +10,10 @@ retry_pairwise_batch(
   pair_uids = NULL,
   inspect = FALSE,
   executable = NULL,
-  timeout = 60,
+  timeout = NULL,
   create_proof = NULL,
-  wait_seconds = NULL
+  wait_seconds = NULL,
+  progress = NULL
 )
 }
 \arguments{
@@ -52,8 +53,8 @@ record, or the reviewed #279 console for timed continuation of a larger
 #276 retry. With \code{NULL}, use discovery in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
 \item{timeout}{Positive subprocess timeout in seconds, applied to each
-inspection page or dispatch invocation. The default
-allows at least 30 seconds beyond a requested backend wait.}
+inspection page or dispatch invocation. \code{NULL} uses the operation's
+default deadline and allows extra time after a requested backend wait.}
 
 \item{create_proof}{Optional saved original Anthropic proof from submission
 or \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}} for a single-job run. If omitted,
@@ -68,6 +69,8 @@ selected retry registered by #276 as one follow-up job on an original
 wave seal above 4 MiB per job. Omit for inspection and initial registration.
 On study runs, supply a wait on the first call or on an identical saved
 selection to continue and collect its authorized follow-ups.}
+
+\item{progress}{Show inspection and execution progress. \code{NULL} follows interactive R.}
 }
 \value{
 Inspection returns one row per original occurrence with the criterion,

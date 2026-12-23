@@ -1,7 +1,10 @@
 # POSIX progress frames are LF-terminated and at most 512 bytes including LF.
 # Once a line exceeds that bound, discard its bytes through the next LF.
-pairwise_batch_progress_reader <- function() {
-  backend_stderr_line_reader(pairwise_render_batch_progress, max_bytes = 511L)
+pairwise_batch_progress_reader <- function(progress = NULL) {
+  render <- if (is.null(progress)) pairwise_render_batch_progress else function(bytes) {
+    withCallingHandlers(pairwise_render_batch_progress(bytes), message = function(e) progress(activity = TRUE))
+  }
+  backend_stderr_line_reader(render, max_bytes = 511L)
 }
 
 pairwise_render_batch_progress <- function(bytes) {
@@ -103,15 +106,32 @@ render_batch_collection_progress <- function(event) {
   message(paste(c("Batch", parts), collapse = " | "))
 }
 
-pairwise_batch_read_progress <- function(progress, clock = proc.time) {
-  if (identical(progress, FALSE) || (is.null(progress) && !interactive())) return(NULL)
-  last <- 0
-  function(stage, completed = NULL, total = NULL) {
+pairwise_progress_enabled <- function(progress) {
+  if (is.null(progress)) return(interactive())
+  pairwise_value(progress, "logical", "progress")
+}
+
+pairwise_operation_progress <- function(progress, label, clock = proc.time) {
+  if (!pairwise_progress_enabled(progress)) return(NULL)
+  started <- last <- clock()[["elapsed"]]
+  phase <- NULL
+  function(stage = NULL, completed = NULL, total = NULL, activity = FALSE) {
     now <- clock()[["elapsed"]]
-    if (is.null(completed) || now - last >= 3) {
-      detail <- if (!is.null(completed)) sprintf(" (%.0f/%.0f records)", completed, total)
-      message(paste0("Batch | ", stage, detail, "."))
+    if (activity) last <<- now
+    changed <- !is.null(stage) && !identical(stage, phase)
+    if (changed) phase <<- stage
+    if (!is.null(phase) && (changed || now - last >= 15)) {
+      detail <- if (!is.null(completed)) {
+        if (is.null(total)) sprintf(" (%.0f checked)", completed) else
+          sprintf(" (%.0f/%.0f records)", completed, total)
+      }
+      message(sprintf("%s | %s%s. %.0f s elapsed.", label, phase, detail %||% "", now - started))
       last <<- now
     }
+    invisible(NULL)
   }
+}
+
+pairwise_batch_read_progress <- function(progress, clock = proc.time) {
+  pairwise_operation_progress(progress, "Batch", clock)
 }

@@ -37,13 +37,17 @@ write_pairwise_spec(spec, path)
 \item{provider, endpoint, model}{Exact JudgmentLLM route and model IDs.}
 
 \item{input}{Response CSV or JSONL path, or a named list with \code{path} and
-optional \code{format} and \code{allow_empty_text}.}
+optional \code{format} and \code{allow_empty_text}. An ordinary Decisions
+specification also accepts a data frame with character \code{item_id}
+and \code{text} columns.}
 
 \item{criteria}{A data frame with character columns \code{trait_id}, \code{name} and
 \code{description} in criterion order, or a backend criteria JSON/YAML path.}
 
 \item{pairs, pair_presentations}{Path to scheduled pair rows, or for V4
-a path to the backend's explicit presentation sources. Supply exactly one.}
+a path to the backend's explicit presentation sources. In an ordinary
+Decisions specification, supply a \code{\link[=make_pairwise_decisions_design]{make_pairwise_decisions_design()}}
+result as \code{pair_presentations}. Supply exactly one source.}
 
 \item{schema_version}{\code{3} for generative comparisons or \code{4} for Decisions.
 When omitted, supplying \code{pair_presentations} selects Decisions.}
@@ -89,6 +93,9 @@ rendering safeguards and exact route/model admission. Serialized paths
 are absolute because the CLI resolves paths relative to the config file.
 Persist an inline template explicitly with \code{\link[=write_pairwise_template]{write_pairwise_template()}}
 and refer to its file for standalone JSON export.
+For Decisions with data-frame responses and a fixed design, use
+\code{\link[=preview_pairwise]{preview_pairwise()}} or \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}} to let the
+package materialize the inputs.
 }
 \examples{
 spec <- pairwise_spec("openai", "responses", "gpt-6-luna",
@@ -105,6 +112,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_template]{pairwise_template()}},
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},

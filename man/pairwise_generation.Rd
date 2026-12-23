@@ -37,7 +37,9 @@ pairwise_prompt(
   exemplar_ids_by_trait = NULL,
   output_order = NULL,
   cache_breakpoints = NULL,
-  anthropic_cache_ttl = NULL
+  anthropic_cache_ttl = NULL,
+  gemini_cache_ttl_seconds = NULL,
+  gemini_cache_max_creates = NULL
 )
 }
 \arguments{
@@ -62,13 +64,8 @@ original jobs in the saved run. Omitting it uses one outstanding job.}
 \item{tier}{Optional V3 service tier. The backend checks route support.}
 
 \item{cache_policy}{Optional \code{"off"}, the backend default for new runs,
-or \code{"explicit"} for offline prepared OpenAI and Anthropic Batch preview.}
-
-\item{cache_breakpoints}{Optional ordered list of one to four selectors with
-\code{after} equal to \code{"assessment"}, \code{"output_instructions"} or
-\code{"exemplar"}. Exemplar selectors also require \code{exemplar_id}.}
-
-\item{anthropic_cache_ttl}{Optional \code{"5m"} or \code{"1h"} for explicit Messages Batch preview.}
+or \code{"explicit"} for a supported provider and execution mode. The installed
+backend validates the requested model, mode and settings.}
 
 \item{request_grouping}{Optional V4 list with \code{mode} (\code{"single"} or \code{"auto"})
 optional \code{grouping_version = 1} and \code{max_questions_per_request}
@@ -102,6 +99,19 @@ vectors, one per criterion when exemplars are supplied. Use
 \code{character()} for an explicit empty selection.}
 
 \item{output_order}{Optional explicit V3 \code{"together"} output layout.}
+
+\item{cache_breakpoints}{Optional ordered list of one to four semantic
+selectors with \code{after} equal to \code{"assessment"}, \code{"output_instructions"}
+or \code{"exemplar"}. Exemplar selectors also require \code{exemplar_id}.}
+
+\item{anthropic_cache_ttl}{Optional \code{"5m"} or \code{"1h"} for explicit Messages caching.}
+
+\item{gemini_cache_ttl_seconds}{Optional positive lifetime in seconds for
+an explicit Gemini Developer named cache.}
+
+\item{gemini_cache_max_creates}{Optional positive limit on named-cache
+creation attempts across a saved Gemini Developer run. Rejected and
+uncertain attempts count toward the limit, along with confirmed resources.}
 }
 \value{
 Typed controls for \code{\link[=pairwise_spec]{pairwise_spec()}}. Omission and \code{NULL} leave
@@ -118,6 +128,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}},

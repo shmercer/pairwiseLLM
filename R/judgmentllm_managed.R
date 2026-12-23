@@ -1,6 +1,27 @@
 pairwise_managed_backend_role <- "managed_study_backend"
-pairwise_managed_backend_roles <- c(pairwise_managed_backend_role, "managed_study_backend_package_f",
-                                    "managed_study_backend_package_e")
+pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_package_g")
+pairwise_managed_backend_roles <- c(pairwise_current_managed_roles, "managed_study_backend_package_f",
+                                   "managed_study_backend_package_e")
+
+pairwise_ordinary_backend_features <- function(backend) {
+  if (is.null(backend$managed) ||
+      !identical(backend$ordinary_capability_contract_version, 1L)) return(character())
+  process <- run_backend_process(backend$executable, c("capabilities", "--json"), timeout = 5)
+  if (!identical(process$status, 0L)) return(character())
+  report <- tryCatch(parse_backend_control(process$stdout, "capabilities"),
+                     pairwisellm_invalid_backend_control = function(e) NULL)
+  data <- report$data
+  if (!identical(report$status, "ok") || !is.null(report$error) ||
+      !identical(data$capability_contract_version, 1L) ||
+      !pairwise_batch_array(data$features) ||
+      !all(vapply(data$features, pairwise_id, logical(1L)))) return(character())
+  unlist(data$features, use.names = FALSE)
+}
+
+pairwise_ordinary_cache_feature <- function(provider, mode) {
+  prefix <- if (identical(provider, "gemini")) "gemini-named-cache" else paste0(provider, "-explicit-cache")
+  paste0(prefix, "-", mode)
+}
 
 pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[pairwise_managed_backend_role]]) {
   process <- run_backend_process(backend$executable, c("installed-identity", "--managed", "--json"),
@@ -13,16 +34,26 @@ pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[p
   platform <- switch(unname(Sys.info()[["sysname"]]), Linux = "linux", Darwin = "darwin",
                      Windows = "win32", "unsupported")
   runtime <- pin$runtimes[[platform]]
+  exact <- identical(identity$managed_installation_version, pin$managed_installation_version) &&
+    !is.null(runtime) && identical(identity$managed_runtime_profile_id, runtime$profile_id) &&
+    identical(identity$runtime_archive_sha256, runtime$archive_sha256)
+  compatible <- identical(pin$managed_runtime_contract_version, 1L) &&
+    identical(identity$managed_installation_version, 2L) &&
+    identical(identity$managed_runtime_contract_version, 1L) &&
+    pairwise_sha256(identity$managed_runtime_profile_id) &&
+    "runtime_archive_sha256" %in% names(identity) && is.null(identity$runtime_archive_sha256) &&
+    all(vapply(identity[c("runtime_architecture", "runtime_python_version", "runtime_sqlite_version",
+                          "runtime_filesystem")], pairwise_id, logical(1L))) &&
+    all(c("runtime_architecture", "runtime_python_version", "runtime_sqlite_version",
+          "runtime_filesystem") %in% names(identity))
   if (!identical(report$status, "ok") || !is.null(report$error) || !is.null(report$run_id) ||
-      !is.null(report$run_status) || length(report$artifacts) || is.null(runtime) ||
-      !identical(identity$managed_installation_version, pin$managed_installation_version) ||
+      !is.null(report$run_status) || length(report$artifacts) || !(exact || compatible) ||
       !identical(identity$package_version, pin$version) ||
       !identical(identity$package_payload_sha256, pin$package_payload_sha256) ||
-      !identical(identity$runtime_platform, platform) ||
-      !identical(identity$managed_runtime_profile_id, runtime$profile_id) ||
-      !identical(identity$runtime_archive_sha256, runtime$archive_sha256)) {
+      !identical(identity$runtime_platform, platform)) {
     stop(errorCondition(
-      "Select the reviewed JudgmentLLM wheel installed with its qualified managed runtime.",
+      paste("Select a compatible JudgmentLLM installation.",
+            "See the ordinary setup guide for the supported fallback."),
       class = "pairwisellm_managed_backend_unavailable"))
   }
   identity
@@ -69,7 +100,7 @@ pairwise_managed_decisions_source <- function(source, manifest, provider) {
 
 
 pairwise_managed_decisions_publication <- function(ref, backend, destination, cut_id = NULL,
-                                                   reference = ref) {
+                                                   reference = ref, wait_callback = NULL) {
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store),
             paste0("--destination=", destination),
             if (is.null(cut_id)) "--snapshot" else paste0("--cut-id=", cut_id), "--json")
@@ -96,13 +127,15 @@ pairwise_managed_decisions_publication <- function(ref, backend, destination, cu
     }
   }
   pairwise_batch_query(backend, c("results", "publish-decisions"), args, ref$run_id,
-                       pairwise_decisions_run_error, on_error = on_error)
+                       pairwise_decisions_run_error, timeout = 3600, on_error = on_error,
+                       wait_callback = wait_callback)
 }
 
 pairwise_publish_managed_decisions <- function(ref, backend, destination, cut_id = NULL,
-                                                reference = ref) {
+                                                reference = ref, wait_callback = NULL) {
   destination <- pairwise_external_decisions_destination(destination, ref$store)
-  reply <- pairwise_managed_decisions_publication(ref, backend, destination, cut_id, reference)
+  reply <- pairwise_managed_decisions_publication(ref, backend, destination, cut_id, reference,
+                                                   wait_callback)
   digest <- reply$data$handoff_sha256
   version <- ref$backend$decisions_snapshot_version
   pairwise_open_decisions_result_cut(ref, digest, backend, version,

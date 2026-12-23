@@ -6,9 +6,10 @@ its reversal, and an intentional repeat. Each has its own occurrence ID.
 
 ## Install and check your setup
 
-Install the reviewed pairwiseLLM R package and the matching managed
-JudgmentLLM bundle supplied by your study team. Restart RStudio. Run these
-checks to find and verify the local backend. [Installation guide](https://github.com/shmercer/judgmentllm/blob/main/docs/install-judgmentllm-for-r.md)
+Install the reviewed pairwiseLLM R package and a compatible JudgmentLLM
+installation. The supported offline bundle is available as a fallback through
+your study team. Restart RStudio and run these checks to verify the local
+backend. [Installation guide](https://github.com/shmercer/judgmentllm/blob/main/docs/install-judgmentllm-for-r.md)
 
 ```r
 pairwiseLLM::check_setup(quiet = FALSE)
@@ -72,6 +73,28 @@ prepare_comparisons("batch_native", max_job_requests = 2L,
                     max_job_input_bytes = 4L * 1024L^2,
                     batch_capacity = list(basis = "available", amount = 50000L))
 ```
+
+### Use explicit prompt caching
+
+Use a current managed backend that supports explicit caching for your provider
+and mode. In the editable script, set `cache_policy = "explicit"` inside
+`pairwise_execution()` and add the following argument inside `pairwise_prompt()`.
+Retain the native output mechanism for your route.
+
+```r
+cache_breakpoints = list(list(after = "assessment"))
+```
+
+Prepare a new saved run and inspect the preview. Preparation is offline.
+Executing the prepared cache-on run can incur provider charges. Supported
+Gemini Developer runs manage named-cache resources within the saved run.
+`gemini_cache_ttl_seconds` sets a lifetime and `gemini_cache_max_creates`
+limits attempted creates, including rejected or uncertain attempts. For Batch
+the configured lifetime must cover the supported provider queue and processing
+window. A reported unresolved create may have incurred a charge. Keep the
+original reference for recovery. Gemini cache resource estimates and charges
+are reported separately from physical member token usage. Provider-reported
+implicit cache hits can appear on cache-off runs.
 
 ## Execute or continue the saved work
 

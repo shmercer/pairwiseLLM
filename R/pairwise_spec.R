@@ -2,11 +2,15 @@
 #'
 #' @param provider,endpoint,model Exact JudgmentLLM route and model IDs.
 #' @param input Response CSV or JSONL path, or a named list with `path` and
-#'   optional `format` and `allow_empty_text`.
+#'   optional `format` and `allow_empty_text`. An ordinary Decisions
+#'   specification also accepts a data frame with character `item_id`
+#'   and `text` columns.
 #' @param criteria A data frame with character columns `trait_id`, `name` and
 #'   `description` in criterion order, or a backend criteria JSON/YAML path.
 #' @param pairs,pair_presentations Path to scheduled pair rows, or for V4
-#'   a path to the backend's explicit presentation sources. Supply exactly one.
+#'   a path to the backend's explicit presentation sources. In an ordinary
+#'   Decisions specification, supply a [make_pairwise_decisions_design()]
+#'   result as `pair_presentations`. Supply exactly one source.
 #' @param schema_version `3` for generative comparisons or `4` for Decisions.
 #'   When omitted, supplying `pair_presentations` selects Decisions.
 #' @param prompt,generation,execution Controls from [pairwise_prompt()],
@@ -33,6 +37,9 @@
 #'   are absolute because the CLI resolves paths relative to the config file.
 #'   Persist an inline template explicitly with [write_pairwise_template()]
 #'   and refer to its file for standalone JSON export.
+#'   For Decisions with data-frame responses and a fixed design, use
+#'   [preview_pairwise()] or [prepare_pairwise_decisions_run()] to let the
+#'   package materialize the inputs.
 #' @examples
 #' spec <- pairwise_spec("openai", "responses", "gpt-6-luna",
 #'   input = "responses.jsonl", criteria = "criteria.json", pairs = "pairs.jsonl",
@@ -52,13 +59,20 @@ pairwise_spec <- function(provider, endpoint, model, input, criteria, pairs = NU
   fields <- as.list(environment())
   fields$base_dir <- pairwise_base_dir(base_dir)
   spec <- structure(fields, class = "pairwise_spec")
-  pairwise_spec_wire(spec)
+  if (pairwise_has_decisions_design(spec)) {
+    pairwise_decisions_data_spec(spec)
+  } else {
+    pairwise_spec_wire(spec)
+  }
   spec
 }
 
 #' @rdname pairwise_spec
 #' @export
 pairwise_spec_json <- function(spec) {
+  if (pairwise_has_decisions_design(spec)) {
+    pairwise_config_error("spec", "use prepare_pairwise_decisions_run() with this in-memory design")
+  }
   wire <- pairwise_spec_wire(spec)
   if (!is.null(wire$prompt$template)) {
     pairwise_config_error("prompt.template", "save it explicitly and set prompt.file for JSON export")
@@ -90,11 +104,17 @@ write_pairwise_spec <- function(spec, path) {
 #'   original jobs in the saved run. Omitting it uses one outstanding job.
 #' @param tier Optional V3 service tier. The backend checks route support.
 #' @param cache_policy Optional `"off"`, the backend default for new runs,
-#'   or `"explicit"` for offline prepared OpenAI and Anthropic Batch preview.
+#'   or `"explicit"` for a supported provider and execution mode. The installed
+#'   backend validates the requested model, mode and settings.
 #' @param cache_breakpoints Optional ordered list of one to four semantic
 #'   selectors with `after` equal to `"assessment"`, `"output_instructions"`
 #'   or `"exemplar"`. Exemplar selectors also require `exemplar_id`.
-#' @param anthropic_cache_ttl Optional `"5m"` or `"1h"` for explicit Messages Batch preview.
+#' @param anthropic_cache_ttl Optional `"5m"` or `"1h"` for explicit Messages caching.
+#' @param gemini_cache_ttl_seconds Optional positive lifetime in seconds for
+#'   an explicit Gemini Developer named cache.
+#' @param gemini_cache_max_creates Optional positive limit on named-cache
+#'   creation attempts across a saved Gemini Developer run. Rejected and
+#'   uncertain attempts count toward the limit, along with confirmed resources.
 #' @param request_grouping Optional V4 list with `mode` (`"single"` or `"auto"`)
 #'   optional `grouping_version = 1` and `max_questions_per_request`
 #'   (positive and required for auto, 1 for
@@ -149,7 +169,8 @@ pairwise_execution <- function(mode = NULL, explanations = NULL, concurrency = N
 pairwise_prompt <- function(preset = NULL, file = NULL, template = NULL, advanced = NULL,
                             limits = NULL, structured_output = NULL, native_mechanism = NULL,
                             output_instructions = NULL, exemplar_ids_by_trait = NULL,
-                            output_order = NULL, cache_breakpoints = NULL, anthropic_cache_ttl = NULL) {
+                            output_order = NULL, cache_breakpoints = NULL, anthropic_cache_ttl = NULL,
+                            gemini_cache_ttl_seconds = NULL, gemini_cache_max_creates = NULL) {
   pairwise_section(as.list(environment()), "prompt")
 }
 
@@ -283,7 +304,8 @@ pairwise_prompt_wire <- function(fields) {
   rules <- list(preset = c("choice", "pairwise_forced_choice"), file = "nonblank",
                 advanced = "logical", structured_output = c("choice", "text", "auto", "native"),
                 native_mechanism = c("choice", mechanisms), output_instructions = "nonblank",
-                output_order = c("choice", "together"), anthropic_cache_ttl = c("choice", "5m", "1h"))
+                output_order = c("choice", "together"), anthropic_cache_ttl = c("choice", "5m", "1h"),
+                gemini_cache_ttl_seconds = "integer", gemini_cache_max_creates = "integer")
   pairwise_object(fields, "prompt", optional = c(names(rules), "template", "limits",
                                                 "exemplar_ids_by_trait", "cache_breakpoints"))
   out <- pairwise_fields(fields[intersect(names(rules), names(fields))], rules, "prompt")
@@ -381,16 +403,20 @@ pairwise_check_version <- function(wire) {
   prompt <- wire$prompt
   execution <- wire$execution
   explicit <- identical(execution$cache_policy, "explicit")
-  if (explicit || !is.null(prompt$cache_breakpoints) || !is.null(prompt$anthropic_cache_ttl)) {
+  gemini_cache_options <- !is.null(prompt$gemini_cache_ttl_seconds) || !is.null(prompt$gemini_cache_max_creates)
+  if (explicit || !is.null(prompt$cache_breakpoints) || !is.null(prompt$anthropic_cache_ttl) ||
+      gemini_cache_options) {
     route <- switch(paste(wire$provider, wire$endpoint, sep = "/"),
-      "openai/responses" = list(models = c("gpt-6-luna", "gpt-6.1-terra"), mechanism = "openai.responses.text.format"),
-      "anthropic/messages" = list(models = c("claude-haiku-5-5", "claude-sonnet-5-5"),
-                                   mechanism = "anthropic.messages.output_config.format"))
-    if (!explicit || wire$schema_version != 3L || !identical(execution$mode, "batch_native") ||
-        is.null(prompt$cache_breakpoints) || !wire$model %in% route$models ||
-        !identical(prompt$native_mechanism, route$mechanism) || !identical(prompt$structured_output, "native") ||
+      "openai/responses" = "openai.responses.text.format",
+      "anthropic/messages" = "anthropic.messages.output_config.format",
+      "gemini/models.generate_content" = c("gemini.generate_content.response_json_schema",
+                                            "gemini.generate_content.response_schema"))
+    if (!explicit || wire$schema_version != 3L ||
+        is.null(prompt$cache_breakpoints) || is.null(route) ||
+        !isTRUE(prompt$native_mechanism %in% route) || !identical(prompt$structured_output, "native") ||
+        (gemini_cache_options && wire$provider != "gemini") ||
         (!is.null(prompt$anthropic_cache_ttl) && wire$provider != "anthropic")) {
-      pairwise_config_error("cache_policy", "use supported explicit OpenAI or Anthropic native Batch preview with semantic selectors")
+      pairwise_config_error("cache_policy", "use supported V3 native output with explicit caching and semantic selectors")
     }
   }
   if (wire$schema_version == 3L) {

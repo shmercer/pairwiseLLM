@@ -36,7 +36,15 @@ pairwise_batch_status(reference, executable = NULL, original_job_offset = NULL)
 }
 \arguments{
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for RunSpec V3 with mode \code{"batch_native"}.
-Use \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"} on OpenAI Responses with
+On a compatible current managed backend, choose a model supported by the
+provider and use the requested native output mechanism. The backend
+validates the model, settings and feature support. Supply a criteria data
+frame or document, explicit \code{"native"} output, independent forced choices
+and an output cap. Cache defaults to \code{"off"}. On a supported explicit
+cache route, set \code{cache_policy = "explicit"} and add the semantic selectors
+using \code{\link[=pairwise_prompt]{pairwise_prompt()}}. For Gemini named caches you can also choose
+a lifetime and a limit on saved-run creation attempts.
+For earlier reviewed builds, use \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"} on OpenAI Responses with
 mechanism \code{"openai.responses.text.format"}, or \code{"claude-haiku-5-5"} or
 \code{"claude-sonnet-5-5"} on Anthropic Messages with mechanism
 \code{"anthropic.messages.output_config.format"}, or \code{"gemini-3.5-flash-lite"}
@@ -151,7 +159,7 @@ progress interactively on POSIX. Use \code{FALSE} for quiet scripts.}
 physical requests. Responses and Gemini use estimated input tokens.
 Use the total limit or the available allowance for this saved run.
 Omit the list to rely on provider acceptance. Requires managed native
-Batch with cache off. Use one queue allowance.}
+Batch on a supported backend. Use one queue allowance.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}
@@ -169,6 +177,9 @@ Managed preparation and local status can report advisory storage in
 \code{data$storage_estimate}. A forecast shortage during preparation is
 informational. If a write fails, free space at the reported location
 and continue with the original saved Batch reference.
+On supported Gemini Developer runs, \code{data$gemini_cache_usage} may report
+a separate named-cache resource ledger. An unresolved creation may have
+incurred a charge. Keep the original saved run for recovery.
 }
 \description{
 Prepare and inspect a native comparative Batch locally

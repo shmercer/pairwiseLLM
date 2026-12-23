@@ -317,8 +317,41 @@ test_that("local audit progress is quiet when disabled and throttles record coun
   now <- 0
   progress <- pairwise_batch_read_progress(TRUE, clock = function() c(elapsed = now))
   expect_message(progress("Opening verified evidence"), "Batch | Opening verified evidence.", fixed = TRUE)
-  expect_no_message(progress("Parsing", 1024, 2050))
-  now <- 3
+  expect_message(progress("Parsing", 1024, 2050), "1024/2050 records", fixed = TRUE)
+  now <- 14
+  expect_no_message(progress("Parsing", 2048, 2050))
+  now <- 15
   expect_message(progress("Parsing", 2048, 2050), "2048/2050 records", fixed = TRUE)
   expect_message(progress("Assembling comparisons"), "Batch | Assembling comparisons.", fixed = TRUE)
+})
+
+test_that("a waiting phase emits a heartbeat before the child returns", {
+  skip_if(.Platform$OS.type == "unix" &&
+    !nzchar(system.file("exec", .Platform$r_arch, "pairwisellm-exec", package = "pairwiseLLM")))
+  launcher <- Sys.which("Rscript")
+  skip_if(!nzchar(launcher))
+  script <- withr::local_tempfile(fileext = ".R")
+  marker <- withr::local_tempfile()
+  writeLines(c("Sys.sleep(1)", "stopifnot(file.create(commandArgs(TRUE)[[1L]]))",
+               "cat('complete\n')"), script)
+  now <- 0
+  report <- pairwise_operation_progress(TRUE, "Batch", clock = function() c(elapsed = now))
+  expect_message(report("Waiting for the provider"), "Waiting for the provider")
+  heartbeat_before_return <- FALSE
+  output <- withCallingHandlers(
+    run_backend_process(launcher, c("--vanilla", script, marker), timeout = 10,
+      wait_callback = function() {
+        now <<- 15
+        report()
+      }),
+    message = function(event) {
+      if (grepl("15 s elapsed", conditionMessage(event), fixed = TRUE)) {
+        heartbeat_before_return <<- !file.exists(marker)
+      }
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_true(heartbeat_before_return)
+  expect_identical(output$stdout, "complete\n")
+  expect_identical(output$status, 0L)
 })

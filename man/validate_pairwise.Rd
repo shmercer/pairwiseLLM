@@ -6,16 +6,34 @@
 \alias{preview_pairwise}
 \title{Validate, plan, and preview pairwise comparisons offline}
 \usage{
-validate_pairwise(spec, executable = NULL)
+validate_pairwise(spec, executable = NULL, progress = NULL, timeout = NULL)
 
-plan_pairwise(spec, executable = NULL, schedule = NULL)
+plan_pairwise(
+  spec,
+  executable = NULL,
+  schedule = NULL,
+  progress = NULL,
+  timeout = NULL
+)
 
-preview_pairwise(spec, pair_uid, executable = NULL, prepared = FALSE)
+preview_pairwise(
+  spec,
+  pair_uid,
+  executable = NULL,
+  prepared = FALSE,
+  progress = NULL,
+  timeout = NULL
+)
 }
 \arguments{
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} configuration.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+
+\item{progress}{Show setup and offline processing progress. \code{NULL} follows
+interactive R.}
+
+\item{timeout}{Optional positive subprocess deadline in seconds.}
 
 \item{schedule}{Optional authored schedule for \code{plan_pairwise()}. Supply
 the data frame written by \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, or the schedule file
@@ -61,16 +79,16 @@ commitment in \code{batch_member}. Minimal capture and withheld previews have
 empty request arrays. A withheld preview returns \code{NULL} for \code{pair_uid}.
 Unsupported routes raise
 \code{pairwisellm_backend_command_error} with category \code{"unsupported_capability"}.
+
+Supported plans and exact prepared previews report an advisory
+\code{storage_estimate} with additional retained and peak bytes and
+available space at the named location. A forecast shortage is
+informational and requires no storage settings.
 }
 \description{
 Validate, plan, and preview pairwise comparisons offline
 }
 \details{
-Supported plans and exact prepared previews report an advisory
-\code{storage_estimate} with additional retained and peak bytes and
-available space at the named location. A forecast shortage is
-informational and requires no storage settings.
-
 These operations call only the installed CLI's offline commands.
 They use the restricted launcher environment and temporary configuration
 and template files, which are removed on return. The preview result
@@ -90,8 +108,9 @@ The backend compiles the initial request in memory using its offline Batch
 preparer. Inspect the native winner schema at
 \code{body$generationConfig$responseJsonSchema}. On the current managed
 wheel, Responses and Messages also provide exact native schemas.
-Cache-enabled dispatch and Gemini Developer selected-member retry require
-separate qualification.
+A cache-enabled preview is local. Dispatch uses the installed backend's
+advertised capability for the selected provider and mode. Gemini Developer
+selected-member retry remains unsupported without separate provider evidence.
 Rendered preview allows up to 8 MiB of standard output. Prepared preview
 allows up to 16 MiB, including JSON escaping, metadata and framing for the
 separate retained display and provider payload. Preview standard error and each validation

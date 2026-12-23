@@ -11,6 +11,9 @@
 #' @param prepared Logical. Set to `TRUE` to inspect the initial prepared
 #'   request for supported V4 comparative Decisions and V3 OpenAI Responses,
 #'   Anthropic Messages and Gemini Developer native Batch forced-choice routes.
+#' @param progress Show setup and offline processing progress. `NULL` follows
+#'   interactive R.
+#' @param timeout Optional positive subprocess deadline in seconds.
 #' @return `validate_pairwise()` returns validity, known counts, and
 #'   content-free issue codes. `plan_pairwise()` returns the selected route,
 #'   requested grouping, inline criterion IDs and the backend's preparation
@@ -66,8 +69,9 @@
 #'   preparer. Inspect the native winner schema at
 #'   `body$generationConfig$responseJsonSchema`. On the current managed
 #'   wheel, Responses and Messages also provide exact native schemas.
-#'   Cache-enabled dispatch and Gemini Developer selected-member retry require
-#'   separate qualification.
+#'   A cache-enabled preview is local. Dispatch uses the installed backend's
+#'   advertised capability for the selected provider and mode. Gemini Developer
+#'   selected-member retry remains unsupported without separate provider evidence.
 #'   Rendered preview allows up to 8 MiB of standard output. Prepared preview
 #'   allows up to 16 MiB, including JSON escaping, metadata and framing for the
 #'   separate retained display and provider payload. Preview standard error and each validation
@@ -76,14 +80,17 @@
 #' @seealso [pairwise_template()]
 #' @family installed backend
 #' @export
-validate_pairwise <- function(spec, executable = NULL) {
-  run_pairwise_preflight(spec, executable, "validate")
+validate_pairwise <- function(spec, executable = NULL, progress = NULL, timeout = NULL) {
+  run_pairwise_preflight(spec, executable, "validate", progress = progress, timeout = timeout)
 }
 
 #' @rdname validate_pairwise
 #' @export
-plan_pairwise <- function(spec, executable = NULL, schedule = NULL) {
-  plan <- run_pairwise_preflight(spec, executable, "plan")
+plan_pairwise <- function(spec, executable = NULL, schedule = NULL, progress = NULL, timeout = NULL) {
+  if (pairwise_has_decisions_design(spec) && !is.null(schedule)) {
+    pairwise_config_error("schedule", "the typed specification already supplies the presentation design")
+  }
+  plan <- run_pairwise_preflight(spec, executable, "plan", progress = progress, timeout = timeout)
   if (!is.null(schedule)) {
     wire <- pairwise_spec_wire(spec)
     pairs <- pairwise_plan_schedule(wire, schedule, plan$logical_tasks)
@@ -99,13 +106,26 @@ plan_pairwise <- function(spec, executable = NULL, schedule = NULL) {
 
 #' @rdname validate_pairwise
 #' @export
-preview_pairwise <- function(spec, pair_uid, executable = NULL, prepared = FALSE) {
+preview_pairwise <- function(spec, pair_uid, executable = NULL, prepared = FALSE,
+                             progress = NULL, timeout = NULL) {
   pair_uid <- pairwise_value(pair_uid, "id", "pair_uid")
   prepared <- pairwise_value(prepared, "logical", "prepared")
-  run_pairwise_preflight(spec, executable, c("templates", "preview"), pair_uid, prepared)
+  run_pairwise_preflight(spec, executable, c("templates", "preview"), pair_uid, prepared,
+                         progress, timeout)
 }
 
-run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, prepared = FALSE) {
+run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, prepared = FALSE,
+                                   progress = NULL, timeout = NULL) {
+  timeout <- timeout %||% 3600
+  pairwise_live_timeout(timeout)
+  report <- pairwise_operation_progress(progress, "Comparisons")
+  heartbeat <- if (!is.null(report)) function() report()
+  if (!is.null(report)) report("Checking local comparison inputs")
+  directory <- pairwise_tempdir()
+  on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+  if (pairwise_has_decisions_design(spec)) {
+    spec <- pairwise_decisions_data_spec(spec, directory, directory)$spec
+  }
   wire <- pairwise_spec_wire(spec)
   if (!prepared && !is.null(pair_uid) && wire$schema_version == 3L && identical(wire$provider, "gemini") &&
       identical(wire$execution$mode, "batch_native")) {
@@ -117,8 +137,6 @@ run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, p
   backend <- if (identical(wire$execution$cache_policy, "explicit")) {
     pairwise_study_batch_backend(executable, read_backend_pin())$backend
   } else pairwisellm_backend(executable)
-  directory <- pairwise_tempdir()
-  on.exit(unlink(directory, recursive = TRUE), add = TRUE)
   config <- file.path(directory, "pairwise.json")
   template <- wire$prompt$template
   max_bytes <- wire$prompt$limits$max_source_bytes
@@ -144,15 +162,19 @@ run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, p
   write_pairwise_wire(wire, config)
   args <- c(command, paste0("--config=", config), "--json")
   if (prepared) args <- c(args, "--prepared")
+  if (!is.null(report)) report(switch(command[[1L]], validate = "Validating inputs",
+                                      plan = "Planning comparison requests", "Preparing the exact preview"))
   process <- if (is.null(pair_uid)) {
-    run_backend_process(backend$executable, args)
+    run_backend_process(backend$executable, args, timeout = timeout, wait_callback = heartbeat)
   } else {
     stdout_limit <- if (prepared) 16L else 8L
     run_backend_process(backend$executable, c(args, paste0("--pair-uid=", pair_uid)),
-                        max_stdout_bytes = stdout_limit * 1024L * 1024L)
+                        max_stdout_bytes = stdout_limit * 1024L * 1024L,
+                        timeout = timeout, wait_callback = heartbeat)
   }
   data <- parse_pairwise_preflight(process, paste(command, collapse = " "), wire, pair_uid, prepared)
   if (!is.null(wire$output_path)) pairwise_storage_advisory(data$storage_estimate)
+  if (!is.null(report)) report("Offline operation complete")
   if (is.null(pair_uid)) return(data)
   if (prepared && identical(data[["availability"]], "withheld")) pair_uid <- NULL
   list(backend_version = backend$version, schema_version = wire$schema_version,

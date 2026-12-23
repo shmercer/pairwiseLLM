@@ -10,6 +10,7 @@
 #'   page. A comparison's attempts stay together.
 #' @param timeout Positive process timeout in seconds for each local backend
 #'   export command. It does not limit the subsequent R verification.
+#' @param progress Show verification progress. `NULL` follows interactive R.
 #' @return A versioned list with `provenance`, the verified occurrence
 #'   `crosswalk`, the `audit` of results and physical attempts, a `scientific`
 #'   data frame in schedule order, and traceable binary `model` rows suitable
@@ -49,7 +50,11 @@
 #' @export
 import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_sha256,
                                          executable = NULL, include_audit = TRUE,
-                                         on_chunk = NULL, chunk_size = 1024L, timeout = 3600) {
+                                         on_chunk = NULL, chunk_size = 1024L, timeout = 3600,
+                                         progress = NULL) {
+  progress_report <- pairwise_operation_progress(progress, "Comparisons")
+  heartbeat <- if (!is.null(progress_report)) function() progress_report()
+  if (!is.null(progress_report)) progress_report("Verifying the original schedule")
   pairwise_live_timeout(timeout)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
   if (!is.null(on_chunk) && !is.function(on_chunk)) {
@@ -67,9 +72,10 @@ import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_s
   }
   backend <- pairwisellm_backend(executable)
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
-  report <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id,
-                                 pairwise_live_import_error, timeout = timeout)
-  bundle <- pairwise_live_bundle(report, backend$schemas, store, source_manifest_sha256)
+  if (!is.null(progress_report)) progress_report("Reading verified run provenance")
+  reply <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id,
+    pairwise_live_import_error, timeout = timeout, wait_callback = heartbeat)
+  bundle <- pairwise_live_bundle(reply, backend$schemas, store, source_manifest_sha256)
   manifest <- bundle$manifest
   mode <- bundle$mode
   preparation <- pairwise_batch_source_manifest(bundle$run_directory, run_id,
@@ -83,11 +89,12 @@ import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_s
   membership <- pairwise_live_attempts(bundle, crosswalk, backend$schemas$live_provenance,
                                        keep_records)
 
+  if (!is.null(progress_report)) progress_report("Opening canonical results and verifying attempts")
   export <- pairwise_batch_query(
     backend, c("results", "export"),
     c(args, "--format=jsonl", "--view=canonical",
       paste0("--high-water-mark=", manifest$result_high_water_mark)), run_id,
-    pairwise_live_import_error, timeout = timeout
+    pairwise_live_import_error, timeout = timeout, wait_callback = heartbeat
   )
   result_cache <- if (!is.null(on_chunk)) file(open = "w+b")
   if (!is.null(result_cache)) on.exit(close(result_cache))
@@ -104,13 +111,17 @@ import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_s
     incomplete_source = export$data$incomplete_source || export$run_status != "completed"
   )
   if (!is.null(on_chunk)) {
-    return(invisible(pairwise_live_pages(pairs, schedule, crosswalk, membership, raw,
-                                        result_cache, provenance, on_chunk, chunk_size)))
+    if (!is.null(progress_report)) progress_report("Assembling verified result pages")
+    result <- pairwise_live_pages(pairs, schedule, crosswalk, membership, raw,
+                                  result_cache, provenance, on_chunk, chunk_size)
+    if (!is.null(progress_report)) progress_report("Saved result pages verified")
+    return(invisible(result))
   }
   out <- pairwise_live_map(pairs, schedule, crosswalk, membership, raw, provenance)
   provenance$incomplete_source <- provenance$incomplete_source ||
     !all(out$scientific$status %in% c("accepted", "tie"))
   if (!keep_records) out$result_audit$record <- NULL
+  if (!is.null(progress_report)) progress_report("Saved results verified")
   list(mapping_version = 1L, provenance = provenance, crosswalk = crosswalk,
        audit = list(results = out$result_audit, attempts = membership),
        scientific = out$scientific, model = out$model)

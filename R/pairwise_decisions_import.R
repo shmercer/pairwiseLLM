@@ -382,8 +382,11 @@ pairwise_decisions_companion <- function(cut, name) {
   if (!backend_json_object(a) || !identical(a[["schema_version"]], 1L) ||
       !identical(a[["media_type"]], "application/x-ndjson") || !pairwise_sha256(a[["sha256"]]) ||
       !identical(a[["relative_path"]], pairwise_decisions_object_path(a$sha256))) fail()
-  lapply(pairwise_decisions_lines(paste0(cut$directory, "/", a$relative_path),
-                                 a, entry[["rows"]], fail,
+  path <- paste0(cut$directory, "/", a$relative_path)
+  if (isTRUE(cut$managed_stream)) {
+    return(pairwise_live_lines(path, a, entry[["rows"]], fail, pairwise_decisions_jsonl_record))
+  }
+  lapply(pairwise_decisions_lines(path, a, entry[["rows"]], fail,
                                  read_bytes = cut$read_bytes %||% pairwise_decisions_read_bytes),
          pairwise_decisions_jsonl_record)
 }

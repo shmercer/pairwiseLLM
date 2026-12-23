@@ -4,13 +4,20 @@
 \alias{list_pairwise_runs}
 \title{List saved comparison runs in a study directory}
 \usage{
-list_pairwise_runs(path, backend = NULL)
+list_pairwise_runs(
+  path = pairwise_decisions_data_directory(),
+  backend = NULL,
+  progress = NULL
+)
 }
 \arguments{
-\item{path}{An existing project or original run directory.}
+\item{path}{An existing project or original run directory. Omit to search
+the ordinary Decisions data folder.}
 
 \item{backend}{\code{NULL} for ordinary \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery, or
 the installed JudgmentLLM console path.}
+
+\item{progress}{Show local discovery progress. \code{NULL} follows interactive R.}
 }
 \value{
 A data frame with the location, verification, last verified status,
@@ -26,8 +33,6 @@ Find recognized saved references in a project. Choose a verified location
 explicitly when reopening a run with its existing reader.
 }
 \details{
-Ordinary synthetic \code{.decisions-run.json} references without a verified local seal appear as unverifiable. Listing does not save or recover a seal. Reopen a saved cut using its independently recorded handoff digest.
-
 Discovery is local and does not contact providers, collect, resume,
 retry, or select a run. It visits at most 2,048 directories up to four
 levels below \code{path}, without following child directory links. An original
@@ -38,6 +43,9 @@ If the verified location is a preparation record ending in \code{.prepare.json},
 remove that suffix and pass the reference path to
 \code{\link[=recover_pairwise_decisions_preparation]{recover_pairwise_decisions_preparation()}} for explicit local reopening.
 Discovery does not create that reference on its own.
+An ordinary synthetic reference without its saved seal is unverifiable
+in the listing. Explicit preparation recovery verifies its original proof
+and clean pre-dispatch state before saving a seal.
 For Batch, the location is its original store, where the existing
 preparation reference and result-cut files can be reopened explicitly.
 Moved or copied executable stores may fail original verification. Use

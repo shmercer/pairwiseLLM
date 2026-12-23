@@ -13,6 +13,9 @@ pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = N
   role <- if (is.null(ref)) pairwise_study_batch_role else pairwise_saved_study_batch_role(ref, pin)
   if (length(role) != 1L) pairwise_native_batch_error("the saved study Batch backend identity")
   if (is.null(ref)) {
+    if (!pairwise_backend_explicit(executable)) {
+      executable <- pairwise_probe_current_managed_backend(executable, pin)$executable
+    }
     executable <- find_backend_executable(executable)
     report <- probe_backend_identity(executable)
     roles <- c(pairwise_managed_backend_roles, role)
@@ -59,12 +62,16 @@ pairwise_study_local_timeout <- function(member_count, preparing = FALSE) {
 
 pairwise_study_batch_prepare <- function(backend, args, run_id, progress, member_count) {
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
-  stream <- pairwise_batch_progress_enabled(progress, backend$executable)
+  stream <- pairwise_batch_progress_enabled(progress, backend$executable,
+                                             managed = !is.null(backend$managed))
+  progress_report <- pairwise_operation_progress(progress, "Batch")
+  if (!is.null(progress_report)) progress_report("Preparing the original jobs locally")
   process <- run_backend_process(backend$executable,
     c("batch", "prepare", args, if (stream) "--progress-jsonl"),
     timeout = pairwise_study_local_timeout(member_count, preparing = TRUE),
     max_stdout_bytes = 8L * 1024L * 1024L,
-    stderr_callback = if (stream) pairwise_batch_progress_reader())
+    stderr_callback = if (stream) pairwise_batch_progress_reader(progress_report),
+    wait_callback = if (!is.null(progress_report)) function() progress_report())
   report <- parse_backend_control(process$stdout, "batch prepare")
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {
     pairwise_storage_failure(report, "batch prepare", process$status)
@@ -151,10 +158,11 @@ pairwise_verify_study_jobs <- function(report, manifest, links, offset = 0L) {
        data$batch$accepted_jobs > length(accepted) + data$batch$jobs - n)) fail()
 }
 
-pairwise_batch_require_qualified_cache <- function(manifest) {
-  if (identical(manifest$execution[["cache_policy"]], "explicit")) {
-    pairwise_config_error("reference",
-      "This explicit-cache Batch is prepared locally. Provider operations require separate qualification.")
+pairwise_batch_require_cache_support <- function(manifest, backend) {
+  if (identical(manifest$execution[["cache_policy"]], "explicit") &&
+      !pairwise_ordinary_cache_feature(manifest$generation$provider, "batch") %in%
+        pairwise_ordinary_backend_features(backend)) {
+    pairwise_config_error("reference", "The installed backend cannot execute this explicit-cache Batch route.")
   }
 }
 
@@ -167,10 +175,11 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   backend <- checked$backend
   stream <- pairwise_batch_progress_enabled(progress, backend$executable,
                                              managed = !is.null(backend$managed))
-  if (stream && action == "collect") message("Batch | Checking the saved run and original jobs.")
+  progress_report <- pairwise_operation_progress(progress, "Batch")
+  if (!is.null(progress_report)) progress_report("Checking the saved run and original jobs")
   target <- pairwise_study_batch_target(ref, backend)
   manifest <- target$manifest
-  pairwise_batch_require_qualified_cache(manifest)
+  pairwise_batch_require_cache_support(manifest, backend)
   provider <- manifest$generation$provider
   if (!is.null(pairs)) pairwise_batch_verify_schedule(manifest, pairwise_batch_schedule(pairs))
   if (original_only && provider != "anthropic") {
@@ -181,8 +190,8 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
       deadline_seconds <= 0 || deadline_seconds > 86400)) {
     pairwise_config_error("deadline_seconds", "supply a positive pass deadline of at most 86,400 seconds")
   }
-  if (stream && action != "collect") message(sprintf("Batch: %s the original run.",
-    if (action == "submit") "submitting" else "resuming"))
+  if (!is.null(progress_report)) progress_report(switch(action, submit = "Submitting eligible original jobs",
+    resume = "Continuing eligible original jobs", collect = "Collecting original jobs"))
   config <- if (!is.null(backend$managed) && identical(manifest$capture, "minimal")) {
     paste0("--config=", file.path(ref$store, "pairwise-batch-config.json"))
   }
@@ -195,14 +204,8 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
     if (!is.null(deadline_seconds)) c("--deadline-seconds", pairwise_encode_json(deadline_seconds)),
     if (!is.null(max_result_rows)) paste0("--max-result-rows=", max_result_rows),
     if (stream && action == "collect") "--progress-jsonl")
-  timeout <- max(60, (wait_seconds %||% deadline_seconds %||% 30) + 30)
-  if (action == "submit" && is.null(deadline_seconds) &&
-      !is.null(backend$managed) &&
-      (identical(target$manifest$ordinary_partition$envelope_version, 2L) ||
-       identical(target$manifest$ordinary_partition$original_admission, "provider_capacity") ||
-       identical(target$manifest$original_admission, "provider_capacity"))) {
-    timeout <- max(timeout, 1830)
-  }
+  timeout <- max(if (!is.null(backend$managed)) 3600 else 60,
+                 (wait_seconds %||% deadline_seconds %||% 30) + 30)
   lost <- function(e) {
     stop(errorCondition(
       "The Batch response is unavailable. Inspect or recover the saved run before continuing.",
@@ -213,24 +216,27 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
     anthropic_key = if (provider == "anthropic") pairwise_batch_key("ANTHROPIC_API_KEY"),
     anthropic_wave = provider == "anthropic",
     gemini_env = if (provider == "gemini") pairwise_gemini_batch_env(),
-    stderr_callback = if (stream && action == "collect") pairwise_batch_progress_reader()),
+    stderr_callback = if (stream && action == "collect") pairwise_batch_progress_reader(progress_report),
+    wait_callback = if (!is.null(progress_report)) function() progress_report()),
     pairwisellm_backend_process_error = lost)
   command <- paste("batch", action)
   report <- tryCatch(pairwise_native_batch_control(process, command, ref, target,
     study = TRUE, original_only = original_only), pairwisellm_invalid_backend_control = lost)
   data <- report$data
+  if (!is.null(progress_report)) pairwise_report_unresolved_gemini_cache(data$gemini_cache_usage)
   result <- list(reference = ref, exit_status = process$status, status = report$status,
     run_status = report$run_status, data = data)
   result[[paste0(switch(action, submit = "submission", collect = "collection", resume = "resume"),
     "_backend")]] <- checked$pin
   if (action != "submit") {
-    if (stream && action == "collect" && data$batch$accepted_jobs > 0L) {
-      message("Batch | Verifying and publishing the result cut and assembling its R reference.")
+    if (!is.null(progress_report) && data$batch$accepted_jobs > 0L) {
+      progress_report("Verifying and publishing the result cut and its R reference")
     }
     result["result_cut"] <- list(if (original_only) {
       pairwise_study_original_audit(ref, backend, report)
     } else if (data$batch$accepted_jobs > 0L) {
-      pairwise_publish_study_cut(ref, backend)
+      pairwise_publish_study_cut(ref, backend,
+        wait_callback = if (!is.null(progress_report)) function() progress_report())
     })
   }
   if (stream) message(sprintf("Batch: %s. Accepted jobs %d/%d, members without a local result %d.",

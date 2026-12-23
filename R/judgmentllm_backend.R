@@ -5,11 +5,13 @@
 #' variable, and `judgmentllm` on `PATH` (`judgmentllm.exe` on Windows).
 #' An empty environment variable is ignored. An invalid configured path
 #' reports the source of the setting and stops discovery.
+#' Managed discovery without an explicit selection looks for the current
+#' reviewed build on PATH, then uses the supported exact fallback when found.
 #'
 #' @param executable `NULL` to discover the console, or a single absolute or
 #'   explicit relative file path such as `./.venv/bin/judgmentllm`. On
 #'   Windows, select the installed console `.exe`.
-#' @param managed Require the exact shared managed wheel and native runtime.
+#' @param managed Require a reviewed managed backend and a compatible runtime.
 #' @return A list containing the resolved absolute `executable`, its checked
 #'   `version`, and the `schemas` supported by the integration pin.
 #' @details Install the reviewed wheel in a trusted local environment and
@@ -26,9 +28,38 @@
 pairwisellm_backend <- function(executable = NULL, managed = FALSE) {
   managed <- pairwise_value(managed, "logical", "managed")
   pin <- read_backend_pin()
+  if (managed) {
+    return(pairwise_current_managed_backend(executable, pin))
+  }
   backend <- check_installed_backend(executable, pin)
-  if (managed) backend$managed <- pairwise_verify_managed_backend(backend, pin[[pairwise_managed_backend_role]])
   backend
+}
+
+pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(), payload = NULL) {
+  roles <- intersect(pairwise_current_managed_roles, names(pin))
+  if (!is.null(payload)) {
+    roles <- intersect(pairwise_managed_backend_roles, names(pin))
+    roles <- roles[vapply(pin[roles], function(record) identical(record$package_payload_sha256, payload), logical(1L))]
+    if (!length(roles)) pairwise_original_live_error("backend identity")
+  }
+  preferred <- function(backend) {
+    identical(backend$managed$package_payload_sha256, pin[[roles[[1L]]]]$package_payload_sha256)
+  }
+  pairwise_discover_managed_backend(executable, function(path) {
+    pairwise_check_backend_identity(path, pin, roles, "managed execution", "pairwisellm_managed_backend")$backend
+  }, preferred)
+}
+
+pairwise_probe_current_managed_backend <- function(executable, pin) {
+  tryCatch(pairwise_current_managed_backend(executable, pin),
+    pairwisellm_backend_not_found = function(e) NULL,
+    pairwisellm_backend_process_error = function(e) NULL,
+    pairwisellm_backend_version_failed = function(e) NULL,
+    pairwisellm_invalid_backend_version = function(e) NULL,
+    pairwisellm_unsupported_backend_version = function(e) NULL,
+    pairwisellm_managed_backend_unavailable = function(e) NULL,
+    pairwisellm_managed_backend_identity_unavailable = function(e) NULL,
+    pairwisellm_managed_backend_build_mismatch = function(e) NULL)
 }
 
 check_installed_backend <- function(executable, pin) {
@@ -53,7 +84,14 @@ probe_backend_version <- function(executable, expected) {
 pairwise_check_backend_identity <- function(executable, pin, role, purpose, error_class,
                                              allow_legacy_preparation = FALSE) {
   expected <- lapply(role, function(name) pin[[name]])
+  if (!pairwise_backend_explicit(executable) &&
+      any(vapply(expected, function(x) !is.null(x$managed_installation_version), logical(1L)))) {
+    return(pairwise_discover_managed_backend(executable, function(path) {
+      pairwise_check_backend_identity(path, pin, role, purpose, error_class, allow_legacy_preparation)
+    }))
+  }
   pin$backend <- expected[[1L]]
+  pin$backend$version <- unique(vapply(expected, `[[`, "", "version"))
   backend <- check_installed_backend(executable, pin)
   report <- probe_backend_identity(backend$executable, allow_legacy_preparation)
   reinstall <- paste0("Install the reviewed ", paste(role, collapse = " or "), " wheel ",
@@ -74,7 +112,7 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
   observed <- data[["package_payload_sha256"]]
   digests <- vapply(expected, `[[`, "", "package_payload_sha256")
   selected <- match(observed, digests)
-  if (is.na(selected)) {
+  if (is.na(selected) || !identical(expected[[selected]]$version, backend$version)) {
     stop(errorCondition(
       sprintf("Wrong JudgmentLLM build for %s at version %s. %s", purpose, backend$version, reinstall),
       class = paste0(error_class, "_build_mismatch"), package_version = backend$version,
@@ -84,6 +122,7 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
   selected_pin <- expected[[selected]]
   if (!is.null(selected_pin$managed_installation_version)) {
     backend$managed <- pairwise_verify_managed_backend(backend, selected_pin)
+    backend$ordinary_capability_contract_version <- selected_pin$ordinary_capability_contract_version
   }
   list(backend = backend, identity = data, pin = selected_pin)
 }
@@ -152,10 +191,7 @@ find_backend_executable <- function(executable = NULL) {
 
   if (is.null(executable)) {
     source <- "`PATH`"
-    directories <- strsplit(Sys.getenv("PATH"), .Platform$path.sep, fixed = TRUE)[[1L]]
-    directories <- directories[nzchar(directories)]
-    command <- if (.Platform$OS.type == "windows") "judgmentllm.exe" else "judgmentllm"
-    for (candidate in file.path(directories, command)) {
+    for (candidate in pairwise_backend_path_candidates()) {
       resolved <- resolve_backend_file(candidate)
       if (!is.null(resolved)) return(resolved)
     }
@@ -170,6 +206,45 @@ find_backend_executable <- function(executable = NULL) {
                    "from the reviewed JudgmentLLM wheel."), source),
     class = "pairwisellm_backend_not_found", source = source
   ))
+}
+
+pairwise_backend_explicit <- function(executable) {
+  !is.null(executable) || !is.null(getOption("pairwisellm.backend")) ||
+    nzchar(Sys.getenv("PAIRWISELLM_BACKEND"))
+}
+
+pairwise_backend_path_candidates <- function() {
+  directories <- strsplit(Sys.getenv("PATH"), .Platform$path.sep, fixed = TRUE)[[1L]]
+  command <- if (.Platform$OS.type == "windows") "judgmentllm.exe" else "judgmentllm"
+  unique(file.path(directories[nzchar(directories)], command))
+}
+
+pairwise_discover_managed_backend <- function(executable, check, preferred = NULL) {
+  if (pairwise_backend_explicit(executable)) return(check(executable))
+  require_backend_package("fs")
+  first_failure <- fallback <- NULL
+  for (candidate in pairwise_backend_path_candidates()) {
+    path <- resolve_backend_file(candidate)
+    if (is.null(path)) next
+    result <- tryCatch(check(path), error = function(e) {
+      if (!inherits(e, c("pairwisellm_backend_process_error", "pairwisellm_backend_version_failed",
+        "pairwisellm_invalid_backend_version", "pairwisellm_unsupported_backend_version",
+        "pairwisellm_managed_backend_unavailable")) &&
+        !any(endsWith(class(e), "_build_mismatch") | endsWith(class(e), "_identity_unavailable"))) {
+        stop(e)
+      }
+      e
+    })
+    if (inherits(result, "error")) {
+      first_failure <- first_failure %||% result
+    } else {
+      if (is.null(preferred) || preferred(result)) return(result)
+      fallback <- fallback %||% result
+    }
+  }
+  if (!is.null(fallback)) return(fallback)
+  if (!is.null(first_failure)) stop(first_failure)
+  check(find_backend_executable())
 }
 
 resolve_backend_file <- function(path) {
@@ -217,14 +292,15 @@ check_backend_version <- function(stdout, expected) {
     ))
   }
   version <- sub(pattern, "\\1", stdout, perl = TRUE, useBytes = TRUE)
-  if (!identical(version, expected)) {
+  if (!version %in% expected) {
     # Only conventional release versions belong in public diagnostics.
     public_version <- grepl(
       "\\A[0-9]{1,3}(?:\\.[0-9]{1,3}){1,3}(?:(?:a|b|rc)[0-9]{1,3})?\\z",
       version, perl = TRUE, useBytes = TRUE
     )
     stop(errorCondition(
-      sprintf("Unsupported JudgmentLLM version. Use the reviewed JudgmentLLM %s wheel.", expected),
+      sprintf("Unsupported JudgmentLLM version. Use a reviewed JudgmentLLM wheel for %s.",
+              paste(expected, collapse = " or ")),
       class = "pairwisellm_unsupported_backend_version", expected_version = expected,
       version = if (public_version) version
     ))

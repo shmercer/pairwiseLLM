@@ -13,7 +13,8 @@ import_pairwise_live_results(
   include_audit = TRUE,
   on_chunk = NULL,
   chunk_size = 1024L,
-  timeout = 3600
+  timeout = 3600,
+  progress = NULL
 )
 }
 \arguments{
@@ -42,6 +43,8 @@ page. A comparison's attempts stay together.}
 
 \item{timeout}{Positive process timeout in seconds for each local backend
 export command. It does not limit the subsequent R verification.}
+
+\item{progress}{Show verification progress. \code{NULL} follows interactive R.}
 }
 \value{
 A versioned list with \code{provenance}, the verified occurrence

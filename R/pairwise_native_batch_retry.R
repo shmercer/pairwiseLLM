@@ -31,8 +31,9 @@
 #'   record, or the reviewed #279 console for timed continuation of a larger
 #'   #276 retry. With `NULL`, use discovery in [pairwisellm_backend()].
 #' @param timeout Positive subprocess timeout in seconds, applied to each
-#'   inspection page or dispatch invocation. The default
-#'   allows at least 30 seconds beyond a requested backend wait.
+#'   inspection page or dispatch invocation. `NULL` uses the operation's
+#'   default deadline and allows extra time after a requested backend wait.
+#' @param progress Show inspection and execution progress. `NULL` follows interactive R.
 #' @param create_proof Optional saved original Anthropic proof from submission
 #'   or [recover_pairwise_batch_receipt()] for a single-job run. If omitted,
 #'   recover it locally. For a partitioned Anthropic run, omit this argument.
@@ -137,15 +138,17 @@
 #' @family native comparative Batch
 #' @export
 retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspect = FALSE,
-                                 executable = NULL, timeout = 60, create_proof = NULL,
-                                 wait_seconds = NULL) {
+                                 executable = NULL, timeout = NULL, create_proof = NULL,
+                                 wait_seconds = NULL, progress = NULL) {
+  report_progress <- pairwise_operation_progress(progress, "Batch retry")
+  if (!is.null(report_progress)) report_progress("Verifying the original cut and retry eligibility")
   inspect <- pairwise_value(inspect, "logical", "inspect")
   waiting <- !is.null(wait_seconds)
   if (waiting && (!pairwise_number(wait_seconds) || wait_seconds <= 0 || wait_seconds > 86400)) {
     pairwise_config_error("wait_seconds", "supply NULL or a positive wait of at most 86,400 seconds")
   }
   if (inspect && waiting) pairwise_config_error("wait_seconds", "omit for offline retry inspection")
-  if (waiting && missing(timeout)) timeout <- max(timeout, wait_seconds + 30)
+  timeout <- timeout %||% max(3600, (wait_seconds %||% 0) + 30)
   if (inspect && !is.null(pair_uids)) pairwise_config_error("pair_uids", "omit for inspection")
   if (!is.null(pair_uids) && (!is.character(pair_uids) || !length(pair_uids) ||
       !all(vapply(pair_uids, pairwise_id, logical(1L))) || anyDuplicated(pair_uids))) {
@@ -229,7 +232,7 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   directory <- bundle$run_directory
   manifest <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)$manifest
   pairwise_verify_native_batch_manifest(manifest, ref$kind, waves = !anthropic && !study, study = study)
-  pairwise_batch_require_qualified_cache(manifest)
+  pairwise_batch_require_cache_support(manifest, backend)
   if (!study && anthropic) {
     pairwise_verify_anthropic_batch_scope(manifest, wave_role)
   } else if (!study) {
@@ -320,7 +323,8 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     inspection_links <- if (!inspect && !is.null(selected)) links[selected[1L]] else links
     eligibility <- pairwise_study_retry_inspect_pages(args, ref, inspection_links, timeout,
       function(page_args, page, timeout) pairwise_inspect_batch_retry(backend, page_args, ref,
-        result_cut, page, jobs, ready, anthropic, proof, study = TRUE, timeout = timeout))
+        result_cut, page, jobs, ready, anthropic, proof, study = TRUE, timeout = timeout),
+      progress = report_progress)
   } else if (!study && (inspect || partitioned)) {
     eligibility <- pairwise_inspect_batch_retry(backend, args, ref, result_cut, links, jobs,
       ready, anthropic, proof)
@@ -383,10 +387,12 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
       if (study) manifest$batch_member_count else 16384L)
     args <- c(args, "--request-uid-file", path)
   }
+  if (!is.null(report_progress)) report_progress("Submitting or collecting the verified retry")
   process <- tryCatch(
     pairwise_run_backend_operation(ref, backend$executable, args,
                         timeout = timeout, openai_key = if (!anthropic) key,
-                        anthropic_key = if (anthropic) key),
+                        anthropic_key = if (anthropic) key,
+                        wait_callback = if (!is.null(report_progress)) function() report_progress()),
     pairwisellm_backend_process_error = lost
   )
   reply <- tryCatch(parse_backend_control(process$stdout, "batch retry"),
@@ -417,8 +423,12 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
     } else pairwise_batch_retry_next_action(report$data, partitioned_openai)
   }
   if (study && report$data$batch$accepted_jobs > 0L) {
-    result$cumulative_cut <- pairwise_publish_study_cut(ref, backend)
+    if (!is.null(report_progress)) report_progress("Verifying and saving the combined result cut")
+    result$cumulative_cut <- pairwise_publish_study_cut(ref, backend,
+      wait_callback = if (!is.null(report_progress)) function() report_progress())
   }
+  if (!is.null(report_progress)) report_progress(if (identical(result$status, "ok"))
+    "Retry operation completed" else "Retry returned a partial outcome. Inspect the saved run")
   result
 }
 
@@ -457,7 +467,7 @@ pairwise_write_batch_retry_uids <- function(path, uids, fail, limit = 16384L) {
   }, warning = function(w) fail(), error = function(e) fail())
 }
 
-pairwise_study_retry_inspect_pages <- function(args, ref, links, timeout, read_page) {
+pairwise_study_retry_inspect_pages <- function(args, ref, links, timeout, read_page, progress = NULL) {
   # The installed CLI can inspect an explicit UID file. Limit each reply
   # without extending the control envelope's byte cap.
   page_size <- 2048L
@@ -468,6 +478,7 @@ pairwise_study_retry_inspect_pages <- function(args, ref, links, timeout, read_p
     page <- links[seq.int(start, min(start + page_size - 1L, length(links)))]
     uids <- vapply(page, `[[`, "", "request_uid")
     pairwise_write_batch_retry_uids(path, uids, pairwise_batch_retry_file_error, page_size)
+    if (!is.null(progress)) progress("Inspecting original outcomes", start - 1L, length(links))
     read_page(c(args, "--request-uid-file", path), page, timeout)
   })
   commitment <- pages[[1L]]$create_proof_sha256

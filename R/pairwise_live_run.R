@@ -7,7 +7,8 @@
 #' @param reference Path to a new run reference file, or to the saved reference
 #'   when inspecting or continuing. Keep its configuration and seal beside it.
 #' @param executable Installed console path. Omit for ordinary discovery.
-#' @param progress Show local progress while executing.
+#' @param progress `NULL` shows progress in interactive R. `TRUE` enables it
+#'   in scripts and `FALSE` suppresses progress.
 #' @param timeout Positive local process deadline in seconds. For reopening,
 #'   it applies to each backend export command.
 #' @param max_new_requests Optional positive integer. Admit at most that many
@@ -19,6 +20,10 @@
 #' @return Preparation, execution and status return the verified backend
 #'   envelope. Reopening returns the verified scientific and physical
 #'   evidence from [import_pairwise_live_results()].
+#'   Supported Gemini Developer runs may report `data$gemini_cache_usage`
+#'   in status. The saved-run reader returns the resource ledger in
+#'   `provenance$gemini_cache_usage`. It is separate from physical member
+#'   token usage. An unresolved create may have an unknown charge.
 #' @details Preparation and status are credential-free. Execution uses the
 #'   configured credential for the original route and account. Resume requires
 #'   the saved seal and unchanged original store and inputs. It preserves
@@ -29,15 +34,20 @@
 #' @seealso [pairwise_request_usage()], [pairwise_coverage()]
 #' @export
 prepare_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
-                                  timeout = 300) {
+                                  timeout = 3600, progress = NULL) {
   pairwise_live_timeout(timeout)
   wire <- pairwise_spec_wire(spec)
   if (!identical(wire$schema_version, 3L) || !pairwise_original_live_route(wire) ||
-      !pairwise_string(wire$execution$mode) || !wire$execution$mode %in% c("live", "bulk_live") ||
-      (!is.null(wire$execution$cache_policy) && wire$execution$cache_policy != "off")) {
-    pairwise_config_error("spec", "use a supported V3 generative live route with cache off")
+      !pairwise_string(wire$execution$mode) || !wire$execution$mode %in% c("live", "bulk_live")) {
+    pairwise_config_error("spec", "use a supported V3 generative live route")
   }
   backend <- pairwise_original_live_backend(executable)
+  if (identical(wire$execution$cache_policy, "explicit") &&
+      !pairwise_ordinary_cache_feature(wire$provider, "live") %in% pairwise_ordinary_backend_features(backend)) {
+    pairwise_config_error("spec", "the installed backend cannot execute this explicit-cache live route")
+  }
+  report <- pairwise_operation_progress(progress, "Comparisons")
+  if (!is.null(report)) report("Preparing the original comparison run")
   run_id <- pairwise_value(run_id, "id", "run_id")
   store <- pairwise_base_dir(store)
   reference <- pairwise_path(reference, "reference")
@@ -59,18 +69,26 @@ prepare_pairwise_live <- function(spec, run_id, store, reference, executable = N
   status <- pairwise_batch_query(backend, c("runs", "prepare"),
     c(pairwise_native_batch_args(intent), paste0("--config=", config)), run_id,
     pairwise_original_live_error, timeout = timeout,
-    on_error = function(report, status) pairwise_original_live_diagnostic("runs prepare", report, status))
+    on_error = function(report, status) pairwise_original_live_diagnostic("runs prepare", report, status),
+    wait_callback = if (!is.null(report)) function() report())
   pairwise_original_live_save_seal(intent, status)
+  if (!is.null(report)) report("Preparation complete")
   status
 }
 
 #' @rdname prepare_pairwise_live
 #' @export
 run_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
-                              progress = interactive(), timeout = 300,
+                              progress = NULL, timeout = 3600,
                               max_new_requests = NULL) {
-  prepare_pairwise_live(spec, run_id, store, reference, executable, timeout)
-  resume_pairwise_live_run(reference, executable, progress, timeout, max_new_requests)
+  pairwise_live_timeout(timeout)
+  start <- proc.time()[["elapsed"]]
+  prepare_pairwise_live(spec, run_id, store, reference, executable, timeout, progress)
+  remaining <- timeout - (proc.time()[["elapsed"]] - start)
+  if (remaining <= 0) backend_process_error(
+    "The execution deadline ended after preparation. Continue the saved run to dispatch.",
+    "pairwisellm_backend_timeout", reference = reference)
+  resume_pairwise_live_run(reference, executable, progress, remaining, max_new_requests)
 }
 
 #' @rdname prepare_pairwise_live
@@ -115,10 +133,10 @@ preview_pairwise_live <- function(reference, pair_uid, executable = NULL) {
 #' @rdname prepare_pairwise_live
 #' @export
 resume_pairwise_live_run <- function(reference, executable = NULL,
-                                     progress = interactive(), timeout = 300,
+                                     progress = NULL, timeout = 3600,
                                      max_new_requests = NULL) {
   pairwise_live_timeout(timeout)
-  progress <- pairwise_value(progress, "logical", "progress")
+  progress <- pairwise_progress_enabled(progress)
   if (!is.null(max_new_requests) &&
       (!pairwise_batch_count(max_new_requests) || max_new_requests < 1 ||
        max_new_requests > .Machine$integer.max)) {
@@ -130,7 +148,8 @@ resume_pairwise_live_run <- function(reference, executable = NULL,
   seal <- pairwise_original_live_seal(intent)
   if (is.null(seal)) seal <- pairwise_original_live_save_seal(intent, status)
   if (status$run_status %in% c("completed", "cancelled") &&
-      identical(status$data$unresolved_submissions, 0L)) return(status)
+      identical(status$data$unresolved_submissions, 0L) &&
+      !isTRUE(status$data$recovery_required)) return(status)
   config <- paste0(intent$reference, ".config.json")
   if (!identical(pairwise_saved_run_real_path(config), config) ||
       !identical(pairwise_decisions_file_sha(config), intent$configuration_file_sha256)) {
@@ -146,13 +165,16 @@ resume_pairwise_live_run <- function(reference, executable = NULL,
   credentials <- credentials[!is.na(credentials) & nzchar(trimws(credentials))]
   if (!length(credentials)) pairwise_config_error("credentials", "configure the original provider account in this R session")
   credential <- function(name) if (name %in% names(credentials)) credentials[[name]]
+  report <- pairwise_operation_progress(progress, "Comparisons")
+  if (!is.null(report)) report("Waiting for provider requests and retained results")
   result <- run_backend_process(
     backend$executable, args, timeout = timeout,
     openai_key = credential("OPENAI_API_KEY"),
     anthropic_key = credential("ANTHROPIC_API_KEY"),
     gemini_env = credentials[names(credentials) %in% c("GOOGLE_API_KEY", "GEMINI_API_KEY")],
     generative_live = TRUE,
-    stderr_callback = if (progress) pairwise_original_live_progress(intent$mode)
+    stderr_callback = if (progress) pairwise_original_live_progress(intent$mode, report),
+    wait_callback = if (!is.null(report)) function() report()
   )
   reply <- parse_backend_control(result$stdout, "runs start")
   if (!result$status %in% c(0L, 3L) ||
@@ -161,20 +183,33 @@ resume_pairwise_live_run <- function(reference, executable = NULL,
     pairwise_backend_command_error("runs start", result$status, reply$error$category)
   }
   pairwise_verify_original_live_status(intent, reply, seal)
+  if (progress) pairwise_report_unresolved_gemini_cache(reply$data$gemini_cache_usage)
   reply
 }
 
 #' @rdname prepare_pairwise_live
 #' @export
 read_pairwise_live_run <- function(reference, pairs, executable = NULL, include_audit = TRUE,
-                                   on_chunk = NULL, chunk_size = 1024L, timeout = 3600) {
+                                   on_chunk = NULL, chunk_size = 1024L, timeout = 3600,
+                                   progress = NULL) {
+  report <- pairwise_operation_progress(progress, "Comparisons")
+  if (!is.null(report)) report("Verifying the saved run and original reference")
   intent <- pairwise_read_original_live(reference)
   backend <- pairwise_original_live_backend(executable, intent)
   seal <- pairwise_original_live_seal(intent)
   if (is.null(seal)) pairwise_original_live_error("saved preparation seal")
-  pairwise_original_live_status(intent, backend)
-  import_pairwise_live_results(pairs, intent$run_id, intent$store, seal, backend$executable,
-                               include_audit, on_chunk, chunk_size, timeout)
+  status <- pairwise_original_live_status(intent, backend)
+  result <- import_pairwise_live_results(pairs, intent$run_id, intent$store, seal, backend$executable,
+                                         include_audit, on_chunk, chunk_size, timeout,
+                                         progress = progress)
+  if (!is.null(report)) report("Saved results verified")
+  cache <- status$data$gemini_cache_usage
+  if (!is.null(on_chunk)) {
+    if (!is.null(cache)) result$gemini_cache_usage <- cache
+    return(invisible(result))
+  }
+  if (!is.null(cache)) result$provenance$gemini_cache_usage <- cache
+  result
 }
 
 pairwise_original_live_route <- function(wire) {
@@ -213,11 +248,7 @@ pairwise_original_live_diagnostic <- function(command, reply, status) {
 }
 
 pairwise_original_live_backend <- function(executable, intent = NULL) {
-  backend <- pairwisellm_backend(executable, managed = TRUE)
-  if (!is.null(intent) &&
-      !identical(backend$managed$package_payload_sha256, intent$backend_payload_sha256)) {
-    pairwise_original_live_error("backend identity")
-  }
+  backend <- pairwise_current_managed_backend(executable, payload = intent$backend_payload_sha256)
   process <- run_backend_process(backend$executable, "--capabilities",
                                  timeout = 5, max_output_bytes = 4096L)
   protocols <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
@@ -271,7 +302,31 @@ pairwise_verify_original_live_status <- function(intent, status, seal = NULL) {
       (!is.null(seal) && !identical(ref$source_manifest_sha256, seal))) {
     pairwise_original_live_error("backend reference")
   }
+  cache <- status$data$gemini_cache_usage
+  if (!is.null(cache) && !pairwise_valid_gemini_cache_usage(cache, intent$provider)) {
+    pairwise_original_live_error("Gemini cache resource usage")
+  }
   ref$source_manifest_sha256
+}
+
+pairwise_valid_gemini_cache_usage <- function(cache, provider) {
+  counts <- c("create_intents", "confirmed_resources", "unresolved_creates",
+              "rejected_creates", "resources_with_usage")
+  totals <- c("confirmed_prefix_tokens", "estimated_storage_token_seconds")
+  fields <- c("usage_version", counts, totals, "actual_charge_usd")
+  optional_count <- function(x) is.null(x) || pairwise_batch_count(x)
+  identical(provider, "gemini") && backend_json_object(cache) &&
+    setequal(names(cache), fields) && identical(cache$usage_version, 1L) &&
+    all(vapply(cache[counts], pairwise_batch_count, logical(1L))) &&
+    all(vapply(cache[totals], optional_count, logical(1L))) &&
+    (is.null(cache$actual_charge_usd) ||
+      (pairwise_number(cache$actual_charge_usd) && cache$actual_charge_usd >= 0))
+}
+
+pairwise_report_unresolved_gemini_cache <- function(cache) {
+  if (isTRUE(cache$unresolved_creates > 0L)) {
+    message("A Gemini cache creation is unresolved. Inspect the saved run for recovery and possible charges.")
+  }
 }
 
 pairwise_original_live_status <- function(intent, backend) {
@@ -296,7 +351,7 @@ pairwise_original_live_save_seal <- function(intent, status) {
   seal
 }
 
-pairwise_original_live_progress <- function(mode) {
+pairwise_original_live_progress <- function(mode, progress = NULL) {
   backend_stderr_line_reader(function(bytes) {
     line <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL)
     stages <- c("preparing", "executing", "settled", "partial", "failed", "interrupted")
@@ -312,5 +367,6 @@ pairwise_original_live_progress <- function(mode) {
     detail <- if (length(counts)) paste0(" (", paste(paste(names(counts), unlist(counts)),
                                                         collapse = ", "), ")") else ""
     cat("Comparison ", line$stage, detail, ".\n", sep = "", file = stderr())
+    if (!is.null(progress)) progress(activity = TRUE)
   }, max_bytes = 511L)
 }

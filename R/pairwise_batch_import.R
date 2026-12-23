@@ -414,9 +414,11 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
 
 pairwise_batch_query <- function(backend, command, args, run_id,
                                  import_error = pairwise_batch_import_error, timeout = 30,
-                                 envelope_command = NULL, on_error = NULL) {
+                                 envelope_command = NULL, on_error = NULL,
+                                 wait_callback = NULL) {
   process <- run_backend_process(backend$executable, c(command, args), timeout = timeout,
-                                 max_stdout_bytes = 8L * 1024L * 1024L)
+                                 max_stdout_bytes = 8L * 1024L * 1024L,
+                                 wait_callback = wait_callback)
   command <- paste(command, collapse = " ")
   report <- parse_backend_control(process$stdout, envelope_command %||% command)
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error)) {

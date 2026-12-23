@@ -59,7 +59,8 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
                                 max_stdout_bytes = max_output_bytes, openai_key = NULL,
                                 openai_batch_keyring = FALSE, stderr_callback = NULL,
                                 gemini_env = character(), anthropic_key = NULL, typesafe_key = NULL,
-                                anthropic_wave = FALSE, generative_live = FALSE) {
+                                anthropic_wave = FALSE, generative_live = FALSE,
+                                wait_callback = NULL) {
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
@@ -127,7 +128,8 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
   executable <- resolve_backend_file(executable)
   if (is.null(executable) || !backend_launcher_format(executable)) launch_error()
   unix <- .Platform$OS.type == "unix"
-  stopifnot(is.null(stderr_callback) || is.function(stderr_callback))
+  stopifnot(is.null(stderr_callback) || is.function(stderr_callback),
+            is.null(wait_callback) || is.function(wait_callback))
   command <- executable
   if (unix) {
     command <- backend_exec_helper()
@@ -193,7 +195,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     suppressWarnings({
       if (unix && !backend_exec_started(process, deadline)) launch_error()
       collect_backend_output(process, deadline, limits, stderr_callback,
-                             if (!is.null(stderr_pipe)) stderr_pipe[[2L]])
+                             if (!is.null(stderr_pipe)) stderr_pipe[[2L]], wait_callback)
     }),
     error = function(e) {
       if (inherits(e, "pairwisellm_backend_process_error")) stop(e)
@@ -258,7 +260,7 @@ backend_launcher_format <- function(executable) {
 }
 
 collect_backend_output <- function(process, deadline, limits, stderr_callback = NULL,
-                                   stderr_pipe = NULL) {
+                                   stderr_pipe = NULL, wait_callback = NULL) {
   channels <- list(stdout = process$get_output_connection(),
                    stderr = if (is.null(stderr_pipe)) process$get_error_connection() else stderr_pipe)
   reads <- list(stdout = process$read_output_bytes, stderr = process$read_error_bytes)
@@ -277,6 +279,7 @@ collect_backend_output <- function(process, deadline, limits, stderr_callback = 
       backend_process_error("The JudgmentLLM process timed out.",
                             "pairwisellm_backend_timeout")
     }
+    if (!is.null(wait_callback)) wait_callback()
     wait_ms <- ceiling(min(remaining * 1000, 100))
     if (!pipes_open) {
       process$wait(wait_ms)

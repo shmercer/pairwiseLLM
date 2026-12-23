@@ -1,15 +1,21 @@
 #' Prepare and start a bound grouped comparative Decisions run
 #'
-#' @param config Path to the original RunSpec V4 file for live or supported
+#' @param config A [pairwise_spec()] with data-frame responses, criteria and
+#'   a [make_pairwise_decisions_design()], or the original RunSpec V4 file
+#'   for live or supported
 #'   managed bulk-live Decisions comparisons with explicit `pair_presentations`. Use auto grouping
 #'   for OpenAI, Gemini or Jev live. Use single grouping for independent
 #'   Gemini or Jev live or managed bulk-live.
-#' @param run_id Caller-selected unused run ID.
-#' @param store Existing local JudgmentLLM store.
+#' @param run_id Caller-selected unused run ID. A typed specification can
+#'   use an automatically assigned ID.
+#' @param store Existing local JudgmentLLM store. Omit with a typed
+#'   specification to create a private store for that run.
 #' @param schedule_file Original schedule from [write_pairwise_decisions_schedule()].
 #'   The config must use the corresponding bound presentation file.
+#'   Omit for a typed specification.
 #' @param reference Path for the new sealed run reference. Keep it with the
 #'   schedule and the intent saved at this path with `.prepare.json` appended.
+#'   With a typed specification, omit to use the local pairwiseLLM data folder.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @param provider `"openai"` for the existing OpenAI route or `"gemini"` for
 #'   Gemini Developer Decisions with model `gemini-decision-1`. Gemini requires
@@ -19,7 +25,7 @@
 #'   grouped live or independent live or managed bulk-live `jev-1.14.0`
 #'   Choice. Install the exact `jev_comparative_decisions_bound` build with
 #'   its `typesafe` extra. Grouped managed bulk-live fails before reservation.
-#' @param timeout Maximum seconds to wait for the paid start command.
+#' @param timeout Optional local deadline in seconds.
 #' @param recover Set to `TRUE` to recover the original Gemini or current bound
 #'   Jev execution after a start was recorded. This can send eligible,
 #'   previously untouched requests from the original schedule and incur charges.
@@ -33,6 +39,8 @@
 #'   with `original_preparation_verified = FALSE`.
 #'   Start returns local status information with the CLI's `exit_status`,
 #'   including exit 3 for partial or held work.
+#'   A typed preparation also returns `saved_reference`, which can be
+#'   passed directly to start, status, continuation and publication.
 #' @details Preparation saves a public JudgmentLLM identity before a single
 #'   prepare call. If the reply is lost, call
 #'   `recover_pairwise_decisions_preparation()` in a fresh R session. It uses
@@ -89,8 +97,20 @@
 #'   [write_pairwise_decisions_run_ref()]
 #' @family bound grouped Decisions
 #' @export
-prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file, reference,
-                                          executable = NULL, provider = "openai") {
+prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
+                                          schedule_file = NULL, reference = NULL,
+                                          executable = NULL, provider = NULL,
+                                          progress = NULL, timeout = NULL) {
+  if (pairwise_has_decisions_design(config)) {
+    if (!is.null(schedule_file) || (!is.null(provider) && !identical(provider, config$provider))) {
+      pairwise_config_error("config", "use the design and provider from the typed Decisions specification")
+    }
+    return(pairwise_prepare_decisions_data(config, run_id, store, reference, executable,
+                                           progress, timeout))
+  }
+  provider <- provider %||% "openai"
+  report <- pairwise_operation_progress(progress, "Decisions")
+  if (!is.null(report)) report("Checking original preparation inputs")
   require_backend_package("filelock", "1.0.2")
   provider <- pairwise_value(provider, c("choice", "openai", "gemini", "typesafe"), "provider")
   config <- pairwise_path(config, "config")
@@ -98,10 +118,17 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
   config_sha256 <- pairwise_decisions_prepare_config(config, provider)
   pin <- read_backend_pin()
   jev <- identical(provider, "typesafe")
+  if (!pairwise_backend_explicit(executable)) {
+    executable <- pairwise_probe_current_managed_backend(executable, pin)$executable
+  }
   selected <- find_backend_executable(executable)
   identity <- probe_backend_identity(selected)$data
-  managed_pin <- pin[[pairwise_managed_backend_role]]
-  managed <- identical(identity$package_payload_sha256, managed_pin$package_payload_sha256)
+  managed_pins <- pin[intersect(pairwise_current_managed_roles, names(pin))]
+  matches <- vapply(managed_pins, function(record) {
+    identical(identity$package_payload_sha256, record$package_payload_sha256)
+  }, logical(1L))
+  managed_pin <- if (any(matches)) managed_pins[[which(matches)[[1L]]]]
+  managed <- !is.null(managed_pin)
   if (jev && !managed && is.null(pin[["jev_comparative_decisions_bound"]])) {
     pairwise_config_error("provider", "bound Jev requires a reviewed installed backend in the compatibility record")
   }
@@ -146,9 +173,11 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
   }
   intent$preparation_identity <- identity$data$preparation_identity
   pairwise_write_decisions_record(intent_path, intent)
+  if (!is.null(report)) report("Preparing and sealing the original run")
   launch <- pairwise_decisions_launch(backend, intent, "prepare",
     c(paste0("--config=", config), paste0("--preparation-identity=", intent$preparation_identity),
-      binding_args))
+      binding_args), timeout = timeout %||% if (managed) 3600 else 30,
+    wait_callback = if (!is.null(report)) function() report())
   if (!identical(launch$exit_status, 0L) || !identical(launch$report$status, "ok") ||
       !is.null(launch$report$error)) {
     pairwise_backend_command_error("runs prepare", launch$exit_status, launch$report$error$category)
@@ -158,7 +187,82 @@ prepare_pairwise_decisions_run <- function(config, run_id, store, schedule_file,
       !identical(seal, pairwise_decisions_original_preparation_seal(intent, backend))) {
     pairwise_decisions_run_error("the original preparation proof")
   }
-  pairwise_decisions_complete_preparation(reference, intent, backend, seal)
+  if (!is.null(report)) report("Verifying the original schedule and saved reference")
+  prepared <- pairwise_decisions_complete_preparation(reference, intent, backend, seal)
+  if (!is.null(report)) report("Preparation complete")
+  prepared
+}
+
+pairwise_has_decisions_design <- function(spec) {
+  inherits(spec, "pairwise_spec") && inherits(spec$pair_presentations, "pairwise_decisions_design")
+}
+
+pairwise_decisions_data_spec <- function(spec, directory = NULL, store = NULL) {
+  design <- spec$pair_presentations
+  responses <- spec$input
+  pairwise_table(responses, "responses", c("item_id", "text"), unique_id = "item_id")
+  if (!is.data.frame(spec$criteria) ||
+      !identical(pairwise_value(spec$schema_version, "integer", "schema_version"), 4L) ||
+      !is.null(spec$pairs) || !is.null(spec$output_path)) {
+    pairwise_config_error("spec", "use V4 Decisions with in-memory criteria and the fixed presentation design")
+  }
+  provider <- spec$provider
+  endpoints <- c(openai = "decisions", gemini = "decisions", typesafe = "systemone")
+  if (!pairwise_string(provider) || !provider %in% names(endpoints) ||
+      !identical(spec$endpoint, unname(endpoints[[provider]]))) {
+    pairwise_config_error("spec", "use a supported provider-backed Decisions route")
+  }
+  if (is.null(directory)) {
+    spec$input <- "responses.jsonl"
+    spec$pair_presentations <- "presentations.jsonl"
+    pairwise_spec_wire(spec)
+    return(invisible(spec))
+  }
+  spec$input <- write_pairwise_responses(responses, file.path(directory, "responses.jsonl"))
+  saved <- write_pairwise_decisions_schedule(design$pairs, store = store,
+    path = file.path(directory, "schedule.json"), criteria = spec$criteria,
+    repetitions = design$repetitions, include_reversals = design$include_reversals)
+  spec$pair_presentations <- saved$pair_presentations
+  list(spec = spec, schedule_file = saved$schedule_file)
+}
+
+pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, executable,
+                                            progress, timeout) {
+  executable <- pairwisellm_backend(executable, managed = TRUE)$executable
+  if (is.null(reference)) {
+    project <- pairwise_decisions_data_directory()
+    if (!dir.exists(project)) dir.create(project, recursive = TRUE, mode = "0700")
+    directory <- tempfile("comparison-", tmpdir = pairwise_base_dir(project))
+    if (!dir.create(directory, mode = "0700")) pairwise_config_error("reference", "choose a new run directory")
+    reference <- file.path(directory, "run.json")
+  } else {
+    reference <- pairwise_path(reference, "reference")
+    parent <- pairwise_base_dir(dirname(reference))
+    directory <- tempfile("comparison-", tmpdir = parent)
+    if (!dir.create(directory, mode = "0700")) pairwise_config_error("reference", "choose a new run directory")
+  }
+  if (is.null(store)) {
+    store <- file.path(directory, "store")
+    if (!dir.create(store, mode = "0700")) pairwise_config_error("store", "choose a new local directory")
+  }
+  run_id <- run_id %||% basename(directory)
+  if (pairwise_progress_enabled(progress)) message("Decisions | Preparing responses and fixed presentation design.")
+  material <- pairwise_decisions_data_spec(spec, directory, pairwise_base_dir(store))
+  config <- write_pairwise_spec(material$spec, file.path(directory, "config.json"))
+  prepared <- tryCatch(
+    prepare_pairwise_decisions_run(config, run_id, store, material$schedule_file,
+      reference, executable, spec$provider, progress, timeout),
+    pairwisellm_decisions_prepare_response_lost = function(e) {
+      e$reference <- reference
+      stop(e)
+    })
+  prepared$pairs$backend_pair_uid <- vapply(prepared$occurrences, function(row) row$pair$pair_uid, "")
+  prepared$saved_reference <- reference
+  prepared
+}
+
+pairwise_decisions_data_directory <- function() {
+  file.path(tools::R_user_dir("pairwiseLLM", "data"), "decisions")
 }
 
 pairwise_decisions_prepare_config <- function(config, provider) {
@@ -311,15 +415,16 @@ pairwise_decisions_read_preparation_intent <- function(path) {
 
 #' @rdname prepare_pairwise_decisions_run
 #' @export
-start_pairwise_decisions_run <- function(reference, executable = NULL, timeout = 300, recover = FALSE,
+start_pairwise_decisions_run <- function(reference, executable = NULL, timeout = NULL, recover = FALSE,
                                          progress = NULL) {
-  if (!pairwise_number(timeout) || timeout <= 0) {
+  if (!is.null(timeout) && (!pairwise_number(timeout) || timeout <= 0)) {
     pairwise_config_error("timeout", "supply a positive number of seconds")
   }
   recover <- pairwise_value(recover, "logical", "recover")
   ref <- pairwise_decisions_read_run_ref(reference)
   provider <- pairwise_decisions_run_provider(ref)
   managed <- pairwise_managed_decisions_reference(ref, read_backend_pin())
+  timeout <- timeout %||% if (managed) 3600 else 300
   gemini <- identical(provider, "gemini")
   jev <- identical(provider, "typesafe")
   jev_bound <- jev && identical(pairwise_decisions_jev_role(ref, read_backend_pin()),
@@ -390,15 +495,21 @@ start_pairwise_decisions_run <- function(reference, executable = NULL, timeout =
   seal_arg <- paste0("--preparation-seal=", ref$source_manifest_sha256)
   callback <- if (managed && stream) pairwise_ordinary_decisions_progress(ref$run_id)
   if (!is.null(callback)) seal_arg <- c(seal_arg, "--decisions-progress")
+  launch_run <- function(...) {
+    if (is.null(callback)) return(pairwise_decisions_launch(...))
+    status <- pairwise_operation_progress(progress, "Decisions")
+    status("Waiting for original provider requests and retained results")
+    pairwise_decisions_launch(..., wait_callback = function() status())
+  }
   launch <- if (gemini) {
     gemini_env <- Sys.getenv(c("GOOGLE_API_KEY", "GEMINI_API_KEY"), unset = NA_character_)
-    pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout,
+    launch_run(backend, ref, "start", seal_arg, timeout,
                                gemini_env = gemini_env[!is.na(gemini_env)], stderr_callback = callback)
   } else if (jev) {
-    pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout, typesafe_key = key,
+    launch_run(backend, ref, "start", seal_arg, timeout, typesafe_key = key,
       stderr_callback = if (managed) callback else if (stream) pairwise_decisions_progress_reader(ref$run_id))
   } else {
-    pairwise_decisions_launch(backend, ref, "start", seal_arg, timeout, key, stderr_callback = callback)
+    launch_run(backend, ref, "start", seal_arg, timeout, key, stderr_callback = callback)
   }
   report <- launch$report
   ok <- identical(launch$exit_status, 0L) && identical(report$status, "ok") && is.null(report$error)
@@ -523,7 +634,8 @@ pairwise_decisions_file_bytes <- function(path) {
 }
 
 pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 30, key = NULL,
-                                      gemini_env = character(), typesafe_key = NULL, stderr_callback = NULL) {
+                                      gemini_env = character(), typesafe_key = NULL, stderr_callback = NULL,
+                                      wait_callback = NULL) {
   command <- c("runs", operation)
   args <- c(command, paste0("--run=", ref$run_id), paste0("--store=", ref$store), extra, "--json")
   lost <- function(e) {
@@ -536,7 +648,10 @@ pairwise_decisions_launch <- function(backend, ref, operation, extra, timeout = 
       class = "pairwisellm_decisions_prepare_response_lost"
     ))
   }
-  run <- function(...) pairwise_run_backend_operation(if (operation == "start") ref, ...)
+  run <- function(...) {
+    pairwise_run_backend_operation(if (operation == "start") ref, ...,
+                                   wait_callback = wait_callback)
+  }
   tryCatch({
     if (length(gemini_env)) {
       result <- run(backend$executable, args, timeout = timeout, gemini_env = gemini_env,
