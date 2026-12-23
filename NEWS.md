@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* Managed Batch collection reports durable physical results, local throughput,
+  result-source acquisition and verification in interactive R on Linux, macOS
+  and Windows. Use `progress = TRUE` in scripts or `progress = FALSE` for quiet
+  collection.
+
 * Reduce idle CPU use while waiting for JudgmentLLM to return results or report
   progress.
 

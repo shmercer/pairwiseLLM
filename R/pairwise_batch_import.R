@@ -178,6 +178,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!is.null(result_cut)) pairwise_config_error("result_cut", "supply the saved preparation reference")
     backend_pin <- match.arg(backend_pin)
   }
+  show <- study && interactive()
+  if (show) message("Batch | Checking the saved comparison schedule.")
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
   if (with_reference) {
@@ -368,6 +370,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   member_keys <- vapply(links, `[[`, "", "member_key")
   conflicted <- pairwise_batch_conflict_members(controls, member_keys, cut$fact_high_water_mark)
 
+  if (show) message("Batch | Verifying result evidence and assembling R comparisons.")
   raw <- read_audit("results")
   out <- pairwise_batch_map(pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
                             backend$schemas$normalized_result, conflicted)

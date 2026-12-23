@@ -164,6 +164,9 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   checked <- pairwise_study_batch_backend(executable, read_backend_pin(), ref = ref)
   backend <- checked$backend
+  stream <- pairwise_batch_progress_enabled(progress, backend$executable,
+                                             managed = !is.null(backend$managed))
+  if (stream && action == "collect") message("Batch | Checking the saved run and original jobs.")
   target <- pairwise_study_batch_target(ref, backend)
   manifest <- target$manifest
   pairwise_batch_require_qualified_cache(manifest)
@@ -177,7 +180,6 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
       deadline_seconds <= 0 || deadline_seconds > 86400)) {
     pairwise_config_error("deadline_seconds", "supply a positive pass deadline of at most 86,400 seconds")
   }
-  stream <- pairwise_batch_progress_enabled(progress, backend$executable)
   if (stream && action != "collect") message(sprintf("Batch: %s the original run.",
     if (action == "submit") "submitting" else "resuming"))
   config <- if (!is.null(backend$managed) && identical(manifest$capture, "minimal")) {
@@ -221,6 +223,9 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   result[[paste0(switch(action, submit = "submission", collect = "collection", resume = "resume"),
     "_backend")]] <- checked$pin
   if (action != "submit") {
+    if (stream && action == "collect" && data$batch$accepted_jobs > 0L) {
+      message("Batch | Verifying and publishing the result cut and assembling its R reference.")
+    }
     result["result_cut"] <- list(if (original_only) {
       pairwise_study_original_audit(ref, backend, report)
     } else if (data$batch$accepted_jobs > 0L) {
