@@ -423,7 +423,9 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
 
 pairwise_batch_progress_enabled <- function(progress, executable, managed = FALSE) {
   if (identical(progress, FALSE) || (is.null(progress) && !interactive())) return(FALSE)
-  if (.Platform$OS.type == "unix" || managed) {
+  # Managed callers have already verified a pinned console that accepts this flag.
+  if (managed) return(TRUE)
+  if (.Platform$OS.type == "unix") {
     help <- tryCatch(run_backend_process(executable, c("batch", "collect", "--help"), timeout = 5),
                      pairwisellm_backend_process_error = function(e) NULL)
     if (identical(help$status, 0L) &&

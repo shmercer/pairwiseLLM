@@ -302,3 +302,12 @@ test_that("managed frames show durable invocation and resumed counts", {
   expect_no_message(feed(sub('"schema_version":1', '"schema_version":1,"schema_version":1',
                              frame, fixed = TRUE)))
 })
+
+test_that("managed Batch progress uses the already verified console", {
+  local_mocked_bindings(run_backend_process = function(...) stop("Unexpected CLI help probe"))
+  expect_true(pairwise_batch_progress_enabled(TRUE, "verified-console", managed = TRUE))
+  expect_false(pairwise_batch_progress_enabled(FALSE, "verified-console", managed = TRUE))
+  if (!interactive()) {
+    expect_false(pairwise_batch_progress_enabled(NULL, "verified-console", managed = TRUE))
+  }
+})
