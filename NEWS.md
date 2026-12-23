@@ -3,6 +3,9 @@
 * Managed study preparation reports advisory storage estimates. A forecast
   shortage leaves the ordinary workflow available. Storage write failures
   direct the researcher to the affected volume and original saved run.
+  Storage messages use GB or MB when applicable. For a plan or preview
+  without a configured output path, check the estimate from saved preparation
+  for the chosen study store.
 
 * Managed Batch collection reports durable physical results, local throughput,
   result-source acquisition and verification in interactive R on Linux, macOS

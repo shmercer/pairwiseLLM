@@ -152,7 +152,7 @@ run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, p
                         max_stdout_bytes = stdout_limit * 1024L * 1024L)
   }
   data <- parse_pairwise_preflight(process, paste(command, collapse = " "), wire, pair_uid, prepared)
-  pairwise_storage_advisory(data$storage_estimate)
+  if (!is.null(wire$output_path)) pairwise_storage_advisory(data$storage_estimate)
   if (is.null(pair_uid)) return(data)
   if (prepared && identical(data[["availability"]], "withheld")) pair_uid <- NULL
   list(backend_version = backend$version, schema_version = wire$schema_version,
