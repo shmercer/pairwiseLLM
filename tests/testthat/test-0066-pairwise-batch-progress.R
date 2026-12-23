@@ -352,6 +352,6 @@ test_that("a waiting phase emits a heartbeat before the child returns", {
     }
   )
   expect_true(heartbeat_before_return)
-  expect_identical(output$stdout, "complete\n")
+  expect_match(output$stdout, "^complete\\r?\\n$")
   expect_identical(output$status, 0L)
 })
