@@ -63,7 +63,7 @@ inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original
     pairwise_config_error("reference", "use a study Batch preparation reference")
   }
   imported <- import_pairwise_batch_results(pairs, reference = ref, result_cut = result_cut,
-    executable = executable)
+    executable = executable, progress = !quiet)
   cut <- imported$result_cut
   directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
   audit_manifest <- imported$provenance$manifest

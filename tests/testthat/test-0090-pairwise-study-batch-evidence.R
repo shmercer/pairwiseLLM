@@ -601,7 +601,7 @@ test_that("comparative Batch inspection separates failed jobs, member results an
     pairwise_batch_source_manifest = function(...) list(manifest = source),
     pairwise_verify_native_batch_manifest = function(...) invisible(NULL),
     pairwise_verify_native_batch_crosswalk = function(...) invisible(NULL),
-    pairwise_batch_jsonl = function(bundle, name, research_path = NULL, project = identity) {
+    pairwise_batch_jsonl = function(bundle, name, research_path = NULL, project = identity, ...) {
       lapply(audit_files[[name]], project)
     },
     pairwise_read_terminal_outcomes = function(...) list(provider = "gemini", rows = list(c(
@@ -616,6 +616,9 @@ test_that("comparative Batch inspection separates failed jobs, member results an
       tibble::tibble(request_uid = "request-4", reason = "provider_candidate", eligible = TRUE, dispatch_ready = FALSE)
     }
   )
+  ordinary <- import_pairwise_batch_results(pairs, reference = ref, result_cut = cut, progress = FALSE)
+  expect_identical(inspected, 0L)
+  expect_identical(ordinary$scientific$status[1:4], c("missing", "missing", "accepted", "errored"))
   expect_message(report <- inspect_pairwise_batch(pairs, ref, quiet = FALSE),
                  "Terminal jobs without verified member outcomes total 1 and affect 2 physical attempts", fixed = TRUE)
   expect_identical(report$result_cut, cut)

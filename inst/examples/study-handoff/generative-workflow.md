@@ -176,6 +176,10 @@ results <- import_pairwise_batch_results(batch$schedule, reference = batch$refer
                                          result_cut = cut)
 ```
 
+Interactive R shows local verification and assembly progress. Use
+`progress = TRUE` to show it in a script. Use `inspect_pairwise_batch()`
+separately when you need current retry diagnostics.
+
 These analysis exports can be copied for analysis. Keep the executable stores
 and their references in their original locations for continued execution.
 For larger generative runs, see `?read_pairwise_live_run` for incremental

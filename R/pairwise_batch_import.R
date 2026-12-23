@@ -57,6 +57,9 @@
 #'   an original-wave pin or an OpenAI run on `openai_comparative_expanded_waves`,
 #'   omit `result_cut` to publish and import the current partial or final audit
 #'   with the original reference and schedule.
+#' @param progress Logical or `NULL`. Show local verification and R assembly
+#'   progress by default in interactive R. Use `FALSE` for quiet reading or
+#'   `TRUE` to show progress in a script.
 #' @param bundle_id The ID from an already published native Batch audit
 #'   manifest. An earlier and a later cut of the same run have separate IDs.
 #' @param include_retries For named verification of a run prepared with
@@ -78,7 +81,8 @@
 #'   bundle ID, exact audit manifest digest and reviewed installed reader identity.
 #' @details Study imports can reopen original, partial or cumulative cuts using
 #'   their saved references offline. With just a study reference, the function
-#'   publishes a current cut from local evidence.
+#'   publishes a current cut from local evidence. For retry diagnostics, use
+#'   [inspect_pairwise_batch()] separately.
 #'
 #'   With `reference` and `result_cut`, import reopens that exact audit
 #'   and its existing crosswalk using the reviewed result reader. Both verification
@@ -144,7 +148,9 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                                           "openai_comparative_portable_retry",
                                                           "openai_comparative_retry_wait",
                                                           "openai_comparative_expanded_waves"),
-                                          reference = NULL, result_cut = NULL) {
+                                          reference = NULL, result_cut = NULL, progress = NULL) {
+  if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
+  report_progress <- pairwise_batch_read_progress(progress)
   with_reference <- !is.null(reference)
   saved <- with_reference && !is.null(result_cut)
   pin <- read_backend_pin()
@@ -178,8 +184,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!is.null(result_cut)) pairwise_config_error("result_cut", "supply the saved preparation reference")
     backend_pin <- match.arg(backend_pin)
   }
-  show <- study && interactive()
-  if (show) message("Batch | Checking the saved comparison schedule.")
+  if (!is.null(report_progress)) report_progress("Checking the saved comparison schedule")
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
   if (with_reference) {
@@ -188,11 +193,13 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
   }
   if (study && !saved) {
+    if (!is.null(report_progress)) report_progress("Publishing the current result cut from local evidence")
     backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
     result_cut <- pairwise_publish_study_cut(ref, backend)
     saved <- TRUE
   }
   if (saved) {
+    if (!is.null(report_progress)) report_progress("Verifying the saved result cut and crosswalk")
     opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
                                              result_cut$crosswalk_store, saved = result_cut,
                                              allow_partitioned_reader = TRUE)
@@ -205,6 +212,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     run_status <- NULL
     manifest_path <- bundle$manifest_path
   } else {
+    if (!is.null(report_progress)) report_progress("Verifying the original Batch evidence")
     run_id <- pairwise_value(run_id, "id", "run_id")
     store <- pairwise_base_dir(store)
     if (!pairwise_sha256(source_manifest_sha256)) {
@@ -325,6 +333,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, bundle$run_directory,
                                                source_manifest_sha256, bundle$manifest)
   }
+  if (!is.null(report_progress)) report_progress("Matching verified comparisons to the original schedule")
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk,
                                source_manifest_sha256)
   if (native) {
@@ -361,7 +370,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   }
   read_audit <- function(name) {
     project <- if (include_audit) identity else function(row) pairwise_batch_project_audit(row, name)
-    pairwise_batch_jsonl(bundle, paste0(name, ".jsonl"), research_path, project)
+    pairwise_batch_jsonl(bundle, paste0(name, ".jsonl"), research_path, project,
+                         progress = report_progress)
   }
   members <- read_audit("members")
   jobs <- read_audit("jobs")
@@ -371,8 +381,8 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
   member_keys <- vapply(links, `[[`, "", "member_key")
   conflicted <- pairwise_batch_conflict_members(controls, member_keys, cut$fact_high_water_mark)
 
-  if (show) message("Batch | Verifying result evidence and assembling R comparisons.")
   raw <- read_audit("results")
+  if (!is.null(report_progress)) report_progress("Assembling verified R comparisons")
   out <- pairwise_batch_map(pairs, schedule, links, members, raw, run_id, source_manifest_sha256,
                             backend$schemas$normalized_result, conflicted)
   provenance <- list(
@@ -398,6 +408,7 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     published <- TRUE
   }
   if (!include_audit) imported$audit <- NULL
+  if (!is.null(report_progress)) report_progress("Verified comparative Batch results are ready")
   imported
 }
 
@@ -478,7 +489,7 @@ pairwise_batch_checked_bundle <- function(manifest, path, reported_store, run_id
        run_directory = substr(path, 1L, nchar(path) - nchar(suffix)))
 }
 
-pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identity) {
+pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identity, progress = NULL) {
   archive <- !is.null(bundle$research_dir)
   research <- archive || !is.null(copy_dir)
   fail <- function() {
@@ -513,8 +524,12 @@ pairwise_batch_jsonl <- function(bundle, name, copy_dir = NULL, project = identi
   snapshot <- if (is.null(copy_dir)) file(open = "w+b") else
     file(pairwise_os_path(file.path(copy_dir, name)), "w+b")
   on.exit(close(snapshot))
+  on_rows <- if (!is.null(progress)) {
+    progress(sprintf("Reading and verifying %s (%.2f MiB)", name, artifact$byte_length / 1024^2))
+    function(done, total) progress(paste("Parsing", name), done, total)
+  }
   records <- pairwise_batch_read_audit_file(path, artifact, entry$rows, snapshot, fail, project,
-                                           archive = archive, line_limit = line_limit)
+                                           archive = archive, line_limit = line_limit, on_rows = on_rows)
   if (!is.null(copy_dir) &&
       !isTRUE(Sys.chmod(pairwise_os_path(file.path(copy_dir, name)), "0600", use_umask = FALSE))) fail()
   records

@@ -311,3 +311,14 @@ test_that("managed Batch progress uses the already verified console", {
     expect_false(pairwise_batch_progress_enabled(NULL, "verified-console", managed = TRUE))
   }
 })
+
+test_that("local audit progress is quiet when disabled and throttles record counts", {
+  expect_null(pairwise_batch_read_progress(FALSE))
+  now <- 0
+  progress <- pairwise_batch_read_progress(TRUE, clock = function() c(elapsed = now))
+  expect_message(progress("Opening verified evidence"), "Batch | Opening verified evidence.", fixed = TRUE)
+  expect_no_message(progress("Parsing", 1024, 2050))
+  now <- 3
+  expect_message(progress("Parsing", 2048, 2050), "2048/2050 records", fixed = TRUE)
+  expect_message(progress("Assembling comparisons"), "Batch | Assembling comparisons.", fixed = TRUE)
+})

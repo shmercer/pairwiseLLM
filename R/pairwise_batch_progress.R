@@ -102,3 +102,16 @@ render_batch_collection_progress <- function(event) {
       durable < counts$expected) parts <- c(parts, paste("about", elapsed(counts$eta_seconds), "remaining"))
   message(paste(c("Batch", parts), collapse = " | "))
 }
+
+pairwise_batch_read_progress <- function(progress, clock = proc.time) {
+  if (identical(progress, FALSE) || (is.null(progress) && !interactive())) return(NULL)
+  last <- 0
+  function(stage, completed = NULL, total = NULL) {
+    now <- clock()[["elapsed"]]
+    if (is.null(completed) || now - last >= 3) {
+      detail <- if (!is.null(completed)) sprintf(" (%.0f/%.0f records)", completed, total)
+      message(paste0("Batch | ", stage, detail, "."))
+      last <<- now
+    }
+  }
+}

@@ -1,5 +1,9 @@
 # pairwiseLLM (development version)
 
+* `import_pairwise_batch_results()` shows local cut verification and R
+  assembly progress in interactive R. Use `progress = TRUE` in scripts
+  or `FALSE` for quiet reads. Retry diagnostics remain a separate inspection.
+
 * Preserve the backend's local storage advice when managed preparation
   rejects a run directory. The Batch guide shows how to advance an eligible
   original Responses job after a first submission failure.
