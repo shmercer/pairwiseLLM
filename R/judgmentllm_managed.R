@@ -42,6 +42,16 @@ pairwise_check_managed_storage <- function(backend, store, action) {
                                  timeout = 30, max_output_bytes = 4096L)
   command <- if (identical(action, "init")) "runs" else "runs storage"
   report <- parse_backend_control(process$stdout, command)
+  if (identical(process$status, 2L) && identical(report$status, "error") &&
+      is.null(report$run_id) && is.null(report$run_status) &&
+      !length(report$artifacts) && !length(report$data) &&
+      identical(report$error$category, "unsupported_capability") &&
+      identical(report$error$retryable, FALSE)) {
+    stop(errorCondition(report$error$message,
+      class = c("pairwisellm_managed_storage_unsupported", "pairwisellm_backend_command_error"),
+      command = paste("runs", action), exit_status = process$status, category = report$error$category,
+      retryable = report$error$retryable, store = store))
+  }
   if (!identical(process$status, 0L) || !identical(report$status, "ok") || !is.null(report$error) ||
       !is.null(report$run_id) || !is.null(report$run_status) ||
       !identical(report$data$storage_report_version, 1L)) {

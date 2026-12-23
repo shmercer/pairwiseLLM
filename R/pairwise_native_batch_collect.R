@@ -90,15 +90,20 @@
 #' @details On a study run, use the intended configured credential. Collection
 #'   without `advance_waves` reads accepted jobs. Supply a positive
 #'   `wait_seconds` with `advance_waves = TRUE` to explicitly allow further
-#'   original starts within that wait. To advance an authorized retry, repeat
+#'   original starts within that wait. For managed Responses, this includes
+#'   an eligible first job after a pre-dispatch failure or when its upload
+#'   was accepted before the job was created. Inspect [pairwise_batch_status()]
+#'   and fix any local problem before advancing the same reference. Keep
+#'   uncertain uploads or creates for reconciliation and use plain collection
+#'   to read independently accepted jobs. To advance an authorized retry, repeat
 #'   its saved [retry_pairwise_batch()] call with a bounded wait.
 #'
 #' This invokes one installed `batch collect` command with the original
 #'   run ID and store. JudgmentLLM verifies the original accepted job and its
 #'   receipts and owns the wait and provider reads. Keep the original source
-#'   files in place. Historical jobs require the preparation seal and original
-#'   Linux Secret Service session. Ordinary collection uses the original
-#'   configured `OPENAI_API_KEY` on the Linux routes in
+#'   files in place. Historical keyring jobs require the preparation seal and
+#'   original Linux Secret Service session. Historical ordinary collection uses
+#'   the original configured `OPENAI_API_KEY` on the Linux routes in
 #'   [submit_pairwise_batch()]. The key reaches only the collecting CLI child.
 #'   JudgmentLLM refuses a replacement credential before remote reads.
 #'   Verify the wheel digest when provisioning the executable. Ordinary
@@ -141,7 +146,7 @@
 #'   Missing evidence and uncertain uploads or creates hold capacity. On #266,
 #'   `original_wave_release_unverified` in `data$collection$codes` reports a
 #'   partial result when the backend cannot verify a predecessor's release.
-#'   [resume_pairwise_batch()] authorizes a separate pass advancing up to
+#'   On compatible historical waves, [resume_pairwise_batch()] advances up to
 #'   one eligible original job. A one-pass collection reads ready
 #'   sources. Managed collection reports the provider jobs observed locally,
 #'   source bytes where available, and physical results saved durably.

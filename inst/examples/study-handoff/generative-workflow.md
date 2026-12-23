@@ -94,8 +94,11 @@ interruption does not imply remote cancellation.
 For native Batch, submit from the prepared reference. Status is a local read.
 Collect-only checks accepted jobs and reads results. On the managed backend,
 `resume_pairwise_batch()` also reconciles and collects existing work. To
-advance queued originals when capacity becomes available, opt in with
-`advance_waves = TRUE` during the wait.
+advance eligible originals when capacity becomes available, opt in with
+`advance_waves = TRUE` during the wait. On managed OpenAI Responses this
+can also continue the first job after a pre-dispatch failure or with its
+retained upload receipt. Fix any reported local problem and use the original
+reference and configured key.
 Use `pairwise_batch_status(reference)` for the saved originals, provider
 observations and missing local results. A recorded rate-limit response can
 leave acceptance uncertain. Keep the saved reference and collect accepted

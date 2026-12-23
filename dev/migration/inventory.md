@@ -37,7 +37,7 @@ after P0 and depend on coverage and approval.
 | `R/adaptive_rank.R`, `R/adaptive_run.R`, `R/adaptive_step.R`, `R/adaptive_pairing_strategy.R`, `R/adaptive_persist.R` | R judge callback and transactional step/round boundaries. Scientific RDS session stores state, metadata, step/round/link logs and optional fit and item logs. Introduce a recoverable execution reference without moving science into the provider store. |
 | `R/link_session.R`, `R/link_legacy.R`, `R/rubric_*.R`, `R/warm_start_*_io.R`, `R/warm_start_model_artifact.R`, `inst/models/` | Linking has its own `link-session.rds`, allowed methods and integrity guards. Rubric, warm-start and model artifacts remain R scientific data. Existing exclusions for unsupported legacy Phase B formats still apply. |
 
-## Examined backend and open contracts
+## Historical backend review at the migration baseline
 
 JudgmentLLM source [`4ee52b406b318e38cc9b5e0d60af3fb2bb2fe139`](https://github.com/shmercer/judgmentLLM/tree/4ee52b406b318e38cc9b5e0d60af3fb2bb2fe139)
 is the source review pin. The
@@ -47,8 +47,11 @@ documents `validate`, `plan`, `templates preview --pair-uid`, `auth status`,
 route-specific `batch` operations. Use generative RunSpec V3 and Decisions
 RunSpec V4 where supported, control envelope 1, normalized result schema 1, and
 separately versioned plans, renderers and lifecycle audit manifests. This
-inspection supports interface design. Installed-artifact acceptance belongs
-to P1 and the affected execution increment.
+inspection records the capabilities of the reviewed migration baseline.
+For current admitted workflows, see the
+[public execution contract](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)
+and the [installed study guide](../../inst/examples/study-handoff/README.md).
+Exact installed-artifact acceptance is tracked separately.
 
 | Area | Observed support and remaining dependency |
 | --- | --- |

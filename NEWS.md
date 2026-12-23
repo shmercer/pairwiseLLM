@@ -1,5 +1,9 @@
 # pairwiseLLM (development version)
 
+* Preserve the backend's local storage advice when managed preparation
+  rejects a run directory. The Batch guide shows how to advance an eligible
+  original Responses job after a first submission failure.
+
 * Managed study preparation reports advisory storage estimates. A forecast
   shortage leaves the ordinary workflow available. Storage write failures
   direct the researcher to the affected volume and original saved run.

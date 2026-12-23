@@ -641,3 +641,35 @@ test_that("comparative Batch inspection separates failed jobs, member results an
                "Gemini Developer retry dispatch awaits provider qualification", class = "pairwisellm_invalid_spec")
   expect_identical(inspected, 1L)
 })
+
+test_that("managed store checks preserve the backend's local storage diagnostic", {
+  store <- withr::local_tempdir()
+  reply <- list(schema_version = 1L, command = "runs", status = "error",
+    run_id = NULL, run_status = NULL, artifacts = stats::setNames(list(), character()),
+    data = stats::setNames(list(), character()),
+    error = list(category = "unsupported_capability", message = "", retryable = FALSE))
+  operation <- "init"
+  local_mocked_bindings(run_backend_process = function(executable, args, ...) {
+    expect_identical(args, c("runs", operation, paste0("--store=", store), "--json"))
+    list(status = 2L, stdout = pairwise_encode_json(reply), stderr = "Private subprocess output")
+  })
+  check <- function() pairwise_check_managed_storage(list(executable = "fixture"), store, operation)
+  for (operation in c("init", "storage")) {
+    reply$command <- if (operation == "init") "runs" else "runs storage"
+    for (volume in c("ext4 with barriers", "APFS", "fixed NTFS")) {
+      reply$error$message <- paste(
+        "Choose a private writable directory owned by your account on local", volume,
+        "for active run storage. Use the original run directory when recovering existing execution.")
+      error <- expect_error(check(), class = "pairwisellm_managed_storage_unsupported")
+      expect_identical(conditionMessage(error), reply$error$message)
+      expect_s3_class(error, "pairwisellm_backend_command_error")
+      expect_identical(error$store, store)
+      expect_identical(error$category, "unsupported_capability")
+      expect_false(error$retryable)
+    }
+  }
+  reply$error$category <- "validation"
+  error <- expect_error(check(), class = "pairwisellm_backend_command_error")
+  expect_false(inherits(error, "pairwisellm_managed_storage_unsupported"))
+  expect_identical(conditionMessage(error), "JudgmentLLM runs storage failed during offline processing.")
+})

@@ -26,8 +26,11 @@
 #' @details On the managed study backend, resume reconciles and collects
 #'   existing Responses, Messages and Gemini Developer work. For a bounded
 #'   wait that can start eligible queued originals, use [collect_pairwise_batch()]
-#'   with `wait_seconds` and `advance_waves = TRUE`. A study response can
-#'   include a named `result_cut`.
+#'   with `wait_seconds` and `advance_waves = TRUE`. This includes an eligible
+#'   managed Responses first job after a pre-dispatch failure or once its
+#'   upload receipt is retained. Inspect [pairwise_batch_status()] on the
+#'   same reference first. An uncertain upload or create remains held for
+#'   reconciliation. A study response can include a named `result_cut`.
 #'
 #' Start the first wave with [submit_pairwise_batch()]. Keep the original
 #'   provider key configured in R for remote continuation. Use

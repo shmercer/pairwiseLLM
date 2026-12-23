@@ -262,7 +262,8 @@ pair, two repetitions and both presentation orders. Edit its inputs and
 criterion for your study. Optional `max_job_requests = 2L` demonstrates a
 two-job preparation. For managed Anthropic Messages, add `concurrency = 2L`
 to allow two outstanding original jobs after explicit wave advancement.
-Omitting concurrency uses one. Messages defaults to 5,000 physical requests
+With concurrency omitted, the backend admits eligible jobs within provider
+capacity and invocation limits. Messages defaults to 5,000 physical requests
 or 32 MiB of encoded input per job, whichever comes first. Pass
 `max_job_requests` or `max_job_input_bytes` to change the targets, up to 25,000
 requests and 128 MiB per job on the managed study backend.
@@ -279,6 +280,12 @@ Use `OPENAI_API_KEY` for Responses, `ANTHROPIC_API_KEY` for Messages, or
 explicit advancement may incur charges. These calls are separate from the
 offline script.
 
+For a new managed Batch store, supply a private local directory on ext4
+with barriers (Linux), APFS (Intel macOS), or fixed NTFS (Windows). Use a
+short path under your Windows user profile. Your RStudio project and inputs
+can stay in their usual locations. Preparation checks the store locally
+before provider execution. Keep the original location for recovery.
+
 ```r
 library(pairwiseLLM)
 s <- readRDS("my-writing-study/prepared.rds")
@@ -287,17 +294,21 @@ pairwise_batch_status(s$reference)
 # submit_pairwise_batch(s$reference, pairs = s$pairs)
 # Read accepted jobs without starting more.
 # partial <- collect_pairwise_batch(s$reference, pairs = s$pairs, wait_seconds = 60)
-# Explicitly allow further original jobs during the same bounded wait.
+# Explicitly allow eligible original jobs during the bounded wait.
+# For managed Responses this can continue the first job after a
+# pre-dispatch failure or with a retained upload receipt.
 # original <- collect_pairwise_batch(s$reference, pairs = s$pairs, wait_seconds = 120,
 #                                    advance_waves = TRUE)
 ```
 
 An interrupted command leaves the original store in place. In a new session,
 use `list_pairwise_runs("my-writing-study")` to find the saved store and
-`recover_pairwise_batch_receipt(s$reference)` for local recovery evidence.
-These local inspections use no provider credentials or connections.
-Use `collect_pairwise_batch()` with the original credential to read accepted
-jobs, or opt into advancement when ready. Use an Anthropic
+`pairwise_batch_status(s$reference)` to inspect original jobs without credentials.
+For managed OpenAI Responses, fix any reported local problem and explicitly
+advance the same reference when the first job is `ready` or `upload_accepted`
+and eligible. Use the original configured key. An `acceptance_uncertain`
+upload or create stays held for reconciliation. Use plain
+`collect_pairwise_batch()` to read independently accepted jobs. Use an Anthropic
 `original_only = TRUE` pass when you need its locked original-only audit.
 Save the `result_cut` returned by each completed pass whose snapshot you want
 to keep. If receipt recovery is pending, recover and collect again for a new cut.

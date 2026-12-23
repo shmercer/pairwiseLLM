@@ -50,8 +50,11 @@ Resume an original comparative Batch wave run
 On the managed study backend, resume reconciles and collects
 existing Responses, Messages and Gemini Developer work. For a bounded
 wait that can start eligible queued originals, use \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}
-with \code{wait_seconds} and \code{advance_waves = TRUE}. A study response can
-include a named \code{result_cut}.
+with \code{wait_seconds} and \code{advance_waves = TRUE}. This includes an eligible
+managed Responses first job after a pre-dispatch failure or once its
+upload receipt is retained. Inspect \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} on the
+same reference first. An uncertain upload or create remains held for
+reconciliation. A study response can include a named \code{result_cut}.
 
 Start the first wave with \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}. Keep the original
 provider key configured in R for remote continuation. Use
