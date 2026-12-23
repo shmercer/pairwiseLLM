@@ -222,16 +222,24 @@ switch(phase,
               setequal(usage$attempt_id, cut$scientific$attempt_id),
               all(usage$input_tokens == 7), all(usage$output_tokens == 3))
 
+    ordinary <- identical(pairwisellm_backend(managed = TRUE)$ordinary_capability_contract_version, 1L)
     for (ref in readRDS("explicit-preparations.rds")) {
       status <- pairwise_batch_status(ref)
       stopifnot(identical(status$data$source_manifest_sha256, ref$source_manifest_sha256),
                 status$data$batch$jobs == 2L, status$data$batch$accepted_jobs == 0L,
                 status$data$batch$unresolved_operations == 0L)
-      for (action in list(submit_pairwise_batch, collect_pairwise_batch, resume_pairwise_batch)) {
-        assert_refused(function() action(ref), "Provider operations require separate qualification")
+      if (ordinary) {
+        stopifnot(!nzchar(Sys.getenv("OPENAI_API_KEY")), !nzchar(Sys.getenv("ANTHROPIC_API_KEY")))
+        stopifnot(inherits(tryCatch(submit_pairwise_batch(ref), error = identity), "error"))
+        after <- pairwise_batch_status(ref)
+        stopifnot(after$data$batch$accepted_jobs == 0L, after$data$batch$unresolved_operations == 0L)
+      } else {
+        for (action in list(submit_pairwise_batch, collect_pairwise_batch, resume_pairwise_batch)) {
+          assert_refused(function() action(ref), "Provider operations require separate qualification")
+        }
       }
     }
-    cat("Verified fresh explicit-cache reopening and refusal of unqualified operations\n")
+    cat("Verified fresh explicit-cache reopening and credential-free admission boundaries\n")
     check_installed_case("test-0056-pairwise-batch-research.R",
                         "Batch usage counts equal counters once per distinct member attempt")
     check_installed_case("test-0090-pairwise-study-batch-evidence.R",
