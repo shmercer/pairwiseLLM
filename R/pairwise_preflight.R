@@ -42,6 +42,11 @@
 #'   empty request arrays. A withheld preview returns `NULL` for `pair_uid`.
 #'   Unsupported routes raise
 #'   `pairwisellm_backend_command_error` with category `"unsupported_capability"`.
+#'
+#'   Supported plans and exact prepared previews report an advisory
+#'   `storage_estimate` with additional retained and peak bytes and
+#'   available space at the named location. A forecast shortage is
+#'   informational and requires no storage settings.
 #' @details These operations call only the installed CLI's offline commands.
 #'   They use the restricted launcher environment and temporary configuration
 #'   and template files, which are removed on return. The preview result
@@ -147,6 +152,7 @@ run_pairwise_preflight <- function(spec, executable, command, pair_uid = NULL, p
                         max_stdout_bytes = stdout_limit * 1024L * 1024L)
   }
   data <- parse_pairwise_preflight(process, paste(command, collapse = " "), wire, pair_uid, prepared)
+  if (!is.null(wire$output_path)) pairwise_storage_advisory(data$storage_estimate)
   if (is.null(pair_uid)) return(data)
   if (prepared && identical(data[["availability"]], "withheld")) pair_uid <- NULL
   list(backend_version = backend$version, schema_version = wire$schema_version,
@@ -232,7 +238,8 @@ pairwise_plan_result <- function(data, wire, fail) {
     list(mode = wire$execution$mode %||% "live",
          requested_grouping = wire$execution$request_grouping %||% wire$execution$grouping,
          criterion_ids = criterion_ids), data[count_fields],
-    list(presentations = data[["presentations"]]), data[c(token_fields, "estimated_cost", "pricing")])
+    list(presentations = data[["presentations"]]),
+    data[c(token_fields, "estimated_cost", "pricing", intersect(names(data), "storage_estimate"))])
 }
 
 pairwise_plan_schedule <- function(wire, schedule, count) {
@@ -261,7 +268,8 @@ pairwise_plan_schedule <- function(wire, schedule, count) {
 read_pairwise_prepared_preview <- function(data, wire, pair_uid, fail) {
   identity <- c("preparation_run_id", "provider", "endpoint", "model", "mode",
                 "task_kind", "wire_format")
-  if (!setequal(names(data), c("prepared_request_preview_version", "availability", "requests", identity)) ||
+  optional <- intersect(names(data), "storage_estimate")
+  if (!setequal(names(data), c("prepared_request_preview_version", "availability", "requests", identity, optional)) ||
       !identical(data[["prepared_request_preview_version"]], read_backend_pin()$schemas$prepared_request_preview) ||
       !pairwise_string(data[["availability"]]) ||
       !is.list(data[["requests"]]) || !is.null(names(data$requests))) fail()

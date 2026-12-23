@@ -55,9 +55,40 @@ test_that("the installed managed example reopens its export and reuses the origi
   lost <- expect_error(publish_pairwise_decisions_result_cut(reference = reference, destination = wrong),
                        class = "pairwisellm_decisions_publication_incomplete")
   expect_match(lost$cut_id, "^[a-f0-9]{64}$")
+  expect_identical(lost$reference, reference)
+  expect_identical(lost$destination, wrong)
   regenerated <- publish_pairwise_decisions_result_cut(reference = reference,
     destination = file.path(root, "regenerated"), cut_id = lost$cut_id)
   expect_identical(regenerated$scientific, cut$scientific)
+
+  fault_console <- Sys.getenv("PACKAGE_G_PUBLICATION_FAILURE_CONSOLE")
+  if (nzchar(fault_console)) {
+    shortage <- file.path(root, "storage-shortage")
+    error <- expect_error(publish_pairwise_decisions_result_cut(reference = reference,
+      executable = fault_console, destination = shortage),
+      class = "pairwisellm_decisions_publication_incomplete")
+    expect_s3_class(error, "pairwisellm_backend_command_error")
+    expect_identical(error$reference, reference)
+    expect_identical(error$run_id, "writing-study")
+    expect_identical(error$store, store)
+    expect_identical(error$destination, shortage)
+    expect_match(error$cut_id, "^[a-f0-9]{64}$")
+    expect_identical(error$exit_status, 1L)
+    expect_identical(error$storage_failure$cut_id, error$cut_id)
+    expect_identical(error$storage_failure$phase, "publishing a managed Decisions cut")
+    expect_identical(error$storage_failure$location, shortage)
+    expect_match(conditionMessage(error), error$cut_id, fixed = TRUE)
+    expect_false(file.exists(file.path(shortage, "handoff.json")))
+    restored <- publish_pairwise_decisions_result_cut(reference = error$reference,
+      destination = error$destination, cut_id = error$cut_id)
+    repeated <- publish_pairwise_decisions_result_cut(reference = error$reference,
+      destination = error$destination, cut_id = error$cut_id)
+    expect_identical(repeated$provenance$handoff_sha256, restored$provenance$handoff_sha256)
+    expect_identical(pairwise_decisions_file_sha(file.path(shortage, "handoff.json")),
+                     restored$provenance$handoff_sha256)
+    expect_identical(restored$scientific, cut$scientific)
+    expect_identical(pairwise_request_usage(restored), pairwise_request_usage(cut))
+  }
 })
 
 test_that("a previous reviewed backend remains ineligible for new sealed synthetic work", {
