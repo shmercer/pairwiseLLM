@@ -79,7 +79,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
                                 gemini_env = character(), anthropic_key = NULL, typesafe_key = NULL,
                                 anthropic_wave = FALSE, generative_live = FALSE,
                                 wait_callback = NULL, execution_deadline = NULL,
-                                managed_batch_retry = FALSE) {
+                                managed_batch_retry = FALSE, managed_live_retry = FALSE) {
   pairwise_check_execution_deadline(execution_deadline)
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
@@ -91,6 +91,11 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
     "--json" %in% args && !any(c("--inspect", "--action=outcome") %in% args) &&
     !any(startsWith(args, "--config") | startsWith(args, "--bundle-id") |
          startsWith(args, "--retry-id") | startsWith(args, "--expected-create-proof-sha256"))
+  live_retry <- isTRUE(managed_live_retry) && identical(args[1:2], c("runs", "live-retry")) &&
+    sum(startsWith(args, "--run=")) == 1L && sum(startsWith(args, "--store=")) == 1L &&
+    sum(args %in% paste0("--action=", c("retry", "new", "resume"))) == 1L &&
+    "--json" %in% args && !any(c("--inspect", "--action=outcome") %in% args) &&
+    !any(startsWith(args, "--config") | startsWith(args, "--bundle-id"))
   if (!is.null(openai_key) || !is.null(anthropic_key)) {
     operation <- paste(args[1:2], collapse = " ")
     retry <- identical(operation, "batch retry") && !"--inspect" %in% args &&
@@ -98,7 +103,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
       sum(grepl("^--bundle-id=[0-9a-f]{64}$", args)) == 1L
   }
   if (!is.null(openai_key)) {
-    stopifnot(managed_retry || retry || operation %in% c("runs start", "batch submit", "batch collect", "batch resume"),
+    stopifnot(managed_retry || live_retry || retry || operation %in% c("runs start", "batch submit", "batch collect", "batch resume"),
               !any(startsWith(args, "--openai-keyring-seal")),
               !any(startsWith(args, "--openai-study-seal")),
               pairwise_string(openai_key), nzchar(openai_key))
@@ -115,7 +120,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
       sum(startsWith(args, "--run=")) == 1L && sum(startsWith(args, "--store=")) == 1L
     original <- isTRUE(generative_live) && identical(operation, "runs start") &&
       sum(grepl("^--preparation-seal=[0-9a-f]{64}$", args)) == 1L
-    stopifnot(managed_retry || identical(operation, "batch submit") || wave || original ||
+    stopifnot(managed_retry || live_retry || identical(operation, "batch submit") || wave || original ||
                 ((retry || identical(operation, "batch collect")) && proof_args == 1L),
               !any(startsWith(args, "--anthropic-study-seal")),
               is.null(openai_key), !openai_batch_keyring, !length(gemini_env),
@@ -123,7 +128,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
   }
   if (length(gemini_env)) {
     stopifnot(is.null(openai_key), is.null(anthropic_key), !openai_batch_keyring,
-              (managed_retry || (identical(args[1:2], c("runs", "start")) &&
+              (managed_retry || live_retry || (identical(args[1:2], c("runs", "start")) &&
                 any(grepl("^--preparation-seal=[0-9a-f]{64}$", args))) ||
                (identical(args[1], "batch") && args[2] %in% c("submit", "collect", "resume") &&
                 any(grepl("^--gemini-developer-seal=[0-9a-f]{64}$", args)))),

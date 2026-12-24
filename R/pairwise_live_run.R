@@ -3,7 +3,7 @@
 #' @param spec A [pairwise_spec()] for a supported V3 generative route with
 #'   an explicit `"live"` or `"bulk_live"` mode and an authored fixed schedule.
 #' @param run_id A new character run ID.
-#' @param store The explicitly selected local V3 store directory.
+#' @param store The original local store. For a new managed store, use a private empty directory.
 #' @param reference Path to a new run reference file, or to the saved reference
 #'   when inspecting or continuing. Keep its configuration and seal beside it.
 #' @param executable Installed console path. Omit for ordinary discovery.
@@ -33,14 +33,17 @@
 #'   continuing. Result admission verifies each winner in its original essay
 #'   orientation. Reversed or repeated presentations may yield different winners.
 #' @seealso [pairwise_request_usage()], [pairwise_coverage()]
+#' @param view Read the original or cumulative verified cut for a managed run.
+#' @param automatic_retry Opt in to supported managed automatic retry. The default is off.
 #' @export
 prepare_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
-                                  timeout = NULL, progress = NULL) {
+                                  timeout = NULL, progress = NULL, automatic_retry = FALSE) {
   prepare_original_pairwise_live(spec, run_id, store, reference, executable, progress,
-                                  pairwise_execution_deadline(timeout, reference))
+                                  pairwise_execution_deadline(timeout, reference), automatic_retry)
 }
 
-prepare_original_pairwise_live <- function(spec, run_id, store, reference, executable, progress, deadline) {
+prepare_original_pairwise_live <- function(spec, run_id, store, reference, executable, progress,
+                                            deadline, automatic_retry = FALSE) {
   report <- pairwise_operation_progress(progress, "Comparisons")
   if (!is.null(report)) report("Checking the local comparison contract")
   wire <- pairwise_spec_wire(spec)
@@ -63,7 +66,12 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
       pairwise_decisions_record_exists(paste0(reference, ".seal.json"))) {
     pairwise_config_error("reference", "choose a new file in its original local directory")
   }
-  wire$execution$original_only <- TRUE
+  automatic_retry <- pairwise_value(automatic_retry, "logical", "automatic_retry")
+  managed_retry <- "managed-generative-live-retry-v1" %in% backend$live_protocols
+  if (automatic_retry && !managed_retry) {
+    pairwise_config_error("automatic_retry", "use a compatible managed generative backend")
+  }
+  if (!managed_retry) wire$execution$original_only <- TRUE
   pairwise_check_execution_deadline(deadline)
   config <- paste0(reference, ".config.json")
   write_pairwise_wire(wire, config)
@@ -73,9 +81,11 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
          backend_payload_sha256 = backend$managed$package_payload_sha256),
     wire[c("provider", "endpoint", "model")], list(mode = wire$execution$mode)
   )
+  if (managed_retry) intent$managed_live_retry <- TRUE
   write_pairwise_wire(intent, reference)
   status <- pairwise_batch_query(backend, c("runs", "prepare"),
-    c(pairwise_native_batch_args(intent), paste0("--config=", config)), run_id,
+    c(pairwise_native_batch_args(intent), paste0("--config=", config),
+      if (automatic_retry) "--automatic-retry"), run_id,
     pairwise_original_live_error, timeout = Inf, execution_deadline = deadline,
     on_error = function(report, status) pairwise_original_live_diagnostic("runs prepare", report, status),
     wait_callback = if (!is.null(report)) function() report())
@@ -88,9 +98,9 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
 #' @export
 run_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
                               progress = NULL, timeout = NULL,
-                              max_new_requests = NULL) {
+                              max_new_requests = NULL, automatic_retry = FALSE) {
   deadline <- pairwise_execution_deadline(timeout, reference)
-  prepare_original_pairwise_live(spec, run_id, store, reference, executable, progress, deadline)
+  prepare_original_pairwise_live(spec, run_id, store, reference, executable, progress, deadline, automatic_retry)
   resume_original_pairwise_live(reference, executable, progress, max_new_requests, deadline)
 }
 
@@ -200,7 +210,8 @@ resume_original_pairwise_live <- function(reference, executable, progress, max_n
 #' @export
 read_pairwise_live_run <- function(reference, pairs, executable = NULL, include_audit = TRUE,
                                    on_chunk = NULL, chunk_size = 1024L, timeout = NULL,
-                                   progress = NULL) {
+                                   progress = NULL, view = c("cumulative", "original")) {
+  view <- match.arg(view)
   deadline <- pairwise_execution_deadline(timeout, reference)
   report <- pairwise_operation_progress(progress, "Comparisons")
   if (!is.null(report)) report("Verifying the saved run and original reference")
@@ -210,7 +221,9 @@ read_pairwise_live_run <- function(reference, pairs, executable = NULL, include_
   if (is.null(seal)) pairwise_original_live_error("saved preparation seal")
   status <- pairwise_original_live_status(intent, backend, deadline, report)
   result <- pairwise_import_live_results(pairs, intent$run_id, intent$store, seal, backend,
-                                          include_audit, on_chunk, chunk_size, progress, deadline)
+                                          include_audit, on_chunk, chunk_size, progress, deadline,
+                                          view = if (isTRUE(intent$managed_live_retry)) view else NULL,
+                                          saved_route = intent[c("provider", "endpoint", "model")])
   if (!is.null(report)) report("Saved results verified")
   cache <- status$data$gemini_cache_usage
   if (!is.null(on_chunk)) {
@@ -266,6 +279,7 @@ pairwise_original_live_backend <- function(executable, intent = NULL, execution_
   if (!identical(process$status, 0L) || !"generative-original-live-v1" %in% protocols) {
     pairwise_original_live_error("backend capability")
   }
+  backend$live_protocols <- protocols
   backend
 }
 
@@ -274,6 +288,7 @@ pairwise_read_original_live <- function(reference) {
   intent <- pairwise_decisions_read_manifest(reference, limit = 16384L)
   fields <- c("reference_version", "run_id", "store", "reference", "configuration_file_sha256",
               "backend_payload_sha256", "provider", "endpoint", "model", "mode")
+  if (isTRUE(intent$managed_live_retry)) fields <- c(fields, "managed_live_retry")
   if (!backend_json_object(intent) || !setequal(names(intent), fields) ||
       !identical(intent$reference_version, 1L) || !identical(intent$reference, reference) ||
       !identical(pairwise_saved_run_real_path(reference), reference) ||
@@ -307,6 +322,7 @@ pairwise_verify_original_live_status <- function(intent, status, seal = NULL) {
       !pairwise_batch_same(status$data, intent, c("provider", "endpoint", "model")) ||
       !pairwise_decisions_reply_store_matches(status, intent$store) ||
       !backend_json_object(ref) || !identical(ref$reference_version, 1L) ||
+      !identical(isTRUE(ref$managed_live_retry), isTRUE(intent$managed_live_retry)) ||
       !pairwise_batch_same(ref, intent, c("run_id", "mode", "configuration_file_sha256")) ||
       !identical(pairwise_base_dir(ref$store), intent$store) ||
       !pairwise_sha256(ref$source_manifest_sha256) ||
