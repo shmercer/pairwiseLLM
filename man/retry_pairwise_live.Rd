@@ -14,7 +14,8 @@ retry_pairwise_live(
   action = "retry",
   selection_file = NULL,
   page_size = 256L,
-  cursor = NULL
+  cursor = NULL,
+  operation_id = NULL
 )
 }
 \arguments{
@@ -31,13 +32,20 @@ for all eligible requests.}
 
 \item{progress}{Enable or suppress progress, or use the interactive default.}
 
-\item{action}{One of \code{"retry"}, \code{"new"}, \code{"resume"}, or \code{"outcome"}.}
+\item{action}{One of \code{"retry"}, \code{"new"}, \code{"resume"}, or \code{"outcome"}.
+Repeating a selection can advance its saved operation. Use \code{"new"}
+for a disjoint selection after it settles and \code{"resume"} to continue
+an active operation.}
 
 \item{selection_file}{Optional UTF-8 JSONL file of \code{pair_uid} selectors.}
 
 \item{page_size}{Maximum requests per inspection page.}
 
-\item{cursor}{The continuation cursor from an inspection page.}
+\item{cursor}{The continuation cursor from an inspection page with the
+same selection.}
+
+\item{operation_id}{For \code{action = "outcome"}, the saved ID reported in
+\code{operation$operation_id}. Omit to read the latest operation.}
 }
 \value{
 The verified eligibility or operation report.
@@ -50,17 +58,21 @@ physical request if needed. Inspection and saved outcomes are local.
 Use a private local directory and the configured original provider credential
 when advancing a run. The original cut freezes when the first nonempty retry
 is registered. The cumulative cut includes later verified attempts and results.
+Inspection \code{counts} cover all matching requests in the run. The
+\code{requests} list holds only the current page of physical groups.
 }
 \examples{
 \dontrun{
 # Run from a new private working directory.
-responses <- data.frame(item_id = c("001", "002"),
-                        text = c("Add a bench.", "Plant a tree."))
+responses <- data.frame(item_id = c("001", "002", "003"),
+                        text = c("Add a bench.", "Plant a tree.", "Fix the path."))
 criteria <- data.frame(trait_id = "01", name = "Clarity",
                        description = "Compare clarity.")
-pairs <- data.frame(pair_id = "one", pair_uid = "001_vs_002",
-                    left_item_id = "001", right_item_id = "002", trait_id = "01")
-pairs$presented_order <- list(c("001", "002"))
+pairs <- data.frame(pair_id = c("one", "two"),
+                    pair_uid = c("001_vs_002", "001_vs_003"),
+                    left_item_id = "001", right_item_id = c("002", "003"),
+                    trait_id = "01")
+pairs$presented_order <- list(c("001", "002"), c("003", "001"))
 write_pairwise_responses(responses, "responses.jsonl")
 write_pairwise_pairs(pairs, "pairs.jsonl")
 spec <- pairwise_spec("openai", "responses", "gpt-6-luna", "responses.jsonl",
@@ -69,12 +81,32 @@ spec <- pairwise_spec("openai", "responses", "gpt-6-luna", "responses.jsonl",
 dir.create("comparative", mode = "0700")
 prepare_pairwise_live(spec, "comparison-01", "comparative", "comparison.json")
 resume_pairwise_live_run("comparison.json")
-eligibility <- retry_pairwise_live("comparison.json", inspect = TRUE)
-if (!is.null(eligibility$counts$eligible_pacing) ||
-    !is.null(eligibility$counts$eligible_terminal)) {
-  retry_pairwise_live("comparison.json", selection = pairs$pair_uid)
+page <- retry_pairwise_live("comparison.json", inspect = TRUE, page_size = 1L)
+page$counts
+page$requests
+if (!is.null(page$cursor)) {
+  next_page <- retry_pairwise_live("comparison.json", inspect = TRUE, page_size = 1L,
+                                   cursor = page$cursor)
+  next_page$requests
 }
-retry_pairwise_live("comparison.json", action = "outcome")
+reasons <- c("eligible_pacing", "eligible_terminal")
+retry_all <- TRUE # Set FALSE to retry eligible groups from this page.
+retried <- NULL
+if (retry_all && any(reasons \%in\% names(page$counts))) {
+  retried <- retry_pairwise_live("comparison.json")
+} else {
+  eligible <- Filter(function(group) group$disposition$reason \%in\% reasons,
+                     page$requests)
+  if (length(eligible)) {
+    members <- unlist(lapply(eligible, `[[`, "members"), recursive = FALSE)
+    selected <- vapply(members, `[[`, "", "pair_uid")
+    retried <- retry_pairwise_live("comparison.json", selection = selected)
+  }
+}
+if (!is.null(retried$operation)) {
+  retry_pairwise_live("comparison.json", action = "outcome",
+                      operation_id = retried$operation$operation_id)
+}
 original <- read_pairwise_live_run("comparison.json", pairs, view = "original")
 combined <- read_pairwise_live_run("comparison.json", pairs, view = "cumulative")
 pairwise_request_usage(combined)

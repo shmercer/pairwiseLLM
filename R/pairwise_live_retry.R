@@ -10,23 +10,33 @@
 #' @param timeout Optional elapsed deadline in seconds.
 #' @param progress Enable or suppress progress, or use the interactive default.
 #' @param action One of `"retry"`, `"new"`, `"resume"`, or `"outcome"`.
+#'   Repeating a selection can advance its saved operation. Use `"new"`
+#'   for a disjoint selection after it settles and `"resume"` to continue
+#'   an active operation.
 #' @param selection_file Optional UTF-8 JSONL file of `pair_uid` selectors.
 #' @param page_size Maximum requests per inspection page.
-#' @param cursor The continuation cursor from an inspection page.
+#' @param cursor The continuation cursor from an inspection page with the
+#'   same selection.
+#' @param operation_id For `action = "outcome"`, the saved ID reported in
+#'   `operation$operation_id`. Omit to read the latest operation.
 #' @return The verified eligibility or operation report.
 #' @details Use a private local directory and the configured original provider credential
 #'   when advancing a run. The original cut freezes when the first nonempty retry
 #'   is registered. The cumulative cut includes later verified attempts and results.
+#'   Inspection `counts` cover all matching requests in the run. The
+#'   `requests` list holds only the current page of physical groups.
 #' @examples
 #' \dontrun{
 #' # Run from a new private working directory.
-#' responses <- data.frame(item_id = c("001", "002"),
-#'                         text = c("Add a bench.", "Plant a tree."))
+#' responses <- data.frame(item_id = c("001", "002", "003"),
+#'                         text = c("Add a bench.", "Plant a tree.", "Fix the path."))
 #' criteria <- data.frame(trait_id = "01", name = "Clarity",
 #'                        description = "Compare clarity.")
-#' pairs <- data.frame(pair_id = "one", pair_uid = "001_vs_002",
-#'                     left_item_id = "001", right_item_id = "002", trait_id = "01")
-#' pairs$presented_order <- list(c("001", "002"))
+#' pairs <- data.frame(pair_id = c("one", "two"),
+#'                     pair_uid = c("001_vs_002", "001_vs_003"),
+#'                     left_item_id = "001", right_item_id = c("002", "003"),
+#'                     trait_id = "01")
+#' pairs$presented_order <- list(c("001", "002"), c("003", "001"))
 #' write_pairwise_responses(responses, "responses.jsonl")
 #' write_pairwise_pairs(pairs, "pairs.jsonl")
 #' spec <- pairwise_spec("openai", "responses", "gpt-6-luna", "responses.jsonl",
@@ -35,12 +45,32 @@
 #' dir.create("comparative", mode = "0700")
 #' prepare_pairwise_live(spec, "comparison-01", "comparative", "comparison.json")
 #' resume_pairwise_live_run("comparison.json")
-#' eligibility <- retry_pairwise_live("comparison.json", inspect = TRUE)
-#' if (!is.null(eligibility$counts$eligible_pacing) ||
-#'     !is.null(eligibility$counts$eligible_terminal)) {
-#'   retry_pairwise_live("comparison.json", selection = pairs$pair_uid)
+#' page <- retry_pairwise_live("comparison.json", inspect = TRUE, page_size = 1L)
+#' page$counts
+#' page$requests
+#' if (!is.null(page$cursor)) {
+#'   next_page <- retry_pairwise_live("comparison.json", inspect = TRUE, page_size = 1L,
+#'                                    cursor = page$cursor)
+#'   next_page$requests
 #' }
-#' retry_pairwise_live("comparison.json", action = "outcome")
+#' reasons <- c("eligible_pacing", "eligible_terminal")
+#' retry_all <- TRUE # Set FALSE to retry eligible groups from this page.
+#' retried <- NULL
+#' if (retry_all && any(reasons %in% names(page$counts))) {
+#'   retried <- retry_pairwise_live("comparison.json")
+#' } else {
+#'   eligible <- Filter(function(group) group$disposition$reason %in% reasons,
+#'                      page$requests)
+#'   if (length(eligible)) {
+#'     members <- unlist(lapply(eligible, `[[`, "members"), recursive = FALSE)
+#'     selected <- vapply(members, `[[`, "", "pair_uid")
+#'     retried <- retry_pairwise_live("comparison.json", selection = selected)
+#'   }
+#' }
+#' if (!is.null(retried$operation)) {
+#'   retry_pairwise_live("comparison.json", action = "outcome",
+#'                       operation_id = retried$operation$operation_id)
+#' }
 #' original <- read_pairwise_live_run("comparison.json", pairs, view = "original")
 #' combined <- read_pairwise_live_run("comparison.json", pairs, view = "cumulative")
 #' pairwise_request_usage(combined)
@@ -49,18 +79,28 @@
 retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
                                 inspect = FALSE, timeout = NULL, progress = NULL,
                                 action = "retry", selection_file = NULL,
-                                page_size = 256L, cursor = NULL) {
-  deadline <- pairwise_execution_deadline(timeout, reference)
-  intent <- pairwise_read_original_live(reference)
-  if (!isTRUE(intent$managed_live_retry)) {
-    pairwise_config_error("reference", "this saved run supports original continuation only")
-  }
-  backend <- pairwise_original_live_backend(executable, intent, deadline)
-  report <- pairwise_operation_progress(progress, "Comparison retry")
-  pairwise_original_live_status(intent, backend, deadline, report)
+                                page_size = 256L, cursor = NULL, operation_id = NULL) {
   inspect <- pairwise_value(inspect, "logical", "inspect")
   if (!pairwise_string(action) || !action %in% c("retry", "new", "resume", "outcome")) {
     pairwise_config_error("action", "use retry, new, resume, or outcome")
+  }
+  if (inspect && action != "retry") {
+    pairwise_config_error("action", "inspect requires the default retry action")
+  }
+  if (!is.null(cursor) && !inspect) {
+    pairwise_config_error("cursor", "use a cursor only when inspecting eligibility")
+  }
+  if (!is.null(operation_id)) {
+    if (action != "outcome") {
+      pairwise_config_error("operation_id", "use an operation ID only when reading an outcome")
+    }
+    if (!pairwise_id(operation_id)) {
+      pairwise_config_error("operation_id", "supply one saved operation ID")
+    }
+  }
+  if (action %in% c("resume", "outcome") &&
+      (!is.null(selection) || !is.null(selection_file))) {
+    pairwise_config_error("selection", "use a selector only for inspection, retry, or new")
   }
   if (!is.null(selection) && !is.null(selection_file)) {
     pairwise_config_error("selection", "choose occurrence IDs or a selector file")
@@ -74,9 +114,18 @@ retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
     jsonlite::stream_out(data.frame(pair_uid = selection), file(staged), verbose = FALSE)
     selection_file <- staged
   }
+  deadline <- pairwise_execution_deadline(timeout, reference)
+  intent <- pairwise_read_original_live(reference)
+  if (!isTRUE(intent$managed_live_retry)) {
+    pairwise_config_error("reference", "this saved run supports original continuation only")
+  }
+  backend <- pairwise_original_live_backend(executable, intent, deadline)
+  report <- pairwise_operation_progress(progress, "Comparison retry")
+  pairwise_original_live_status(intent, backend, deadline, report)
   args <- c("runs", "live-retry", pairwise_native_batch_args(intent), "--json",
             if (inspect) c("--inspect", "--page-size", as.character(page_size)) else paste0("--action=", action),
             if (!is.null(cursor)) c("--cursor", cursor),
+            if (!is.null(operation_id)) c("--operation-id", operation_id),
             if (!is.null(selection_file)) c("--selection-file", path.expand(selection_file)))
   credential <- function(name) {
     key <- Sys.getenv(name, unset = NA_character_)
