@@ -190,7 +190,7 @@ test_that("bound Decisions deadline exhaustion during verification blocks the in
       list(status = list(data = list(preparation = list())))
     },
     pairwise_decisions_unstarted = function(target) TRUE,
-    pairwise_decisions_run_cut = function(ref, target, deadline) { now <<- 102 },
+    pairwise_decisions_run_cut = function(ref, target, deadline, wait_callback = NULL) { now <<- 102 },
     pairwise_decisions_launch = function(...) stop("Attempted launch after deadline"))
   failure <- expect_error(start_pairwise_decisions_run(path, timeout = 2, progress = FALSE),
                           class = "pairwisellm_backend_timeout")

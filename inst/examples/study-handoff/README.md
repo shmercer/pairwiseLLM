@@ -462,10 +462,12 @@ and committed cache prefixes. Matching counts describe the bounded preview.
 Only observed usage establishes cache activity. Prepare managed OpenAI and
 Anthropic explicit-cache runs locally with `prepare_native_comparisons(...,
 cache_policy = "explicit")`. Inspect the saved plan, exact preview and original
-status. Sending a cache-enabled run requires separate qualification. Gemini
-Developer selected-member retry remains production-gated.
+status. On a supported managed route, explicitly submitting the saved
+cache-enabled run uses your configured provider credential and the saved
+cache policy. Gemini Developer selected-member retry remains unavailable in
+ordinary execution.
 
-For native generative fixed comparisons on the Package G candidate, prepare
+For native generative fixed comparisons, prepare
 the saved V3 run through `prepare_pairwise_live()` and explicitly launch
 or continue it with `resume_pairwise_live_run()` and normal provider
 credentials. Preserve the saved reference and original schedule for offline

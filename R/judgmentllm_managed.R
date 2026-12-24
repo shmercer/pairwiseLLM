@@ -1,6 +1,7 @@
 pairwise_managed_backend_role <- "managed_study_backend"
 pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_package_g")
-pairwise_managed_backend_roles <- c(pairwise_current_managed_roles, "managed_study_backend_package_f",
+pairwise_managed_backend_roles <- c(pairwise_current_managed_roles, "managed_study_backend_g2_original",
+                                   "managed_study_backend_package_f",
                                    "managed_study_backend_package_e")
 
 pairwise_ordinary_backend_features <- function(backend, execution_deadline = NULL) {

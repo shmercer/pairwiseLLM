@@ -5,7 +5,12 @@ stopifnot(length(args) == 1L, args %in% c("prepare", "execute", "reopen"),
 phase <- args[[1L]]
 library(pairwiseLLM)
 console <- normalizePath(Sys.getenv("MANAGED_R_CONSOLE"), mustWork = TRUE)
-options(pairwisellm.backend = console)
+options(pairwisellm.backend = NULL)
+Sys.unsetenv("PAIRWISELLM_BACKEND")
+Sys.setenv(PATH = paste(dirname(console), Sys.getenv("PATH"), sep = .Platform$path.sep))
+setup <- check_setup(quiet = TRUE, details = TRUE)
+stopifnot(identical(setup$build$status, "verified"),
+          identical(normalizePath(setup$backend$executable), console))
 gemini_mode <- Sys.getenv("G2_FIXTURE_GEMINI_MODE")
 key <- if (nzchar(gemini_mode)) "GOOGLE_API_KEY" else "OPENAI_API_KEY"
 if (phase == "execute") {

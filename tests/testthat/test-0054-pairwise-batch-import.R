@@ -34,7 +34,9 @@ test_that("the #271 alternate reader is confined to offline #264 result cuts", {
               store = ref$store, source_manifest_sha256 = ref$source_manifest_sha256, bundle_id = id,
               audit_manifest_sha256 = strrep("c", 64L), reader = identity, crosswalk_store = NULL)
   local_mocked_bindings(
-    check_installed_backend = function(executable, pin) list(executable = executable, version = reader$version),
+    check_installed_backend = function(executable, pin, execution_deadline = NULL) {
+      list(executable = executable, version = reader$version)
+    },
     probe_backend_identity = function(...) list(status = "ok", data = identity),
     pairwise_verify_native_batch_reference = function(reference) reference,
     pairwise_batch_query = function(backend, command, args, ...) {

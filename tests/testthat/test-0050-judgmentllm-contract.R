@@ -346,20 +346,20 @@ test_that("grouped Decisions reject filelock 1.0.1 before launching or writing",
 test_that("the setup report diagnoses missing, invalid and unavailable discovery", {
   skip_if_not_installed("fs")
   withr::local_options(pairwisellm.backend = NULL)
-  withr::local_envvar(c(PATH = withr::local_tempdir(), PAIRWISELLM_BACKEND = "",
+  root <- withr::local_tempdir()
+  withr::local_envvar(c(PATH = root, R_USER_DATA_DIR = root, PAIRWISELLM_BACKEND = "",
                         OPENAI_API_KEY = "synthetic-setup-key"))
   expect_silent(value <- withVisible(check_setup(provider = "openai", quiet = TRUE)))
   expect_false(value$visible)
   expect_identical(value$value$backend$status, "missing")
-  expect_match(value$value$backend$message, "check_setup(executable = ...)", fixed = TRUE)
-  expect_match(value$value$backend$message, "options(pairwisellm.backend = ...)", fixed = TRUE)
+  expect_match(value$value$backend$message, "Install JudgmentLLM for R", fixed = TRUE)
   expect_identical(value$value$build$status, "not_checked")
   expect_identical(value$value$credentials$status, "present")
 
   withr::local_envvar(PAIRWISELLM_BACKEND = "./private-path-sentinel")
   expect_message(report <- check_setup(quiet = FALSE, details = TRUE), "PAIRWISELLM_BACKEND")
   expect_identical(report$backend$status, "unusable")
-  expect_match(report$backend$message, "options(pairwisellm.backend = ...)", fixed = TRUE)
+  expect_match(report$backend$message, "then run check_setup() again", fixed = TRUE)
   expect_null(report$backend$executable)
   expect_false(grepl("private-path-sentinel", report$backend$message, fixed = TRUE))
 

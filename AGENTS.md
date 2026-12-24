@@ -49,4 +49,6 @@
   or heartbeats about every 15 seconds. Verify console output before return.
   Keep liveness, timeouts and recovery independent of progress visibility.
   Separate provider timeouts, poll windows and caller deadlines from local
-  work. Report uncertain operations with their saved recovery information.
+  work. Keep ordinary managed execution uncapped when the caller omits an
+  overall deadline. Apply explicitly selected elapsed limits across phases.
+  Report uncertain operations with their saved recovery information.

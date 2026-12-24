@@ -328,18 +328,22 @@ test_that("local audit progress is quiet when disabled and throttles record coun
 test_that("a waiting phase emits a heartbeat before the child returns", {
   skip_if(.Platform$OS.type == "unix" &&
     !nzchar(system.file("exec", .Platform$r_arch, "pairwisellm-exec", package = "pairwiseLLM")))
-  launcher <- Sys.which("Rscript")
-  skip_if(!nzchar(launcher))
+  launcher <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  expect_true(file.exists(launcher))
   script <- withr::local_tempfile(fileext = ".R")
   marker <- withr::local_tempfile()
-  writeLines(c("Sys.sleep(1)", "stopifnot(file.create(commandArgs(TRUE)[[1L]]))",
+  frame <- '{"schema_version":1,"event":"decisions_progress","run_id":"saved","local":{"observed_responses":0,"planned_requests":1}}'
+  writeLines(c(paste0("writeLines(", sQuote(frame, q = FALSE), ", stderr())"),
+               "flush(stderr())", "Sys.sleep(1)", "stopifnot(file.create(commandArgs(TRUE)[[1L]]))",
                "cat('complete\n')"), script)
   now <- 0
   report <- pairwise_operation_progress(TRUE, "Batch", clock = function() c(elapsed = now))
   expect_message(report("Waiting for the provider"), "Waiting for the provider")
   heartbeat_before_return <- FALSE
+  decisions_before_return <- FALSE
   output <- withCallingHandlers(
     run_backend_process(launcher, c("--vanilla", script, marker), timeout = 10,
+      stderr_callback = pairwise_ordinary_decisions_progress("saved"),
       wait_callback = function() {
         now <<- 15
         report()
@@ -348,10 +352,14 @@ test_that("a waiting phase emits a heartbeat before the child returns", {
       if (grepl("15 s elapsed", conditionMessage(event), fixed = TRUE)) {
         heartbeat_before_return <<- !file.exists(marker)
       }
+      if (grepl("0 observed responses", conditionMessage(event), fixed = TRUE)) {
+        decisions_before_return <<- !file.exists(marker)
+      }
       invokeRestart("muffleMessage")
     }
   )
   expect_true(heartbeat_before_return)
+  expect_true(decisions_before_return)
   expect_match(output$stdout, "^complete\\r?\\n$")
   expect_identical(output$status, 0L)
 })

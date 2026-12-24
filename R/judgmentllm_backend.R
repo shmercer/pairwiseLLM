@@ -225,8 +225,11 @@ pairwise_backend_explicit <- function(executable) {
 
 pairwise_backend_path_candidates <- function() {
   directories <- strsplit(Sys.getenv("PATH"), .Platform$path.sep, fixed = TRUE)[[1L]]
-  command <- if (.Platform$OS.type == "windows") "judgmentllm.exe" else "judgmentllm"
-  unique(file.path(directories[nzchar(directories)], command))
+  windows <- .Platform$OS.type == "windows"
+  command <- if (windows) "judgmentllm.exe" else "judgmentllm"
+  user_install <- file.path(tools::R_user_dir("judgmentllm", "data"), "local-backend",
+                            if (windows) "Scripts" else "bin")
+  unique(file.path(c(directories[nzchar(directories)], user_install), command))
 }
 
 pairwise_discover_managed_backend <- function(executable, check, preferred = NULL) {

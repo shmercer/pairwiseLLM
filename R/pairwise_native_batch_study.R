@@ -215,8 +215,10 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
     if (!is.null(deadline_seconds)) c("--deadline-seconds", pairwise_encode_json(deadline_seconds)),
     if (!is.null(max_result_rows)) paste0("--max-result-rows=", max_result_rows),
     if (stream && action == "collect") "--progress-jsonl")
-  timeout <- max(if (!is.null(backend$managed)) 3600 else 60,
-                 (wait_seconds %||% deadline_seconds %||% 30) + 30)
+  timeout <- if (!is.null(backend$managed) && action %in% c("submit", "resume") &&
+                 is.null(wait_seconds)) Inf else
+    max(if (!is.null(backend$managed)) 3600 else 60,
+        (wait_seconds %||% deadline_seconds %||% 30) + 30)
   lost <- function(e) {
     if (inherits(e, "pairwisellm_execution_deadline") && identical(e$process_started, FALSE)) stop(e)
     stop(errorCondition(

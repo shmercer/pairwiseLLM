@@ -9,8 +9,10 @@
 #' @param executable Installed console path. Omit for ordinary discovery.
 #' @param progress `NULL` shows progress in interactive R. `TRUE` enables it
 #'   in scripts and `FALSE` suppresses progress.
-#' @param timeout Positive local process deadline in seconds. For reopening,
-#'   it applies to each backend export command.
+#' @param timeout Optional positive elapsed limit in seconds. It includes
+#'   discovery, preparation and execution when those phases are part of the
+#'   call. The default supplies no overall deadline for preparation or
+#'   execution. For reopening, it limits each backend export command.
 #' @param max_new_requests Optional positive integer. Admit at most that many
 #'   new original physical requests during this invocation.
 #' @param pairs The original fixed schedule used in `spec`.
@@ -34,19 +36,25 @@
 #' @seealso [pairwise_request_usage()], [pairwise_coverage()]
 #' @export
 prepare_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
-                                  timeout = 3600, progress = NULL) {
-  pairwise_live_timeout(timeout)
+                                  timeout = NULL, progress = NULL) {
+  prepare_original_pairwise_live(spec, run_id, store, reference, executable, progress,
+                                  pairwise_execution_deadline(timeout, reference))
+}
+
+prepare_original_pairwise_live <- function(spec, run_id, store, reference, executable, progress, deadline) {
+  report <- pairwise_operation_progress(progress, "Comparisons")
+  if (!is.null(report)) report("Checking the local comparison contract")
   wire <- pairwise_spec_wire(spec)
   if (!identical(wire$schema_version, 3L) || !pairwise_original_live_route(wire) ||
       !pairwise_string(wire$execution$mode) || !wire$execution$mode %in% c("live", "bulk_live")) {
     pairwise_config_error("spec", "use a supported V3 generative live route")
   }
-  backend <- pairwise_original_live_backend(executable)
+  backend <- pairwise_original_live_backend(executable, execution_deadline = deadline)
   if (identical(wire$execution$cache_policy, "explicit") &&
-      !pairwise_ordinary_cache_feature(wire$provider, "live") %in% pairwise_ordinary_backend_features(backend)) {
+      !pairwise_ordinary_cache_feature(wire$provider, "live") %in%
+        pairwise_ordinary_backend_features(backend, deadline)) {
     pairwise_config_error("spec", "the installed backend cannot execute this explicit-cache live route")
   }
-  report <- pairwise_operation_progress(progress, "Comparisons")
   if (!is.null(report)) report("Preparing the original comparison run")
   run_id <- pairwise_value(run_id, "id", "run_id")
   store <- pairwise_base_dir(store)
@@ -57,6 +65,7 @@ prepare_pairwise_live <- function(spec, run_id, store, reference, executable = N
     pairwise_config_error("reference", "choose a new file in its original local directory")
   }
   wire$execution$original_only <- TRUE
+  pairwise_check_execution_deadline(deadline)
   config <- paste0(reference, ".config.json")
   write_pairwise_wire(wire, config)
   intent <- c(
@@ -68,7 +77,7 @@ prepare_pairwise_live <- function(spec, run_id, store, reference, executable = N
   write_pairwise_wire(intent, reference)
   status <- pairwise_batch_query(backend, c("runs", "prepare"),
     c(pairwise_native_batch_args(intent), paste0("--config=", config)), run_id,
-    pairwise_original_live_error, timeout = timeout,
+    pairwise_original_live_error, timeout = Inf, execution_deadline = deadline,
     on_error = function(report, status) pairwise_original_live_diagnostic("runs prepare", report, status),
     wait_callback = if (!is.null(report)) function() report())
   pairwise_original_live_save_seal(intent, status)
@@ -79,16 +88,11 @@ prepare_pairwise_live <- function(spec, run_id, store, reference, executable = N
 #' @rdname prepare_pairwise_live
 #' @export
 run_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
-                              progress = NULL, timeout = 3600,
+                              progress = NULL, timeout = NULL,
                               max_new_requests = NULL) {
-  pairwise_live_timeout(timeout)
-  start <- proc.time()[["elapsed"]]
-  prepare_pairwise_live(spec, run_id, store, reference, executable, timeout, progress)
-  remaining <- timeout - (proc.time()[["elapsed"]] - start)
-  if (remaining <= 0) backend_process_error(
-    "The execution deadline ended after preparation. Continue the saved run to dispatch.",
-    "pairwisellm_backend_timeout", reference = reference)
-  resume_pairwise_live_run(reference, executable, progress, remaining, max_new_requests)
+  deadline <- pairwise_execution_deadline(timeout, reference)
+  prepare_original_pairwise_live(spec, run_id, store, reference, executable, progress, deadline)
+  resume_original_pairwise_live(reference, executable, progress, max_new_requests, deadline)
 }
 
 #' @rdname prepare_pairwise_live
@@ -133,18 +137,25 @@ preview_pairwise_live <- function(reference, pair_uid, executable = NULL) {
 #' @rdname prepare_pairwise_live
 #' @export
 resume_pairwise_live_run <- function(reference, executable = NULL,
-                                     progress = NULL, timeout = 3600,
+                                     progress = NULL, timeout = NULL,
                                      max_new_requests = NULL) {
-  pairwise_live_timeout(timeout)
+  resume_original_pairwise_live(reference, executable, progress, max_new_requests,
+                                 pairwise_execution_deadline(timeout, reference))
+}
+
+resume_original_pairwise_live <- function(reference, executable, progress, max_new_requests, deadline) {
   progress <- pairwise_progress_enabled(progress)
+  report <- pairwise_operation_progress(progress, "Comparisons")
+  if (!is.null(report)) report("Verifying the saved comparison run")
+  pairwise_check_execution_deadline(deadline)
   if (!is.null(max_new_requests) &&
       (!pairwise_batch_count(max_new_requests) || max_new_requests < 1 ||
        max_new_requests > .Machine$integer.max)) {
     pairwise_config_error("max_new_requests", "use a positive integer")
   }
   intent <- pairwise_read_original_live(reference)
-  backend <- pairwise_original_live_backend(executable, intent)
-  status <- pairwise_original_live_status(intent, backend)
+  backend <- pairwise_original_live_backend(executable, intent, deadline)
+  status <- pairwise_original_live_status(intent, backend, deadline, report)
   seal <- pairwise_original_live_seal(intent)
   if (is.null(seal)) seal <- pairwise_original_live_save_seal(intent, status)
   if (status$run_status %in% c("completed", "cancelled") &&
@@ -165,10 +176,9 @@ resume_pairwise_live_run <- function(reference, executable = NULL,
   credentials <- credentials[!is.na(credentials) & nzchar(trimws(credentials))]
   if (!length(credentials)) pairwise_config_error("credentials", "configure the original provider account in this R session")
   credential <- function(name) if (name %in% names(credentials)) credentials[[name]]
-  report <- pairwise_operation_progress(progress, "Comparisons")
   if (!is.null(report)) report("Waiting for provider requests and retained results")
   result <- run_backend_process(
-    backend$executable, args, timeout = timeout,
+    backend$executable, args, timeout = Inf, execution_deadline = deadline,
     openai_key = credential("OPENAI_API_KEY"),
     anthropic_key = credential("ANTHROPIC_API_KEY"),
     gemini_env = credentials[names(credentials) %in% c("GOOGLE_API_KEY", "GEMINI_API_KEY")],
@@ -247,10 +257,12 @@ pairwise_original_live_diagnostic <- function(command, reply, status) {
   }
 }
 
-pairwise_original_live_backend <- function(executable, intent = NULL) {
-  backend <- pairwise_current_managed_backend(executable, payload = intent$backend_payload_sha256)
+pairwise_original_live_backend <- function(executable, intent = NULL, execution_deadline = NULL) {
+  backend <- pairwise_current_managed_backend(executable, payload = intent$backend_payload_sha256,
+                                               execution_deadline = execution_deadline)
   process <- run_backend_process(backend$executable, "--capabilities",
-                                 timeout = 5, max_output_bytes = 4096L)
+                                 timeout = 5, max_output_bytes = 4096L,
+                                 execution_deadline = execution_deadline)
   protocols <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
   if (!identical(process$status, 0L) || !"generative-original-live-v1" %in% protocols) {
     pairwise_original_live_error("backend capability")
@@ -335,9 +347,10 @@ pairwise_report_unresolved_gemini_cache <- function(cache) {
   }
 }
 
-pairwise_original_live_status <- function(intent, backend) {
+pairwise_original_live_status <- function(intent, backend, deadline = NULL, report = NULL) {
   status <- pairwise_batch_query(backend, c("runs", "status"),
-    pairwise_native_batch_args(intent), intent$run_id, pairwise_original_live_error)
+    pairwise_native_batch_args(intent), intent$run_id, pairwise_original_live_error,
+    wait_callback = if (!is.null(report)) function() report(), execution_deadline = deadline)
   pairwise_verify_original_live_status(intent, status, pairwise_original_live_seal(intent))
   status
 }

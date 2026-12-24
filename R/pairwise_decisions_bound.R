@@ -186,7 +186,7 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
   if (!is.null(report)) report("Preparing and sealing the original run")
   launch <- pairwise_decisions_launch(backend, intent, "prepare",
     c(paste0("--config=", config), paste0("--preparation-identity=", intent$preparation_identity),
-      binding_args), timeout = deadline$timeout %||% if (managed) 3600 else 30,
+      binding_args), timeout = if (managed) Inf else deadline$timeout %||% 30,
     wait_callback = if (!is.null(report)) function() report(), execution_deadline = deadline)
   if (!identical(launch$exit_status, 0L) || !identical(launch$report$status, "ok") ||
       !is.null(launch$report$error)) {
@@ -440,7 +440,7 @@ pairwise_start_bound_decisions <- function(reference, executable, recover, progr
   ref <- pairwise_decisions_read_run_ref(reference)
   provider <- pairwise_decisions_run_provider(ref)
   managed <- pairwise_managed_decisions_reference(ref, read_backend_pin())
-  timeout <- deadline$timeout %||% if (managed) 3600 else 300
+  timeout <- if (managed) Inf else deadline$timeout %||% 300
   gemini <- identical(provider, "gemini")
   jev <- identical(provider, "typesafe")
   jev_bound <- jev && identical(pairwise_decisions_jev_role(ref, read_backend_pin()),
@@ -451,6 +451,8 @@ pairwise_start_bound_decisions <- function(reference, executable, recover, progr
   }
   stream <- (managed || (jev_bound && .Platform$OS.type == "unix")) &&
     (isTRUE(progress) || (is.null(progress) && interactive()))
+  status_progress <- if (stream) pairwise_operation_progress(progress, "Decisions")
+  if (!is.null(status_progress)) status_progress("Checking the saved Decisions run")
   if (identical(provider, "openai") && !managed && !identical(ref$backend, read_backend_pin()$backend)) {
     pairwise_decisions_start_blocked("Paid start requires the current exact JudgmentLLM backend tuple.")
   }
@@ -483,7 +485,9 @@ pairwise_start_bound_decisions <- function(reference, executable, recover, progr
       pairwise_decisions_start_blocked("The original preparation has no verified clean start state.")
     }
   }
-  pairwise_decisions_run_cut(ref, target, deadline)
+  if (!is.null(status_progress)) status_progress("Verifying the original Decisions evidence")
+  pairwise_decisions_run_cut(ref, target, deadline,
+                            wait_callback = if (!is.null(status_progress)) function() status_progress())
 
   key <- NULL
   if (jev || identical(provider, "openai")) {
@@ -515,10 +519,9 @@ pairwise_start_bound_decisions <- function(reference, executable, recover, progr
   if (!is.null(callback)) seal_arg <- c(seal_arg, "--decisions-progress")
   launch_run <- function(...) {
     if (is.null(callback) && is.null(deadline)) return(pairwise_decisions_launch(...))
-    status <- pairwise_operation_progress(progress, "Decisions")
-    if (!is.null(status)) status("Waiting for original provider requests and retained results")
+    if (!is.null(status_progress)) status_progress("Waiting for original provider requests and retained results")
     pairwise_check_execution_deadline(deadline)
-    pairwise_decisions_launch(..., wait_callback = if (!is.null(status)) function() status(),
+    pairwise_decisions_launch(..., wait_callback = if (!is.null(status_progress)) function() status_progress(),
                                execution_deadline = deadline)
   }
   launch <- if (gemini) {
@@ -532,6 +535,7 @@ pairwise_start_bound_decisions <- function(reference, executable, recover, progr
     launch_run(backend, ref, "start", seal_arg, timeout, key, stderr_callback = callback)
   }
   report <- launch$report
+  if (!is.null(status_progress)) status_progress("Verifying the original Decisions receipt")
   ok <- identical(launch$exit_status, 0L) && identical(report$status, "ok") && is.null(report$error)
   partial <- identical(launch$exit_status, 3L) && identical(report$status, "partial") &&
     identical(report$error$category, "partial_completion")

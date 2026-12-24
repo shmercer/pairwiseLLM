@@ -134,7 +134,7 @@ pairwise_decisions_run_recovery <- function(ref, target, execution_deadline = NU
     pairwise_decisions_run_cut(ref, target, execution_deadline))
 }
 
-pairwise_decisions_run_cut <- function(ref, target, execution_deadline = NULL) {
+pairwise_decisions_run_cut <- function(ref, target, execution_deadline = NULL, wait_callback = NULL) {
   pairwise_check_execution_deadline(execution_deadline)
   schemas <- target$backend$schemas
   seal <- ref$source_manifest_sha256
@@ -144,7 +144,7 @@ pairwise_decisions_run_cut <- function(ref, target, execution_deadline = NULL) {
     destination <- tempfile(".pairwise-managed-cut-", tmpdir = dirname(ref$store))
     on.exit(unlink(destination, recursive = TRUE))
     opened <- pairwise_publish_managed_decisions(ref, target$backend, destination,
-      execution_deadline = execution_deadline)
+      wait_callback = wait_callback, execution_deadline = execution_deadline)
     cut <- opened$cut
     source <- target$source
   } else {

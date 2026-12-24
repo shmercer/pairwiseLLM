@@ -83,7 +83,7 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
   require_backend_package("fs")
   require_backend_package("processx", "3.9.0")
   stopifnot(is.character(args), !anyNA(args),
-            is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0)
+            is.numeric(timeout), length(timeout) == 1L, !is.na(timeout), timeout > 0)
   if (!is.null(openai_key) || !is.null(anthropic_key)) {
     operation <- paste(args[1:2], collapse = " ")
     retry <- identical(operation, "batch retry") && !"--inspect" %in% args &&

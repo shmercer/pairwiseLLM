@@ -15,7 +15,7 @@ prepare_pairwise_live(
   store,
   reference,
   executable = NULL,
-  timeout = 3600,
+  timeout = NULL,
   progress = NULL
 )
 
@@ -26,7 +26,7 @@ run_pairwise_live(
   reference,
   executable = NULL,
   progress = NULL,
-  timeout = 3600,
+  timeout = NULL,
   max_new_requests = NULL
 )
 
@@ -38,7 +38,7 @@ resume_pairwise_live_run(
   reference,
   executable = NULL,
   progress = NULL,
-  timeout = 3600,
+  timeout = NULL,
   max_new_requests = NULL
 )
 
@@ -66,8 +66,10 @@ when inspecting or continuing. Keep its configuration and seal beside it.}
 
 \item{executable}{Installed console path. Omit for ordinary discovery.}
 
-\item{timeout}{Positive local process deadline in seconds. For reopening,
-it applies to each backend export command.}
+\item{timeout}{Optional positive elapsed limit in seconds. It includes
+discovery, preparation and execution when those phases are part of the
+call. The default supplies no overall deadline for preparation or
+execution. For reopening, it limits each backend export command.}
 
 \item{progress}{\code{NULL} shows progress in interactive R. \code{TRUE} enables it
 in scripts and \code{FALSE} suppresses progress.}

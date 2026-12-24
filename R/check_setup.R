@@ -110,16 +110,15 @@ setup_backend_status <- function(version) {
   if (inherits(version, "pairwisellm_backend_not_found")) {
     missing <- identical(version$source, "`PATH`")
     description <- if (missing) {
-      "JudgmentLLM was not found on PATH."
+      "No JudgmentLLM installation was found."
     } else {
       paste("The JudgmentLLM selection from", version$source, "is not usable.")
     }
     return(list(
       status = if (missing) "missing" else "unusable",
-      message = paste(description, "Use the console from the reviewed build for your workflow.",
-                      "Check it once with `check_setup(executable = ...)` or select it for",
-                      "this R session with `options(pairwisellm.backend = ...)`.",
-                      "See the installed study handoff guide for the supported setup."),
+      message = paste(description,
+                      "Follow Install JudgmentLLM for R in the README to install it once,",
+                      "then run check_setup() again."),
       version = NULL
     ))
   }
