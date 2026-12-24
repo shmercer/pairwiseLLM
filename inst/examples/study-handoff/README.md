@@ -3,6 +3,66 @@
 [Fixed generative comparisons](generative-workflow.md) covers ordinary live,
 managed bulk-live and native Batch with an editable installed R script.
 
+## Set up JudgmentLLM
+
+Run `pairwiseLLM::check_setup(quiet = FALSE)` to check the installation.
+Both R packages can use the same reviewed backend on PATH. With a current
+compatible installation, `pairwiseLLM::pairwisellm_backend(managed = TRUE)`
+finds it. For the exact fallback, open the project in the offline bundle from
+your study maintainer and run the one-time setup in RStudio.
+[Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md)
+
+```r
+source("setup.R")
+install_study_backend()
+```
+
+Restart RStudio, source `setup.R` again and run `open_study()`. If the console
+is unavailable on PATH, use `open_study(use_bundled_backend = TRUE)` in that
+project. The current reviewed build is required for newly supported features.
+
+## Ordinary provider-backed Decisions
+
+Source the editable example and prepare a supported route using the shared
+installed backend. The example defines data-frame responses, criteria, pairs,
+repetitions and reversals. The preparation and exact preview run locally.
+
+```r
+source(system.file("examples", "study-handoff", "ordinary-decisions.R",
+                   package = "pairwiseLLM", mustWork = TRUE))
+spec <- ordinary_decisions_spec()
+prepared <- pairwiseLLM::prepare_pairwise_decisions_run(spec)
+preview <- pairwiseLLM::preview_pairwise(
+  spec, prepared$pairs$backend_pair_uid[[1L]], prepared = TRUE
+)
+reference <- prepared$saved_reference
+```
+
+To execute, configure the ordinary credential for the selected route in your R
+session, then explicitly call
+`pairwiseLLM::start_pairwise_decisions_run(reference)`. If an interruption
+leaves eligible untouched original requests, check
+`pairwiseLLM::pairwise_decisions_status(reference)` and explicitly continue
+through `pairwiseLLM::resume_pairwise_decisions_run(reference)`.
+Use `pairwiseLLM::list_pairwise_runs()` to find a reference in the managed
+local data folder. Pass a project path to list references stored elsewhere.
+
+```r
+cut <- pairwiseLLM::publish_pairwise_decisions_result_cut(reference = reference)
+saveRDS(cut$result_reference, "comparative-result-reference.rds")
+```
+
+In a new R session, reopen the exact verified cut with the saved reference.
+The import requires no provider credentials. It preserves the complete planned
+schedule, admitted comparisons, and physical usage.
+
+```r
+cut <- pairwiseLLM::import_pairwise_decisions_result_cut(
+  readRDS("comparative-result-reference.rds")
+)
+pairwiseLLM::pairwise_request_usage_summary(pairwiseLLM::pairwise_request_usage(cut))
+```
+
 ## Offline Decisions from plan to saved results in RStudio
 
 Install the reviewed R package and shared offline JudgmentLLM bundle supplied
@@ -402,10 +462,12 @@ and committed cache prefixes. Matching counts describe the bounded preview.
 Only observed usage establishes cache activity. Prepare managed OpenAI and
 Anthropic explicit-cache runs locally with `prepare_native_comparisons(...,
 cache_policy = "explicit")`. Inspect the saved plan, exact preview and original
-status. Sending a cache-enabled run requires separate qualification. Gemini
-Developer selected-member retry remains production-gated.
+status. On a supported managed route, explicitly submitting the saved
+cache-enabled run uses your configured provider credential and the saved
+cache policy. Gemini Developer selected-member retry remains unavailable in
+ordinary execution.
 
-For native generative fixed comparisons on the Package G candidate, prepare
+For native generative fixed comparisons, prepare
 the saved V3 run through `prepare_pairwise_live()` and explicitly launch
 or continue it with `resume_pairwise_live_run()` and normal provider
 credentials. Preserve the saved reference and original schedule for offline

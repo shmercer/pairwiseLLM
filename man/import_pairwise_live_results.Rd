@@ -13,7 +13,8 @@ import_pairwise_live_results(
   include_audit = TRUE,
   on_chunk = NULL,
   chunk_size = 1024L,
-  timeout = 3600
+  timeout = NULL,
+  progress = NULL
 )
 }
 \arguments{
@@ -40,8 +41,10 @@ returns the provenance invisibly after calling the function.}
 \item{chunk_size}{Maximum number of scheduled comparisons in a callback
 page. A comparison's attempts stay together.}
 
-\item{timeout}{Positive process timeout in seconds for each local backend
-export command. It does not limit the subsequent R verification.}
+\item{timeout}{Optional positive elapsed limit in seconds across discovery,
+backend export and local verification. Omit it for no overall limit.}
+
+\item{progress}{Show verification progress. \code{NULL} follows interactive R.}
 }
 \value{
 A versioned list with \code{provenance}, the verified occurrence

@@ -253,7 +253,7 @@ test_that("the original-only cut matches the owned audit digest and every visibl
     list(shard_id = "shard-1", submission_id = "submission-1", remote_id = "accepted-1"),
     list(shard_id = "shard-2", submission_id = "submission-2", remote_id = "accepted-2"))
   local_mocked_bindings(
-    pairwise_open_study_cut = function(ref, executable, bundle_id, digest, prepare_crosswalk) {
+    pairwise_open_study_cut = function(ref, executable, bundle_id, digest, prepare_crosswalk, ...) {
       expect_identical(bundle_id, bundle)
       expect_identical(digest, strrep("b", 64))
       expect_true(prepare_crosswalk)

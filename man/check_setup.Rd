@@ -46,7 +46,8 @@ that remain \code{"unknown"}.}
 \description{
 Find the selected console offline and check its version and installed build
 identity. Use a trusted installation. Discovery follows
-\code{\link[=pairwisellm_backend]{pairwisellm_backend()}} and keeps the selected console when a probe fails.
+\code{\link[=pairwisellm_backend]{pairwisellm_backend()}} and keeps an explicit selection when a probe fails.
+Without a selection, it prefers a trusted managed installation.
 }
 \details{
 Build verification compares the installed package payload
@@ -60,6 +61,9 @@ set \code{options(pairwisellm.backend = "/path/to/judgmentllm")}. Then run
 \code{check_setup(quiet = FALSE)} again to confirm the fingerprint matches a
 reviewed build. The returned report gives this result as
 \code{build$status = "verified"}. On Windows, use the path to the console \code{.exe}.
+The installed study handoff guide describes how to install and select the
+supported fallback. Open it with
+\code{system.file("examples", "study-handoff", "README.md", package = "pairwiseLLM")}.
 
 Credential checks inspect nonblank variables in the current R session.
 Keyrings, cloud identity, provider authentication and route access are

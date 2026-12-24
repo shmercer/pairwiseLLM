@@ -38,14 +38,13 @@ Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
 to work with your own data. The [published
 documentation](https://shmercer.github.io/pairwiseLLM/) covers v1.6.0.
 
-**Coordinated study build.** Install the R packages and the shared
-offline JudgmentLLM bundle supplied by the study maintainer. Restart
-RStudio and paste the installer’s selection if the console is not on
-your PATH. Run `pairwiseLLM::check_setup(quiet = FALSE)` and
-`pairwiseLLM::pairwisellm_backend(managed = TRUE)`, then try the
-editable offline rehearsal. The study build is pending release. [Install
-JudgmentLLM for
-R](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md)
+**Coordinated study build.** Install the R package and its dependencies
+from your project's package source. In RStudio, run
+`pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)` using
+your provider. The package finds compatible JudgmentLLM installations
+automatically. If it needs setup, install the shared backend once and
+run the check again. Then try the editable offline rehearsal.
+[Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
 
 | I want to…                                                                    | Start here in the development checkout                                                                                   |
 |-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|

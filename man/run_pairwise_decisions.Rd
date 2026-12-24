@@ -7,40 +7,46 @@
 \usage{
 run_pairwise_decisions(
   spec,
-  run_id,
-  store,
-  reference,
+  run_id = NULL,
+  store = NULL,
+  reference = NULL,
   executable = NULL,
-  progress = interactive(),
-  timeout = 300
+  progress = NULL,
+  timeout = NULL
 )
 
 resume_pairwise_decisions_run(
   reference,
   executable = NULL,
-  progress = interactive(),
-  timeout = 300
+  progress = NULL,
+  timeout = NULL
 )
 }
 \arguments{
-\item{spec}{An explicit V4 synthetic \code{mock/synthetic} specification with
+\item{spec}{A typed V4 Decisions specification with data-frame responses
+and a fixed design, or an explicit V4 synthetic \code{mock/synthetic} specification with
 independent scheduled pairs in a \code{.jsonl} file. Use
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} to save a schedule from a data frame.}
 
-\item{run_id}{A new character run ID.}
+\item{run_id}{A new character run ID. Omit for a typed specification
+to assign an ID automatically.}
 
 \item{store}{An existing local directory for the execution store. With the
-managed backend, supply an empty directory or the original active catalog.}
+managed backend, supply an empty directory or the original active catalog.
+Omit for a typed specification to create a private store for that run.}
 
 \item{reference}{Path to a new \code{.decisions-run.json} reference, or the
-original reference path when continuing.}
+original reference path when continuing. Omit for a typed specification
+to use the local pairwiseLLM data folder.}
 
 \item{executable}{Installed console path. Omit for ordinary discovery.}
 
-\item{progress}{Show advisory local progress on supported POSIX systems and
-with the reviewed managed backend on Windows.}
+\item{progress}{\code{NULL} shows progress in interactive R. \code{TRUE} enables it
+in scripts and \code{FALSE} suppresses progress.}
 
-\item{timeout}{Positive local process deadline in seconds.}
+\item{timeout}{Optional positive deadline in seconds. The typed one-call
+workflow shares one elapsed deadline across discovery, preparation,
+verification, the start lock, and execution.}
 }
 \value{
 Verified status for the saved preparation or execution.

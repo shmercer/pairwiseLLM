@@ -22,7 +22,9 @@ test_that("the #239 reader is scoped to read-only Haiku cuts originally prepared
   local_mocked_bindings(
     # Automatic preparation resolves a console before it probes the study Batch identity.
     find_backend_executable = function(...) file.path(folder, "judgmentllm"),
-    check_installed_backend = function(executable, pin) list(executable = executable, version = reader$version),
+    check_installed_backend = function(executable, pin, execution_deadline = NULL) {
+      list(executable = executable, version = reader$version)
+    },
     probe_backend_identity = function(...) list(status = "ok", data = identity),
     pairwise_verify_native_batch_reference = function(reference) reference,
     pairwise_batch_source_manifest = function(...) list(manifest = list(

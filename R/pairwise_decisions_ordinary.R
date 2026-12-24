@@ -1,17 +1,23 @@
 #' Run and continue ordinary comparative Decisions
 #'
-#' @param spec An explicit V4 synthetic `mock/synthetic` specification with
+#' @param spec A typed V4 Decisions specification with data-frame responses
+#'   and a fixed design, or an explicit V4 synthetic `mock/synthetic` specification with
 #'   independent scheduled pairs in a `.jsonl` file. Use
 #'   [write_pairwise_pairs()] to save a schedule from a data frame.
-#' @param run_id A new character run ID.
+#' @param run_id A new character run ID. Omit for a typed specification
+#'   to assign an ID automatically.
 #' @param store An existing local directory for the execution store. With the
 #'   managed backend, supply an empty directory or the original active catalog.
+#'   Omit for a typed specification to create a private store for that run.
 #' @param reference Path to a new `.decisions-run.json` reference, or the
-#'   original reference path when continuing.
+#'   original reference path when continuing. Omit for a typed specification
+#'   to use the local pairwiseLLM data folder.
 #' @param executable Installed console path. Omit for ordinary discovery.
-#' @param progress Show advisory local progress on supported POSIX systems and
-#'   with the reviewed managed backend on Windows.
-#' @param timeout Positive local process deadline in seconds.
+#' @param progress `NULL` shows progress in interactive R. `TRUE` enables it
+#'   in scripts and `FALSE` suppresses progress.
+#' @param timeout Optional positive deadline in seconds. The typed one-call
+#'   workflow shares one elapsed deadline across discovery, preparation,
+#'   verification, the start lock, and execution.
 #' @return Verified status for the saved preparation or execution.
 #' @details With a reviewed backend that supports sealed synthetic comparisons,
 #'   `run_pairwise_decisions()` saves the preparation identity before calling
@@ -23,9 +29,20 @@
 #'   can still be inspected with an independently saved original seal, or a
 #'   saved handoff digest can reopen their archived results.
 #' @export
-run_pairwise_decisions <- function(spec, run_id, store, reference, executable = NULL,
-                                   progress = interactive(), timeout = 300) {
-  progress <- pairwise_value(progress, "logical", "progress")
+run_pairwise_decisions <- function(spec, run_id = NULL, store = NULL, reference = NULL,
+                                   executable = NULL, progress = NULL, timeout = NULL) {
+  if (pairwise_has_decisions_design(spec)) {
+    deadline <- pairwise_execution_deadline(timeout, reference)
+    prepared <- pairwise_prepare_decisions_data(spec, run_id, store, reference, executable,
+                                                progress, deadline)
+    if (!is.null(deadline)) deadline$reference <- prepared$saved_reference
+    started <- pairwise_start_bound_decisions(prepared$saved_reference, executable,
+                                              recover = FALSE, progress = progress, deadline = deadline)
+    started$saved_reference <- prepared$saved_reference
+    return(started)
+  }
+  timeout <- timeout %||% 300
+  progress <- pairwise_progress_enabled(progress)
   if (!pairwise_number(timeout) || timeout <= 0) pairwise_config_error("timeout", "supply a positive deadline")
   wire <- pairwise_spec_wire(spec)
   if (!identical(wire$schema_version, 4L) || !identical(wire$provider, "mock") ||
@@ -81,11 +98,18 @@ run_pairwise_decisions <- function(spec, run_id, store, reference, executable = 
 #' @rdname run_pairwise_decisions
 #' @export
 resume_pairwise_decisions_run <- function(reference, executable = NULL,
-                                          progress = interactive(), timeout = 300) {
+                                          progress = NULL, timeout = NULL) {
+  if (!pairwise_has_ordinary_decisions_reference(reference)) {
+    result <- start_pairwise_decisions_run(reference, executable, timeout, recover = TRUE,
+                                           progress = progress)
+    result$saved_reference <- reference
+    return(result)
+  }
+  timeout <- timeout %||% 300
   intent <- pairwise_read_ordinary_decisions(reference)
   seal <- pairwise_saved_ordinary_decisions_seal(intent)
   checked <- pairwise_sealed_synthetic_backend(executable, intent)
-  progress <- pairwise_value(progress, "logical", "progress")
+  progress <- pairwise_progress_enabled(progress)
   if (!pairwise_number(timeout) || timeout <= 0) pairwise_config_error("timeout", "supply a positive deadline")
   target <- pairwise_ordinary_decisions_status(intent, checked$backend, seal)
   pairwise_start_ordinary_decisions(intent, checked$backend, target, progress, timeout)

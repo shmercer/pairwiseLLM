@@ -1,3 +1,23 @@
+#' Define a fixed comparative Decisions design
+#'
+#' @param pairs A data frame with character `ID1` and `ID2` columns in
+#'   original order, such as a selection from [make_pairs()].
+#' @param repetitions Positive whole number of repetitions per fixed pair.
+#' @param include_reversals Add a reversed presentation after each base.
+#' @return A Decisions design to pass as `pair_presentations` to
+#'   [pairwise_spec()]. The specification supplies criterion order.
+#' @export
+make_pairwise_decisions_design <- function(pairs, repetitions = 1L, include_reversals = FALSE) {
+  if (!is.data.frame(pairs) || !nrow(pairs)) {
+    pairwise_config_error("pairs", "supply a nonempty data frame of fixed pairs")
+  }
+  pairwise_object(as.list(pairs), "pairs", c("ID1", "ID2"), c("text1", "text2"))
+  structure(list(pairs = pairs[c("ID1", "ID2")],
+    repetitions = pairwise_value(repetitions, "integer", "repetitions"),
+    include_reversals = pairwise_value(include_reversals, "logical", "include_reversals")),
+    class = "pairwise_decisions_design")
+}
+
 #' Save the scientific schedule for grouped comparative Decisions
 #'
 #' @param pairs For a fixed design, a data frame with character `ID1` and

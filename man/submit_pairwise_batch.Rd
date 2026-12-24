@@ -8,7 +8,8 @@ submit_pairwise_batch(
   reference,
   executable = NULL,
   pairs = NULL,
-  progress = NULL
+  progress = NULL,
+  deadline_seconds = NULL
 )
 }
 \arguments{
@@ -38,6 +39,10 @@ match the saved preparation.}
 
 \item{progress}{Show study Batch submission progress. The default uses
 interactive POSIX progress when supported.}
+
+\item{deadline_seconds}{Optional positive elapsed budget, up to 86,400
+seconds, for managed Gemini Developer study Batch submission. It includes
+local verification, submission, and the reply. Omit to use the default.}
 }
 \value{
 A list with the original \code{reference}, verified \code{submission_backend}
@@ -62,6 +67,10 @@ On managed Responses, continue an eligible first job after a pre-dispatch
 failure or retained upload via \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} with a bounded
 \code{wait_seconds} and \code{advance_waves = TRUE}. Keep an uncertain upload or
 create for reconciliation. Plain collection reads accepted work.
+If the budget expires before the submit process starts, the call reports
+a timeout. If the response is lost after launch, inspect the same saved
+run with \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} before continuing. A local deadline
+leaves already accepted provider work running.
 
 For the historical provider-specific pins, this invokes the installed
 \verb{batch submit} once on Linux for an original OpenAI Responses preparation with

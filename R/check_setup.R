@@ -2,7 +2,8 @@
 #'
 #' Find the selected console offline and check its version and installed build
 #' identity. Use a trusted installation. Discovery follows
-#' [pairwisellm_backend()] and keeps the selected console when a probe fails.
+#' [pairwisellm_backend()] and keeps an explicit selection when a probe fails.
+#' Without a selection, it prefers a trusted managed installation.
 #'
 #' @param provider Optional provider ID for a local API-key presence check.
 #'   Use `"openai"`, `"anthropic"`, `"gemini"`, `"vertex"`, `"together"`,
@@ -40,6 +41,9 @@
 #'   `check_setup(quiet = FALSE)` again to confirm the fingerprint matches a
 #'   reviewed build. The returned report gives this result as
 #'   `build$status = "verified"`. On Windows, use the path to the console `.exe`.
+#'   The installed study handoff guide describes how to install and select the
+#'   supported fallback. Open it with
+#'   `system.file("examples", "study-handoff", "README.md", package = "pairwiseLLM")`.
 #'
 #'   Credential checks inspect nonblank variables in the current R session.
 #'   Keyrings, cloud identity, provider authentication and route access are
@@ -70,8 +74,11 @@ check_setup <- function(provider = NULL, executable = NULL,
   pin <- read_backend_pin()
   resolved <- NULL
   version <- tryCatch({
-    resolved <- find_backend_executable(executable)
-    probe_backend_version(resolved, pin$backend$version)
+    managed <- if (!pairwise_backend_explicit(executable)) {
+      pairwise_probe_current_managed_backend(executable, pin)
+    }
+    resolved <- managed$executable %||% find_backend_executable(executable)
+    managed$version %||% probe_backend_version(resolved, pin$backend$version)
   }, pairwisellm_backend_not_found = identity,
      pairwisellm_backend_dependency_missing = identity,
      pairwisellm_backend_process_error = identity,
@@ -103,15 +110,15 @@ setup_backend_status <- function(version) {
   if (inherits(version, "pairwisellm_backend_not_found")) {
     missing <- identical(version$source, "`PATH`")
     description <- if (missing) {
-      "JudgmentLLM was not found on PATH."
+      "No JudgmentLLM installation was found."
     } else {
       paste("The JudgmentLLM selection from", version$source, "is not usable.")
     }
     return(list(
       status = if (missing) "missing" else "unusable",
-      message = paste(description, "Use the console from the reviewed build for your workflow.",
-                      "Check it once with `check_setup(executable = ...)` or select it for",
-                      "this R session with `options(pairwisellm.backend = ...)`. See ?check_setup."),
+      message = paste(description,
+                      "Follow Install JudgmentLLM for R in the README to install it once,",
+                      "then run check_setup() again."),
       version = NULL
     ))
   }
@@ -172,7 +179,11 @@ setup_build_status <- function(executable, version, pin, details) {
       pairwisellm_invalid_backend_control = function(e) NULL)
     if (is.null(managed)) {
       result$status <- "unavailable"
-      result$message <- "The managed JudgmentLLM runtime could not be verified."
+      result$message <- paste("The managed JudgmentLLM runtime could not be verified.",
+                              "See the installed study handoff guide for the supported setup.")
+    } else if (identical(managed_roles, "managed_study_backend_package_g")) {
+      result$message <- paste("The supported exact JudgmentLLM fallback is available.",
+                              "Use the current reviewed build for newly supported capabilities.")
     }
     if (details) result$managed <- managed
   }

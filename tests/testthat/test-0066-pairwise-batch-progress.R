@@ -50,6 +50,25 @@ test_that("Windows Decisions progress drains separately from the control reply",
   expect_identical(reply$stderr, "")
 })
 
+test_that("managed Batch preparation has no elapsed cap in progress or quiet mode", {
+  backend <- list(executable = "reviewed-console", managed = list(verified = TRUE))
+  calls <- list()
+  local_mocked_bindings(
+    run_backend_process = function(executable, args, timeout, stderr_callback, wait_callback, ...) {
+      calls[[length(calls) + 1L]] <<- list(timeout, "--progress-jsonl" %in% args,
+                                          is.function(stderr_callback), is.function(wait_callback))
+      list(status = 0L, stdout = "synthetic")
+    },
+    parse_backend_control = function(...) list(run_id = "original", status = "ok")
+  )
+  for (progress in c(TRUE, FALSE)) {
+    report <- if (progress) function(...) NULL
+    expect_identical(pairwise_study_batch_prepare(backend, "--json", "original", progress,
+                                                  10001L, report)$run_id, "original")
+  }
+  expect_identical(calls, list(list(Inf, TRUE, TRUE, TRUE), list(Inf, FALSE, FALSE, FALSE)))
+})
+
 test_that("installed POSIX transport drains a virtual day and keeps other output limits", {
   skip_if_not(.Platform$OS.type == "unix")
   skip_if_not(nzchar(system.file("exec", .Platform$r_arch, "pairwisellm-exec",
@@ -317,8 +336,49 @@ test_that("local audit progress is quiet when disabled and throttles record coun
   now <- 0
   progress <- pairwise_batch_read_progress(TRUE, clock = function() c(elapsed = now))
   expect_message(progress("Opening verified evidence"), "Batch | Opening verified evidence.", fixed = TRUE)
-  expect_no_message(progress("Parsing", 1024, 2050))
-  now <- 3
+  expect_message(progress("Parsing", 1024, 2050), "1024/2050 records", fixed = TRUE)
+  now <- 14
+  expect_no_message(progress("Parsing", 2048, 2050))
+  now <- 15
   expect_message(progress("Parsing", 2048, 2050), "2048/2050 records", fixed = TRUE)
   expect_message(progress("Assembling comparisons"), "Batch | Assembling comparisons.", fixed = TRUE)
+})
+
+test_that("a waiting phase emits a heartbeat before the child returns", {
+  skip_if(.Platform$OS.type == "unix" &&
+    !nzchar(system.file("exec", .Platform$r_arch, "pairwisellm-exec", package = "pairwiseLLM")))
+  launcher <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  expect_true(file.exists(launcher))
+  script <- withr::local_tempfile(fileext = ".R")
+  marker <- withr::local_tempfile()
+  frame <- '{"schema_version":1,"event":"decisions_progress","run_id":"saved","local":{"observed_responses":0,"planned_requests":1}}'
+  writeLines(c(paste0("writeLines(", sQuote(frame, q = FALSE), ", stderr())"),
+               "flush(stderr())", "Sys.sleep(1)", "stopifnot(file.create(commandArgs(TRUE)[[1L]]))",
+               "cat('complete\n')"), script)
+  now <- 0
+  report <- pairwise_operation_progress(TRUE, "Batch", clock = function() c(elapsed = now))
+  expect_message(report("Waiting for the provider"), "Waiting for the provider")
+  heartbeat_before_return <- FALSE
+  decisions_before_return <- FALSE
+  output <- withCallingHandlers(
+    run_backend_process(launcher, c("--vanilla", script, marker), timeout = 10,
+      stderr_callback = pairwise_ordinary_decisions_progress("saved"),
+      wait_callback = function() {
+        now <<- 15
+        report()
+      }),
+    message = function(event) {
+      if (grepl("15 s elapsed", conditionMessage(event), fixed = TRUE)) {
+        heartbeat_before_return <<- !file.exists(marker)
+      }
+      if (grepl("0 observed responses", conditionMessage(event), fixed = TRUE)) {
+        decisions_before_return <<- !file.exists(marker)
+      }
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_true(heartbeat_before_return)
+  expect_true(decisions_before_return)
+  expect_match(output$stdout, "^complete\\r?\\n$")
+  expect_identical(output$status, 0L)
 })

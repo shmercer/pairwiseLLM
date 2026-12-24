@@ -15,7 +15,8 @@ prepare_pairwise_live(
   store,
   reference,
   executable = NULL,
-  timeout = 300
+  timeout = NULL,
+  progress = NULL
 )
 
 run_pairwise_live(
@@ -24,8 +25,8 @@ run_pairwise_live(
   store,
   reference,
   executable = NULL,
-  progress = interactive(),
-  timeout = 300,
+  progress = NULL,
+  timeout = NULL,
   max_new_requests = NULL
 )
 
@@ -36,8 +37,8 @@ preview_pairwise_live(reference, pair_uid, executable = NULL)
 resume_pairwise_live_run(
   reference,
   executable = NULL,
-  progress = interactive(),
-  timeout = 300,
+  progress = NULL,
+  timeout = NULL,
   max_new_requests = NULL
 )
 
@@ -48,7 +49,8 @@ read_pairwise_live_run(
   include_audit = TRUE,
   on_chunk = NULL,
   chunk_size = 1024L,
-  timeout = 3600
+  timeout = NULL,
+  progress = NULL
 )
 }
 \arguments{
@@ -64,10 +66,12 @@ when inspecting or continuing. Keep its configuration and seal beside it.}
 
 \item{executable}{Installed console path. Omit for ordinary discovery.}
 
-\item{timeout}{Positive local process deadline in seconds. For reopening,
-it applies to each backend export command.}
+\item{timeout}{Optional positive elapsed limit in seconds. It includes
+discovery, preparation, execution and verification when those phases
+are part of the call. Omit it for no overall deadline.}
 
-\item{progress}{Show local progress while executing.}
+\item{progress}{\code{NULL} shows progress in interactive R. \code{TRUE} enables it
+in scripts and \code{FALSE} suppresses progress.}
 
 \item{max_new_requests}{Optional positive integer. Admit at most that many
 new original physical requests during this invocation.}
@@ -84,6 +88,10 @@ usage pages in original schedule order.}
 Preparation, execution and status return the verified backend
 envelope. Reopening returns the verified scientific and physical
 evidence from \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}}.
+Supported Gemini Developer runs may report \code{data$gemini_cache_usage}
+in status. The saved-run reader returns the resource ledger in
+\code{provenance$gemini_cache_usage}. It is separate from physical member
+token usage. An unresolved create may have an unknown charge.
 }
 \description{
 Prepare, execute, and reopen fixed generative comparisons

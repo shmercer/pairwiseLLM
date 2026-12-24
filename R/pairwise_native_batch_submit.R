@@ -23,6 +23,9 @@
 #'   match the saved preparation.
 #' @param progress Show study Batch submission progress. The default uses
 #'   interactive POSIX progress when supported.
+#' @param deadline_seconds Optional positive elapsed budget, up to 86,400
+#'   seconds, for managed Gemini Developer study Batch submission. It includes
+#'   local verification, submission, and the reply. Omit to use the default.
 #' @return A list with the original `reference`, verified `submission_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`,
 #'   and public Batch status `data`. For a single accepted job, read
@@ -40,6 +43,10 @@
 #'   failure or retained upload via [collect_pairwise_batch()] with a bounded
 #'   `wait_seconds` and `advance_waves = TRUE`. Keep an uncertain upload or
 #'   create for reconciliation. Plain collection reads accepted work.
+#'   If the budget expires before the submit process starts, the call reports
+#'   a timeout. If the response is lost after launch, inspect the same saved
+#'   run with [pairwise_batch_status()] before continuing. A local deadline
+#'   leaves already accepted provider work running.
 #'
 #'   For the historical provider-specific pins, this invokes the installed
 #'   `batch submit` once on Linux for an original OpenAI Responses preparation with
@@ -91,12 +98,22 @@
 #' @seealso [prepare_pairwise_batch()], [pairwise_batch_status()]
 #' @family native comparative Batch
 #' @export
-submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL, progress = NULL) {
+submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL, progress = NULL,
+                                   deadline_seconds = NULL) {
+  pairwise_validate_batch_deadline(deadline_seconds)
+  deadline <- pairwise_execution_deadline(deadline_seconds, reference)
   ref <- pairwise_verify_native_batch_reference(reference)
+  pairwise_check_execution_deadline(deadline)
   anthropic <- pairwise_is_anthropic_batch(ref)
   pin <- read_backend_pin()
-  if (pairwise_is_study_batch(ref, pin)) {
-    return(pairwise_study_batch_control(ref, executable, "submit", pairs, progress = progress))
+  study <- pairwise_is_study_batch(ref, pin)
+  if (!is.null(deadline) && (!study || is.null(ref$backend$managed_installation_version) ||
+      !identical(ref$kind, pairwise_native_batch_routes$gemini$kind))) {
+    pairwise_config_error("deadline_seconds", "use a managed Gemini Developer study Batch reference")
+  }
+  if (study) {
+    return(pairwise_study_batch_control(ref, executable, "submit", pairs, progress = progress,
+                                        execution_deadline = deadline))
   }
   gemini <- pairwise_is_ordinary_gemini_batch(ref, pin)
   openai_role <- pairwise_openai_batch_role(ref, pin)
@@ -200,9 +217,10 @@ pairwise_check_ordinary_batch_backend <- function(executable, pin, role = "opena
 }
 
 pairwise_check_batch_backend_identity <- function(executable, pin, role, purpose,
-                                                   allow_legacy_preparation = FALSE) {
+                                                   allow_legacy_preparation = FALSE, execution_deadline = NULL) {
   pairwise_check_backend_identity(executable, pin, role, purpose, "pairwisellm_batch_backend",
-                                   allow_legacy_preparation = allow_legacy_preparation)
+                                   allow_legacy_preparation = allow_legacy_preparation,
+                                   execution_deadline = execution_deadline)
 }
 
 pairwise_batch_openai_key <- function() pairwise_batch_key("OPENAI_API_KEY")

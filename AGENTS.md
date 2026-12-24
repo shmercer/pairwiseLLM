@@ -34,3 +34,21 @@
   through ordinary public configuration.
   Pass optional native Batch queue capacity to the backend. Keep collect-only
   controls separate from operations that can submit more original jobs.
+
+- Use backend capability contracts for ordinary execution. A compatible new
+  model identifier needs no R-side whitelist entry or study qualification.
+  Distinguish unsupported projection, provider entitlement, and study evidence.
+  Preserve requested models, settings, mechanisms, and scientific admission.
+- Discover trusted compatible managed installations through the versioned
+  backend contract. Preserve the exact qualified fallback and the original
+  run, store, credential, and publication guarantees. Keep runtime profile
+  details and qualification artifacts out of the ordinary researcher workflow.
+- Treat operations that can take about 15 seconds as materially long. Use
+  `progress = NULL` for interactive defaults, `TRUE` for scripted display, and
+  `FALSE` for quiet progress. Report major phases promptly, followed by counts
+  or heartbeats about every 15 seconds. Verify console output before return.
+  Keep liveness, timeouts and recovery independent of progress visibility.
+  Separate provider timeouts, poll windows and caller deadlines from local
+  work. Keep ordinary managed execution uncapped when the caller omits an
+  overall deadline. Apply explicitly selected elapsed limits across phases.
+  Report uncertain operations with their saved recovery information.

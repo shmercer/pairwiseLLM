@@ -8,12 +8,14 @@
 \usage{
 prepare_pairwise_decisions_run(
   config,
-  run_id,
-  store,
-  schedule_file,
-  reference,
+  run_id = NULL,
+  store = NULL,
+  schedule_file = NULL,
+  reference = NULL,
   executable = NULL,
-  provider = "openai"
+  provider = NULL,
+  progress = NULL,
+  timeout = NULL
 )
 
 recover_pairwise_decisions_preparation(reference, executable = NULL)
@@ -21,26 +23,32 @@ recover_pairwise_decisions_preparation(reference, executable = NULL)
 start_pairwise_decisions_run(
   reference,
   executable = NULL,
-  timeout = 300,
+  timeout = NULL,
   recover = FALSE,
   progress = NULL
 )
 }
 \arguments{
-\item{config}{Path to the original RunSpec V4 file for live or supported
+\item{config}{A \code{\link[=pairwise_spec]{pairwise_spec()}} with data-frame responses, criteria and
+a \code{\link[=make_pairwise_decisions_design]{make_pairwise_decisions_design()}}, or the original RunSpec V4 file
+for live or supported
 managed bulk-live Decisions comparisons with explicit \code{pair_presentations}. Use auto grouping
 for OpenAI, Gemini or Jev live. Use single grouping for independent
 Gemini or Jev live or managed bulk-live.}
 
-\item{run_id}{Caller-selected unused run ID.}
+\item{run_id}{Caller-selected unused run ID. A typed specification can
+use an automatically assigned ID.}
 
-\item{store}{Existing local JudgmentLLM store.}
+\item{store}{Existing local JudgmentLLM store. Omit with a typed
+specification to create a private store for that run.}
 
 \item{schedule_file}{Original schedule from \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}}.
-The config must use the corresponding bound presentation file.}
+The config must use the corresponding bound presentation file.
+Omit for a typed specification.}
 
 \item{reference}{Path for the new sealed run reference. Keep it with the
-schedule and the intent saved at this path with \code{.prepare.json} appended.}
+schedule and the intent saved at this path with \code{.prepare.json} appended.
+With a typed specification, omit to use the local pairwiseLLM data folder.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
@@ -53,16 +61,17 @@ grouped live or independent live or managed bulk-live \verb{jev-1.14.0}
 Choice. Install the exact \code{jev_comparative_decisions_bound} build with
 its \code{typesafe} extra. Grouped managed bulk-live fails before reservation.}
 
-\item{timeout}{Maximum seconds to wait for the paid start command.}
-
-\item{recover}{Set to \code{TRUE} to recover the original Gemini or current bound
-Jev execution after a start was recorded. This can send eligible,
-previously untouched requests from the original schedule and incur charges.}
-
 \item{progress}{With the reviewed managed backend, \code{TRUE} shows advisory
 local progress and \code{FALSE} suppresses it. The default \code{NULL} requests
 progress in interactive R. The earlier bound Jev build reports start and
 finish events on POSIX.}
+
+\item{timeout}{Optional elapsed deadline in seconds, including backend
+discovery, local verification, and any wait for the start lock.}
+
+\item{recover}{Set to \code{TRUE} to recover the original Gemini or current bound
+Jev execution after a start was recorded. This can send eligible,
+previously untouched requests from the original schedule and incur charges.}
 }
 \value{
 Successful preparation and recovery return verified status, pairs,
@@ -71,6 +80,8 @@ A pre-proof intent with no reference returns local status diagnostics
 with \code{original_preparation_verified = FALSE}.
 Start returns local status information with the CLI's \code{exit_status},
 including exit 3 for partial or held work.
+A typed preparation also returns \code{saved_reference}, which can be
+passed directly to start, status, continuation and publication.
 }
 \description{
 Prepare and start a bound grouped comparative Decisions run

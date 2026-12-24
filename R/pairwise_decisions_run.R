@@ -129,12 +129,13 @@ recover_pairwise_decisions_run <- function(reference, executable = NULL, source_
   pairwise_decisions_run_recovery(ref, target)
 }
 
-pairwise_decisions_run_recovery <- function(ref, target) {
+pairwise_decisions_run_recovery <- function(ref, target, execution_deadline = NULL) {
   c(list(status = pairwise_decisions_run_status(ref, target), pairs = target$pairs),
-    pairwise_decisions_run_cut(ref, target))
+    pairwise_decisions_run_cut(ref, target, execution_deadline))
 }
 
-pairwise_decisions_run_cut <- function(ref, target) {
+pairwise_decisions_run_cut <- function(ref, target, execution_deadline = NULL, wait_callback = NULL) {
+  pairwise_check_execution_deadline(execution_deadline)
   schemas <- target$backend$schemas
   seal <- ref$source_manifest_sha256
   if (!is.null(target$backend$managed)) {
@@ -142,20 +143,22 @@ pairwise_decisions_run_cut <- function(ref, target) {
     # parent already had to qualify, and this cut stays outside the catalog.
     destination <- tempfile(".pairwise-managed-cut-", tmpdir = dirname(ref$store))
     on.exit(unlink(destination, recursive = TRUE))
-    opened <- pairwise_publish_managed_decisions(ref, target$backend, destination)
+    opened <- pairwise_publish_managed_decisions(ref, target$backend, destination,
+      wait_callback = wait_callback, execution_deadline = execution_deadline)
     cut <- opened$cut
     source <- target$source
   } else {
     report <- pairwise_decisions_run_query(target$backend, ref, c("results", "provenance"),
-                                          "--include-occurrences")
+                                          "--include-occurrences", execution_deadline)
     cut <- pairwise_decisions_bundle(report$data, schemas, ref$store, ref$run_id, seal,
                                      grouped = TRUE, provider = target$settings$generation$provider)
     if (!identical(cut$directory, target$directory)) pairwise_decisions_run_error("the original run directory")
     source <- pairwise_decisions_source(cut, target$schedule, schemas, ref$run_id, seal,
                                        ref$store, ref$schedule_file)
   }
-  occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl")
+  occurrences <- pairwise_decisions_companion(cut, "occurrences.jsonl", execution_deadline)
   schedule <- pairwise_bind_decisions_occurrences(target$schedule, occurrences, source, schemas, ref$run_id)
+  pairwise_check_execution_deadline(execution_deadline)
   list(occurrences = schedule$occurrences, provenance = cut$manifest)
 }
 
@@ -252,31 +255,36 @@ pairwise_decisions_run_provider <- function(ref) {
   if (pairwise_decisions_gemini_pin_matches(ref, read_backend_pin())) "gemini" else "openai"
 }
 
-pairwise_decisions_run_backend <- function(ref, executable) {
+pairwise_decisions_run_backend <- function(ref, executable, execution_deadline = NULL) {
   provider <- pairwise_decisions_run_provider(ref)
   pin <- read_backend_pin()
   managed_role <- pairwise_managed_decisions_role(ref, pin)
   if (!is.null(managed_role)) {
     return(pairwise_check_backend_identity(executable, pin, managed_role,
-      "managed comparative Decisions", "pairwisellm_decisions_backend")$backend)
+      "managed comparative Decisions", "pairwisellm_decisions_backend",
+      execution_deadline = execution_deadline)$backend)
   }
-  if (identical(provider, "openai")) return(pairwisellm_backend(executable))
+  if (identical(provider, "openai")) return(check_installed_backend(executable, pin, execution_deadline))
   if (identical(provider, "typesafe")) {
     role <- pairwise_decisions_jev_role(ref, pin)
     if (is.null(role)) pairwise_decisions_run_error("the bound Jev pin")
     return(pairwise_check_backend_identity(executable, pin, role,
-      "bound Jev comparative Decisions", "pairwisellm_decisions_backend")$backend)
+      "bound Jev comparative Decisions", "pairwisellm_decisions_backend",
+      execution_deadline = execution_deadline)$backend)
   }
   role <- if (identical(ref$backend, pin$gemini_comparative_decisions_independent)) {
     "gemini_comparative_decisions_independent"
   } else "gemini_comparative_decisions_live"
   pairwise_check_backend_identity(executable, pin, role,
-    "bound Gemini comparative Decisions", "pairwisellm_decisions_backend")$backend
+    "bound Gemini comparative Decisions", "pairwisellm_decisions_backend",
+    execution_deadline = execution_deadline)$backend
 }
 
-pairwise_decisions_run_query <- function(backend, ref, command, extra = character()) {
+pairwise_decisions_run_query <- function(backend, ref, command, extra = character(),
+                                         execution_deadline = NULL) {
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store), extra, "--json")
-  pairwise_batch_query(backend, command, args, ref$run_id, pairwise_decisions_run_error)
+  pairwise_batch_query(backend, command, args, ref$run_id, pairwise_decisions_run_error,
+                       execution_deadline = execution_deadline)
 }
 
 pairwise_decisions_reply_store_matches <- function(report, store) {
@@ -290,7 +298,8 @@ pairwise_decisions_original_path_matches <- function(path, expected) {
 }
 
 pairwise_decisions_run_target <- function(ref, backend,
-                                          status = pairwise_decisions_run_query(backend, ref, c("runs", "status"))) {
+                                          status = pairwise_decisions_run_query(backend, ref, c("runs", "status"),
+                                            execution_deadline = execution_deadline), execution_deadline = NULL) {
   paths <- status$artifacts
   if (!all(vapply(paths[c("store", "run_directory", "manifest")], pairwise_string, logical(1L))) ||
       !identical(pairwise_path(paths$store, "store"), ref$store)) {
@@ -342,6 +351,7 @@ pairwise_decisions_run_target <- function(ref, backend,
   source <- pairwise_decisions_schedule_source(m, schedule, ref$store, ref$schedule_file)
   pairwise_decisions_check_run_seals(ref, m, source)
   if (!is.null(backend$managed)) source <- pairwise_managed_decisions_source(source, m, provider)
+  pairwise_check_execution_deadline(execution_deadline)
   list(backend = backend, directory = directory, status = status,
        settings = m[c("configuration_sha256", "generation", "execution", "capture", "allow_ties")],
        pairs = pairs, schedule = schedule, source = source, sources = m$sources)

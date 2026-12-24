@@ -57,8 +57,10 @@ its earlier preparations), \code{openai_comparative_collection} for sealed colle
 or \code{openai_comparative_progress} for sealed POSIX collection with progress.
 With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
-\item{wait_seconds}{Optional finite overall wait in seconds, greater than
-zero and at most 86,400. With \code{NULL}, collect in one pass, or wait up to
+\item{wait_seconds}{Optional finite provider polling window in seconds,
+greater than zero and at most 86,400. Managed local receipt verification
+and result publication can finish after this window. With \code{NULL},
+collect in one pass. Earlier supported wave consoles can wait up to
 86,400 seconds with \code{advance_waves = TRUE}.}
 
 \item{poll_interval_seconds}{Positive polling interval in seconds for an

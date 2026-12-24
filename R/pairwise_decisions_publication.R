@@ -27,6 +27,7 @@
 #' @param cut_id Optional exact managed cut ID reported by JudgmentLLM when
 #'   publication did not complete. Use it with the original run reference
 #'   and a separate export directory to regenerate the sealed selection.
+#' @param progress Show publication progress. `NULL` follows interactive R.
 #' @return The verified cut, as in [import_pairwise_decisions_result_cut()],
 #'   with `provenance$handoff_sha256` and, for a separate cut,
 #'   `provenance$destination`. A saved result reference pins the receipt, bundle
@@ -35,6 +36,10 @@
 #'   output directory. Supply the independently recorded
 #'   `source_manifest_sha256` if using an earlier ordinary synthetic reference.
 #'   Save the returned digest with the original reference and export.
+#'   For a managed provider-backed run, pass only its saved `reference` to
+#'   save an export and result reference next to the run. Repeating the same
+#'   call reopens the existing cut. Use a new explicit destination for a
+#'   later cut. The returned `result_reference` selects the verified cut.
 #'
 #'   Historical bound Jev publication verifies the original stored run and writes
 #'   the settled cut in that store. The backend refuses unsettled execution.
@@ -81,7 +86,9 @@
 #' @export
 publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest_sha256, schedule_file,
                                                   destination, reference_out, source_quiescent = FALSE,
-                                                  executable = NULL, reference = NULL, cut_id = NULL) {
+                                                  executable = NULL, reference = NULL, cut_id = NULL,
+                                                  progress = NULL) {
+  report <- pairwise_operation_progress(progress, "Decisions")
   if (!is.null(cut_id) && !pairwise_sha256(cut_id)) {
     pairwise_config_error("cut_id", "supply an exact SHA-256 managed cut ID")
   }
@@ -90,12 +97,37 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
     saved <- if (!ordinary) pairwise_decisions_read_run_ref(reference)
     if (!ordinary && pairwise_managed_decisions_reference(saved, read_backend_pin())) {
       if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) ||
-          !missing(schedule_file) || missing(destination) || !missing(source_quiescent)) {
+          !missing(schedule_file) || !missing(source_quiescent)) {
         pairwise_config_error("reference", "supply the original managed reference and a separate export directory")
       }
+      automatic <- missing(destination)
+      if (automatic) {
+        reference_path <- pairwise_path(reference, "reference")
+        destination <- paste0(reference_path, ".result-cut")
+        if (missing(reference_out)) reference_out <- paste0(reference_path, ".result.json")
+        if (is.null(cut_id) && pairwise_decisions_record_exists(reference_out)) {
+          existing <- pairwise_decisions_read_manifest(reference_out, limit = 16384L)
+          if (!identical(existing$run, saved) || !identical(existing$destination, destination)) {
+            pairwise_decisions_run_error("the original run and destination of the saved result reference")
+          }
+          result <- import_pairwise_decisions_result_cut(reference_out, executable = executable,
+                                                         progress = progress)
+          result$result_reference <- reference_out
+          return(result)
+        }
+        if (is.null(cut_id) && pairwise_decisions_record_exists(file.path(destination, "handoff.json"))) {
+          result <- recover_pairwise_decisions_result_cut(destination = destination,
+            reference_out = reference_out, executable = executable, reference = reference)
+          result$result_reference <- reference_out
+          return(result)
+        }
+      }
+      if (!is.null(report)) report("Verifying the original run for publication")
       backend <- pairwise_decisions_run_backend(saved, executable)
       target <- pairwise_decisions_run_target(saved, backend)
-      opened <- pairwise_publish_managed_decisions(saved, backend, destination, cut_id, reference)
+      if (!is.null(report)) report("Publishing and verifying the saved result cut")
+      opened <- pairwise_publish_managed_decisions(saved, backend, destination, cut_id, reference,
+        wait_callback = if (!is.null(report)) function() report())
       mapped <- pairwise_map_decisions_result_cut(opened, target$pairs, target$schedule,
                                                  target$source, backend$schemas, saved)
       pin <- saved$backend
@@ -103,7 +135,9 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
       result$provenance$destination <- opened$cut$directory
       if (!missing(reference_out)) {
         pairwise_managed_cut_reference(reference_out, saved, opened)
+        if (automatic) result$result_reference <- reference_out
       }
+      if (!is.null(report)) report("Result cut published and verified")
       return(result)
     }
     if (!missing(run_id) || !missing(store) || (!ordinary && !missing(source_manifest_sha256)) ||

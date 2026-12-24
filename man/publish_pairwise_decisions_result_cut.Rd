@@ -15,7 +15,8 @@ publish_pairwise_decisions_result_cut(
   source_quiescent = FALSE,
   executable = NULL,
   reference = NULL,
-  cut_id = NULL
+  cut_id = NULL,
+  progress = NULL
 )
 
 recover_pairwise_decisions_result_cut(
@@ -63,6 +64,8 @@ installation recorded in the run reference for publication and reopen.}
 publication did not complete. Use it with the original run reference
 and a separate export directory to regenerate the sealed selection.}
 
+\item{progress}{Show publication progress. \code{NULL} follows interactive R.}
+
 \item{handoff_sha256}{Optional exact digest from the original publication
 reply. When omitted for recovery, hash the bounded \code{handoff.json} in the
 trusted directory reserved exclusively for the original attempt. The cut
@@ -83,6 +86,10 @@ Managed publication uses the original run reference and a separate
 output directory. Supply the independently recorded
 \code{source_manifest_sha256} if using an earlier ordinary synthetic reference.
 Save the returned digest with the original reference and export.
+For a managed provider-backed run, pass only its saved \code{reference} to
+save an export and result reference next to the run. Repeating the same
+call reopens the existing cut. Use a new explicit destination for a
+later cut. The returned \code{result_reference} selects the verified cut.
 
 Historical bound Jev publication verifies the original stored run and writes
 the settled cut in that store. The backend refuses unsettled execution.

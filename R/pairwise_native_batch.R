@@ -1,7 +1,15 @@
 #' Prepare and inspect a native comparative Batch locally
 #'
 #' @param spec A [pairwise_spec()] for RunSpec V3 with mode `"batch_native"`.
-#'   Use `"gpt-6-luna"` or `"gpt-6.1-terra"` on OpenAI Responses with
+#'   On a compatible current managed backend, choose a model supported by the
+#'   provider and use the requested native output mechanism. The backend
+#'   validates the model, settings and feature support. Supply a criteria data
+#'   frame or document, explicit `"native"` output, independent forced choices
+#'   and an output cap. Cache defaults to `"off"`. On a supported explicit
+#'   cache route, set `cache_policy = "explicit"` and add the semantic selectors
+#'   using [pairwise_prompt()]. For Gemini named caches you can also choose
+#'   a lifetime and a limit on saved-run creation attempts.
+#'   For earlier reviewed builds, use `"gpt-6-luna"` or `"gpt-6.1-terra"` on OpenAI Responses with
 #'   mechanism `"openai.responses.text.format"`, or `"claude-haiku-5-5"` or
 #'   `"claude-sonnet-5-5"` on Anthropic Messages with mechanism
 #'   `"anthropic.messages.output_config.format"`, or `"gemini-3.5-flash-lite"`
@@ -39,9 +47,10 @@
 #'   physical requests. Responses and Gemini use estimated input tokens.
 #'   Use the total limit or the available allowance for this saved run.
 #'   Omit the list to rely on provider acceptance. Requires managed native
-#'   Batch with cache off. Use one queue allowance.
-#' @param progress Show study Batch preparation progress. The default shows
-#'   progress interactively on POSIX. Use `FALSE` for quiet scripts.
+#'   Batch on a supported backend. Use one queue allowance.
+#' @param progress Show Batch preparation and verification progress.
+#'   The default `NULL` shows progress in interactive sessions. Use `TRUE`
+#'   to request progress in scripts or `FALSE` for quiet operation.
 #' @param original_job_offset Optional study Batch job ordinal for the next
 #'   status page. Use the cursor from the previous response's capacity summary.
 #' @param backend_pin Omit for automatic discovery of the shared study Batch
@@ -121,6 +130,9 @@
 #'   `data$storage_estimate`. A forecast shortage during preparation is
 #'   informational. If a write fails, free space at the reported location
 #'   and continue with the original saved Batch reference.
+#'   On supported Gemini Developer runs, `data$gemini_cache_usage` may report
+#'   a separate named-cache resource ledger. An unresolved creation may have
+#'   incurred a charge. Keep the original saved run for recovery.
 #' @details For the shared study wheel, see the editable
 #'   `system.file("examples", "study-handoff", "native-batch.R", package = "pairwiseLLM")`
 #'   script. Use [make_pairwise_batch_schedule()] for a fixed study with
@@ -196,6 +208,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                    max_job_requests = NULL, max_job_input_bytes = NULL,
                                    queue_input_tokens = NULL, queue_utilization_percent = NULL,
                                    progress = NULL, batch_capacity = NULL) {
+  if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
+  progress_report <- pairwise_operation_progress(progress, "Batch")
+  if (!is.null(progress_report)) progress_report("Checking the local preparation")
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
   waves <- role %in% pairwise_openai_wave_roles
@@ -209,6 +224,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     study_backend <- pairwise_study_batch_backend(executable, pin, probe = !study)
     study <- !is.null(study_backend)
   }
+  features <- if (study) pairwise_ordinary_backend_features(study_backend$backend)
+  ordinary <- "ordinary-native-batch" %in% features
   job_options <- list(max_job_requests = max_job_requests, max_job_input_bytes = max_job_input_bytes,
     queue_input_tokens = queue_input_tokens, queue_utilization_percent = queue_utilization_percent)
   job_options <- Filter(Negate(is.null), job_options)
@@ -231,9 +248,10 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   explicit <- identical(wire$execution$cache_policy, "explicit")
   if (!is.null(batch_capacity)) {
-    if (!study || is.null(study_backend$backend$managed) || explicit ||
+    if (!study || is.null(study_backend$backend$managed) ||
+        (explicit && !pairwise_ordinary_cache_feature(wire$provider, "batch") %in% features) ||
         !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
-      pairwise_config_error("batch_capacity", "use managed cache-off native Batch and omit the separate queue options")
+      pairwise_config_error("batch_capacity", "use a supported managed native Batch route and omit the separate queue options")
     }
     if (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
         !setequal(names(batch_capacity), c("basis", "amount")) ||
@@ -249,8 +267,11 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
       !identical(study_backend$pin, pin[[pairwise_managed_backend_role]]))) {
     pairwise_config_error("spec", "explicit caching requires the verified managed Batch backend for offline preparation")
   }
+  if (explicit && ordinary && !pairwise_ordinary_cache_feature(wire$provider, "batch") %in% features) {
+    pairwise_config_error("spec", "the installed backend does not support explicit caching on this native Batch route")
+  }
   route <- pairwise_native_batch_check_spec(wire, anthropic || (study && wire$provider == "anthropic"),
-    gemini || (study && wire$provider == "gemini"), study = study)
+    gemini || (study && wire$provider == "gemini"), study = study, ordinary = ordinary)
   if (waves && (!identical(wire$capture %||% "full", "full") ||
                 (is.null(wire$prompt$file) &&
                  !identical(wire$prompt$preset, "pairwise_forced_choice")))) {
@@ -325,8 +346,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   if (anthropic_waves && interactive()) message("Anthropic Batch: preparing the original job partition.")
   prepared <- if (study) {
+    if (!is.null(progress_report)) progress_report("Preparing the original jobs locally")
     pairwise_study_batch_prepare(backend, c(prepare_args, study_args), run_id, progress,
-                                 length(schedule))
+                                 length(schedule), progress_report)
   } else pairwise_batch_query(backend, c("batch", "prepare"), prepare_args,
                               run_id, pairwise_native_batch_error)
   directory <- pairwise_native_batch_directory(prepared, store)
@@ -349,9 +371,13 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_native_batch_error("the initial local preparation")
   }
   schedule_sha <- pairwise_batch_verify_schedule(manifest, schedule)
+  if (!is.null(progress_report)) progress_report("Verifying the original schedule and crosswalk")
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, directory, source$sha256,
     error = pairwise_native_batch_error,
-    timeout = if (study) pairwise_study_local_timeout(manifest$batch_member_count) else 30)
+    timeout = if (!is.null(backend$managed)) Inf else if (study) {
+      pairwise_study_local_timeout(manifest$batch_member_count)
+    } else 30,
+    on_progress = progress_report)
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
   if (study) pairwise_verify_study_jobs(prepared, manifest, links)
@@ -369,6 +395,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   })
   if (anthropic_waves && interactive()) pairwise_anthropic_wave_progress(prepared$data)
   pairwise_storage_advisory(prepared$data$storage_estimate)
+  if (!is.null(progress_report)) progress_report("Verified Batch preparation saved")
   list(reference = ref, run_status = prepared$run_status, data = prepared$data,
        crosswalk = links)
 }
@@ -381,6 +408,7 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
   if (pairwise_is_study_batch(ref, pin)) {
     status <- pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin, ref = ref)$backend,
       original_job_offset)$status
+    if (interactive()) pairwise_report_unresolved_gemini_cache(status$data$gemini_cache_usage)
     if (interactive() && !is.null(status$data$original_progress)) {
       jobs <- status$data$original_progress
       message(sprintf("Batch originals: %d prepared, %d accepted, %d unsubmitted, %d uncertain.",
@@ -502,21 +530,28 @@ pairwise_native_batch_routes <- list(
     manifest_version = 16L, kind = "pairwise_gemini_developer_batch")
 )
 
-pairwise_native_batch_route <- function(scope) {
+pairwise_native_batch_route <- function(scope, ordinary = FALSE) {
   if (!pairwise_string(scope[["provider"]]) || !pairwise_string(scope[["model"]])) return(NULL)
   route <- pairwise_native_batch_routes[[scope[["provider"]]]]
   if (!is.null(route) && identical(scope[["endpoint"]], route$endpoint) &&
-      scope[["model"]] %in% route$models) route
+      (ordinary || scope[["model"]] %in% route$models)) route
 }
 
 pairwise_native_batch_check_spec <- function(wire, ordinary_anthropic = FALSE, ordinary_gemini = FALSE,
-                                             study = FALSE) {
-  route <- pairwise_native_batch_route(wire)
+                                             study = FALSE, ordinary = FALSE) {
+  route <- pairwise_native_batch_route(wire, ordinary)
   if (wire$schema_version != 3L || is.null(route) ||
       !identical(wire$execution$mode, "batch_native") ||
       !identical(wire$prompt$structured_output, "native") ||
       !identical(wire$prompt$native_mechanism, route$mechanism)) {
     pairwise_config_error("spec", "use a V3 native Batch route for a supported comparative model")
+  }
+  if (ordinary) {
+    if (isTRUE(wire$allow_ties) || isTRUE(wire$execution$explanations) ||
+        !identical(wire$execution$grouping %||% "independent", "independent")) {
+      pairwise_config_error("spec", "use independent forced choices")
+    }
+    return(route)
   }
   if (wire$provider %in% c("anthropic", "gemini") && !is.null(wire$account_scope)) {
     pairwise_config_error("account_scope", "leave account scope unset for Anthropic Messages and Gemini Developer Batch")
@@ -538,7 +573,7 @@ pairwise_native_batch_check_spec <- function(wire, ordinary_anthropic = FALSE, o
       pairwise_gemini_batch_settings(wire$generation, study = study)
   } else if (study) pairwise_study_output_cap(wire$generation)
   else identical(wire$generation, list(max_output_tokens = 2048L))
-  cache_ok <- identical(wire$execution$cache_policy, "off") ||
+  cache_ok <- identical(wire$execution$cache_policy %||% "off", "off") ||
     study && wire$provider %in% c("openai", "anthropic") &&
       identical(wire$execution$cache_policy, "explicit") && length(wire$prompt$cache_breakpoints) > 0L
   if (isTRUE(wire$allow_ties) || isTRUE(wire$execution$explanations) ||
@@ -647,18 +682,18 @@ pairwise_verify_native_batch_manifest <- function(manifest, kind, materials = NU
   generation <- manifest[["generation"]]
   execution <- manifest[["execution"]]
   context <- manifest[["batch_context"]]
-  route <- if (backend_json_object(generation)) pairwise_native_batch_route(generation)
+  route <- if (backend_json_object(generation)) pairwise_native_batch_route(generation, ordinary = study)
   settings <- if (!is.null(route)) generation[["settings"]]
-  settings_ok <- if (identical(kind, pairwise_native_batch_routes$anthropic$kind)) {
+  settings_ok <- if (study) is.null(settings) || backend_json_object(settings)
+  else if (identical(kind, pairwise_native_batch_routes$anthropic$kind)) {
     pairwise_anthropic_batch_settings(settings)
   } else if (identical(kind, pairwise_native_batch_routes$gemini$kind)) {
     pairwise_gemini_batch_settings(settings, study = study)
-  } else if (study) pairwise_study_output_cap(settings)
-  else identical(settings, list(max_output_tokens = 2048L))
+  } else identical(settings, list(max_output_tokens = 2048L))
   manifest_version <- if (gemini_stream) 19L else if (study &&
     identical(kind, pairwise_native_batch_routes$gemini$kind)) 20L else route$manifest_version
   cache_ok <- identical(execution[["cache_policy"]], "off") ||
-    study && generation[["provider"]] %in% c("openai", "anthropic") &&
+    study && generation[["provider"]] %in% c("openai", "anthropic", "gemini") &&
       identical(execution[["cache_policy"]], "explicit") &&
       identical(manifest[["cache_policy_version"]], 3L)
   if (is.null(route) || !identical(kind, route$kind) ||
@@ -673,7 +708,7 @@ pairwise_verify_native_batch_manifest <- function(manifest, kind, materials = NU
       !settings_ok ||
       !identical(execution[["mode"]], "batch_native") || !identical(execution[["grouping"]], "independent") ||
       !identical(execution[["explanations"]], FALSE) || !cache_ok ||
-      !is.null(execution[["tier"]]) || !identical(context[["protocol"]], route$protocol) ||
+      (!study && !is.null(execution[["tier"]])) || !identical(context[["protocol"]], route$protocol) ||
       !pairwise_batch_same(context, generation, c("endpoint", "model"))) {
     pairwise_native_batch_error("the sealed native route and settings")
   }
@@ -732,6 +767,7 @@ pairwise_verify_native_batch_sources <- function(manifest, materials, waves = FA
 
 pairwise_verify_native_batch_status <- function(report, manifest) {
   status <- report$data[["batch"]]
+  cache <- report$data$gemini_cache_usage
   counts <- c("jobs", "accepted_jobs", "missing_members", "unresolved_operations", "conflicts")
   if (is.null(report$run_status) || !backend_json_object(status) ||
       !identical(status[["schema_version"]], 1L) ||
@@ -741,9 +777,12 @@ pairwise_verify_native_batch_status <- function(report, manifest) {
       status$accepted_jobs > status$jobs || status$missing_members > manifest[["batch_member_count"]]) {
     pairwise_native_batch_error("the local Batch status")
   }
+  if (!is.null(cache) && !pairwise_valid_gemini_cache_usage(cache, manifest$generation$provider)) {
+    pairwise_native_batch_error("Gemini cache resource usage")
+  }
 }
 
-pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
+pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha, execution_deadline = NULL) {
   initial <- Filter(function(row) identical(row$attempt_number, 1L), data$rows)
   sources <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], "pair"),
                     manifest$sources)
@@ -768,6 +807,7 @@ pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
   on.exit(close(con))
   writeBin(charToRaw("["), con)
   for (start in seq.int(1L, n, by = 256L)) {
+    pairwise_check_execution_deadline(execution_deadline)
     page <- initial[sorted[seq.int(start, min(start + 255L, n))]]
     encoded <- vapply(page, encode_row, "", USE.NAMES = FALSE)
     writeBin(charToRaw(paste0(if (start > 1L) ",", paste(encoded, collapse = ","))), con)
@@ -777,8 +817,8 @@ pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
   paste0(openssl::sha256(con))
 }
 
-pairwise_verify_native_batch_crosswalk <- function(data, manifest, ref) {
-  if (!identical(pairwise_native_batch_initial_sha(data, manifest, ref$schedule_sha256),
+pairwise_verify_native_batch_crosswalk <- function(data, manifest, ref, execution_deadline = NULL) {
+  if (!identical(pairwise_native_batch_initial_sha(data, manifest, ref$schedule_sha256, execution_deadline),
                  ref$crosswalk_sha256)) {
     pairwise_native_batch_error("the sealed schedule and crosswalk")
   }

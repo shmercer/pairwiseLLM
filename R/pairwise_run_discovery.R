@@ -3,9 +3,11 @@
 #' Find recognized saved references in a project. Choose a verified location
 #' explicitly when reopening a run with its existing reader.
 #'
-#' @param path An existing project or original run directory.
+#' @param path An existing project or original run directory. Omit to search
+#'   the ordinary Decisions data folder.
 #' @param backend `NULL` for ordinary [pairwisellm_backend()] discovery, or
 #'   the installed JudgmentLLM console path.
+#' @param progress Show local discovery progress. `NULL` follows interactive R.
 #' @return A data frame with the location, verification, last verified status,
 #'   original run ID, provider, model, mode, creation time, planned and completed
 #'   tasks, interruption and unresolved outcome indicators, and diagnostic.
@@ -31,28 +33,38 @@
 #'   Moved or copied executable stores may fail original verification. Use
 #'   [replay_pairwise_batch_results()] for supported portable research exports.
 #' @export
-list_pairwise_runs <- function(path, backend = NULL) {
+list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backend = NULL,
+                               progress = NULL) {
+  report <- pairwise_operation_progress(progress, "Comparisons")
   require_backend_package("fs")
   root <- pairwise_saved_run_real_path(pairwise_path(path, "path"))
   if (is.na(root) || !dir.exists(root) || identical(dirname(root), root)) {
     stop("Supply an existing project or run directory in `path`.", call. = FALSE)
   }
-  candidates <- pairwise_saved_run_locations(root)
+  if (!is.null(report)) report("Looking for saved comparison runs")
+  candidates <- pairwise_saved_run_locations(root, report)
   if (!length(candidates)) {
+    if (!is.null(report)) report("Discovery complete")
     empty <- pairwise_saved_run_row()
     return(empty[FALSE, names(empty) != ".store", drop = FALSE])
   }
 
+  console <- if (is.list(backend)) backend[["executable"]] else backend
+  automatic <- !pairwise_backend_explicit(console)
   selected <- tryCatch({
-    console <- if (is.list(backend)) backend[["executable"]] else backend
-    pairwisellm_backend(console)
+    managed <- if (automatic) pairwise_probe_current_managed_backend(console, read_backend_pin())
+    managed %||% pairwisellm_backend(console)
   }, error = identity)
-  rows <- lapply(candidates, pairwise_saved_run_inspect, root = root, backend = selected)
+  rows <- lapply(seq_along(candidates), function(i) {
+    if (!is.null(report)) report("Verifying saved references", i - 1L, length(candidates))
+    pairwise_saved_run_inspect(candidates[[i]], root, selected, automatic)
+  })
   result <- do.call(rbind, rows)
   verified <- which(result$verification == "verified")
   duplicates <- verified[duplicated(result[verified, c(".store", "run_id")])]
   result <- result[!seq_len(nrow(result)) %in% duplicates, names(result) != ".store", drop = FALSE]
   row.names(result) <- NULL
+  if (!is.null(report)) report("Discovery complete")
   result
 }
 
@@ -61,12 +73,13 @@ pairwise_saved_run_real_path <- function(path) {
            error = function(e) NA_character_, warning = function(w) NA_character_)
 }
 
-pairwise_saved_run_locations <- function(root) {
+pairwise_saved_run_locations <- function(root, progress = NULL) {
   candidates <- character()
   visited <- 0L
   truncated <- FALSE
   visit <- function(directory, depth) {
     visited <<- visited + 1L
+    if (!is.null(progress)) progress("Looking for saved comparison runs", visited)
     if (.Platform$OS.type == "unix" && file.access(pairwise_os_path(directory), mode = 5L) != 0L) {
       candidates <<- c(candidates, directory)
       return(invisible(NULL))
@@ -115,7 +128,7 @@ pairwise_saved_run_row <- function(location = NA_character_, verification = "unv
     interrupted = NA, provider_outcome_unresolved = NA, detail = detail, .store = NA_character_)
 }
 
-pairwise_saved_run_inspect <- function(candidate, root, backend) {
+pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FALSE) {
   batch <- identical(basename(candidate), "pairwise-batch.json")
   ordinary <- pairwise_is_ordinary_decisions_reference(candidate)
   location <- if (batch) dirname(candidate) else sub("\\.prepare\\.json$", "", candidate)
@@ -154,17 +167,18 @@ pairwise_saved_run_inspect <- function(candidate, root, backend) {
     verification <- if (inherits(backend, "pairwisellm_backend_not_found")) "unverifiable" else "incompatible"
     return(pairwise_saved_run_row(location, verification, "Select the reviewed JudgmentLLM installation for this run."))
   }
+  console <- if (!automatic) backend$executable
   result <- tryCatch({
     if (batch) {
-      pairwise_saved_batch_status(store, backend)
+      pairwise_saved_batch_status(store, backend, automatic)
     } else if (ordinary) {
       intent <- pairwise_read_ordinary_decisions(candidate)
       seal <- pairwise_saved_ordinary_decisions_seal(intent)
-      checked <- pairwise_ordinary_decisions_backend(backend$executable, intent)
+      checked <- pairwise_ordinary_decisions_backend(console, intent)
       target <- pairwise_ordinary_decisions_status(intent, checked$backend, seal)
       list(report = target$report, reference = target$status$reference, mode = target$status$reference$mode)
     } else {
-      pairwise_saved_decisions_status(candidate, location, store, backend)
+      pairwise_saved_decisions_status(candidate, location, store, console)
     }
   }, error = identity)
   if (inherits(result, "error")) {
@@ -190,7 +204,8 @@ pairwise_saved_run_inspect <- function(candidate, root, backend) {
   row$interrupted <- pairwise_saved_run_interrupted(result$reference)
   unresolved <- if (batch) data$batch[["unresolved_operations"]] else
     data$submission_certainty[["unknown"]]
-  row$provider_outcome_unresolved <- count(unresolved) > 0
+  row$provider_outcome_unresolved <- count(unresolved) > 0 ||
+    isTRUE(data$gemini_cache_usage$unresolved_creates > 0L)
   row
 }
 
@@ -226,9 +241,13 @@ pairwise_saved_run_interrupted <- function(ref) {
   if (identical(record, pairwise_run_interruption_record(ref))) TRUE else NA
 }
 
-pairwise_saved_batch_status <- function(store, backend) {
+pairwise_saved_batch_status <- function(store, backend, automatic = FALSE) {
   reference <- pairwise_read_native_batch_ref(store)
-  checked <- setup_build_status(backend$executable, backend$version, read_backend_pin(), details = TRUE)
+  pin <- read_backend_pin()
+  if (automatic && pairwise_is_study_batch(reference, pin)) {
+    backend <- pairwise_study_batch_backend(NULL, pin, ref = reference)$backend
+  }
+  checked <- setup_build_status(backend$executable, backend$version, pin, details = TRUE)
   if (!identical(checked$status, "verified") ||
       !identical(checked$package_payload_sha256, reference$backend$package_payload_sha256)) {
     stop(errorCondition("The installed JudgmentLLM build does not match the Batch reference.",
@@ -253,12 +272,12 @@ pairwise_saved_batch_status <- function(store, backend) {
   list(report = report, reference = reference, mode = "batch_native")
 }
 
-pairwise_saved_decisions_status <- function(candidate, reference_path, store, backend) {
+pairwise_saved_decisions_status <- function(candidate, reference_path, store, console) {
   intent <- pairwise_decisions_read_preparation_intent(candidate)
   if (!identical(intent$store, store) || is.null(intent$preparation_identity)) {
     pairwise_decisions_run_error("the original preparation identity")
   }
-  target <- pairwise_decisions_run_backend(intent, backend$executable)
+  target <- pairwise_decisions_run_backend(intent, console)
   reference_type <- backend_file_type(reference_path)
   if (!is.na(reference_type) && reference_type != "file") {
     pairwise_decisions_run_error("a regular saved reference file")

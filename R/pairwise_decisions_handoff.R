@@ -34,7 +34,11 @@
 #'   A zero or partial cut retains all scheduled
 #'   occurrences and only the outcomes and usage recorded at that cut.
 #'   The reference, schedule and retained artifacts must be regular files at
-#'   paths without symlinks. The saved schedule is limited to 16 MiB.
+#'   paths without symlinks. Managed portable result and companion JSONL
+#'   files are streamed to private temporary storage for verification. The
+#'   installed backend's supported artifact size and the reader's per-record
+#'   limit apply. Historical nonportable cuts retain their whole-file bounds.
+#'   The saved schedule is limited to 16 MiB.
 #'   Saving requires a new path without symlinks, empty components, `.` or `..`.
 #'   Use a stable directory on the same Linux mount as the store, with support
 #'   for unnamed temporary files and hard links. The saved result reference is
@@ -45,11 +49,15 @@
 #'   confidence. Bound Jev preserves the observed choice even when the other
 #'   option has higher probability. Use [build_bt_data()] on the admitted model rows.
 #' @param destination Separate directory holding a managed Decisions export.
+#' @param progress Show verification progress. `NULL` follows interactive R.
 #' @seealso [import_pairwise_decisions_results()], [pairwise_decisions_status()]
 #' @family saved comparative Decisions cuts
 #' @export
 import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NULL, executable = NULL,
-                                                 reference_out = NULL, destination = NULL) {
+                                                 reference_out = NULL, destination = NULL,
+                                                 progress = NULL) {
+  progress_report <- pairwise_operation_progress(progress, "Decisions")
+  if (!is.null(progress_report)) progress_report("Opening the saved Decisions reference")
   if (pairwise_has_ordinary_decisions_reference(reference)) {
     return(pairwise_read_ordinary_decisions_cut(reference, handoff_sha256, executable, destination))
   }
@@ -71,6 +79,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
     backend <- pairwise_decisions_run_backend(ref, executable)
     pin <- ref$backend
     provider <- pairwise_decisions_run_provider(ref)
+    if (!is.null(progress_report)) progress_report("Verifying the published result cut")
     opened <- pairwise_open_decisions_result_cut(ref, handoff_sha256, backend,
       pin$decisions_snapshot_version, provider, destination)
     if (saved_managed && !identical(opened$receipt$bundle_id, decoded$bundle_id)) {
@@ -94,6 +103,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
     if (!is.null(reference_out)) pairwise_managed_cut_reference(reference_out, ref, opened)
     result <- pairwise_decisions_result_cut_value(mapped, opened, ref, source, backend, pin)
     result$provenance$destination <- opened$cut$directory
+    if (!is.null(progress_report)) progress_report("Saved results verified")
     return(result)
   }
   pairwise_decisions_cut_linux("reference")
@@ -247,15 +257,17 @@ pairwise_decisions_run_directory <- function(store, run_id) {
 }
 
 pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, provider = "openai",
-                                               destination = NULL) {
+                                               destination = NULL, execution_deadline = NULL) {
   if (!pairwise_sha256(digest)) pairwise_decisions_error("saved result handoff")
   portable <- !is.null(destination) && !is.null(reader$managed)
   if (portable) destination <- pairwise_base_dir(destination)
   args <- c(paste0("--handoff-sha256=", digest), if (!is.null(destination)) paste0("--destination=", destination))
   report <- if (portable) {
     pairwise_batch_query(reader, c("results", "open-decisions"),
-      c(paste0("--run=", ref$run_id), args, "--json"), ref$run_id, pairwise_decisions_run_error)
-  } else pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"), args)
+      c(paste0("--run=", ref$run_id), args, "--json"), ref$run_id, pairwise_decisions_run_error,
+      execution_deadline = execution_deadline)
+  } else pairwise_decisions_run_query(reader, ref, c("results", "open-decisions"), args,
+                                      execution_deadline)
   read_bytes <- if (portable) pairwise_decisions_read_bytes else pairwise_decisions_retained_bytes
   directory <- destination %||% pairwise_decisions_run_directory(ref$store, ref$run_id)
   receipt_path <- pairwise_decisions_handoff_reply(report, directory, digest, version)
@@ -269,7 +281,9 @@ pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, pro
                                                read_bytes = read_bytes)
   cuts <- c("result_high_water_mark", "usage_high_water_mark", "event_high_water_mark")
   metadata_limit <- 1024L * 1024L
-  rows_limit <- 16L * metadata_limit
+  # Managed portable artifacts are snapshotted and verified as streams. Keep
+  # the earlier whole-file readers and their original bounds for archived cuts.
+  rows_limit <- if (portable) 2^53 - 1 else 16L * metadata_limit
   if (!backend_json_object(receipt) || !identical(receipt[["handoff_version"]], version) ||
       !pairwise_batch_same(receipt, ref, c("run_id", "source_manifest_sha256")) ||
       !pairwise_sha256(receipt[["bundle_id"]]) ||
@@ -290,8 +304,9 @@ pairwise_open_decisions_result_cut <- function(ref, digest, reader, version, pro
     media <- if (endsWith(entry$name, ".jsonl")) "application/x-ndjson" else "text/csv"
     pairwise_decisions_check_handoff_file(entry[["artifact"]], media, rows_limit, fail)
   }
+  pairwise_check_execution_deadline(execution_deadline)
   list(cut = list(manifest = manifest, directory = directory, provider = provider,
-                  read_bytes = read_bytes),
+                  read_bytes = read_bytes, managed_stream = portable),
        receipt = receipt, manifest_path = path, handoff_sha256 = digest)
 }
 
@@ -312,8 +327,16 @@ pairwise_decisions_handoff_export <- function(receipt) {
 
 pairwise_decisions_handoff_canonical <- function(opened) {
   receipt <- opened$receipt
-  pairwise_decisions_canonical(paste0(opened$cut$directory, "/", receipt$results$relative_path),
-                              receipt$results, receipt$result_rows, opened$cut$read_bytes)
+  path <- paste0(opened$cut$directory, "/", receipt$results$relative_path)
+  if (isTRUE(opened$cut$managed_stream)) {
+    fail <- function() pairwise_decisions_error("canonical managed result export")
+    entries <- pairwise_live_lines(path, receipt$results, receipt$result_rows, fail, function(line) {
+      row <- pairwise_decisions_jsonl_record(line)
+      list(row = row, hash = pairwise_decisions_result_hash(line, row))
+    })
+    return(list(rows = lapply(entries, `[[`, "row"), hashes = vapply(entries, `[[`, "", "hash")))
+  }
+  pairwise_decisions_canonical(path, receipt$results, receipt$result_rows, opened$cut$read_bytes)
 }
 
 pairwise_decisions_retained_bytes <- function(path, limit) {

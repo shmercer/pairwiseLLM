@@ -34,8 +34,10 @@
 #'   its earlier preparations), `openai_comparative_collection` for sealed collection
 #'   or `openai_comparative_progress` for sealed POSIX collection with progress.
 #'   With `NULL`, use the discovery order in [pairwisellm_backend()].
-#' @param wait_seconds Optional finite overall wait in seconds, greater than
-#'   zero and at most 86,400. With `NULL`, collect in one pass, or wait up to
+#' @param wait_seconds Optional finite provider polling window in seconds,
+#'   greater than zero and at most 86,400. Managed local receipt verification
+#'   and result publication can finish after this window. With `NULL`,
+#'   collect in one pass. Earlier supported wave consoles can wait up to
 #'   86,400 seconds with `advance_waves = TRUE`.
 #' @param poll_interval_seconds Positive polling interval in seconds for an
 #'   overall wait. JudgmentLLM uses a minimum interval of 30 seconds.
