@@ -46,3 +46,37 @@ The verified eligibility or operation report.
 Select exact schedule occurrence IDs, including all occurrences of a
 physical request if needed. Inspection and saved outcomes are local.
 }
+\details{
+Use a private local directory and the configured original provider credential
+when advancing a run. The original cut freezes when the first nonempty retry
+is registered. The cumulative cut includes later verified attempts and results.
+}
+\examples{
+\dontrun{
+# Run from a new private working directory.
+responses <- data.frame(item_id = c("001", "002"),
+                        text = c("Add a bench.", "Plant a tree."))
+criteria <- data.frame(trait_id = "01", name = "Clarity",
+                       description = "Compare clarity.")
+pairs <- data.frame(pair_id = "one", pair_uid = "001_vs_002",
+                    left_item_id = "001", right_item_id = "002", trait_id = "01")
+pairs$presented_order <- list(c("001", "002"))
+write_pairwise_responses(responses, "responses.jsonl")
+write_pairwise_pairs(pairs, "pairs.jsonl")
+spec <- pairwise_spec("openai", "responses", "gpt-6-luna", "responses.jsonl",
+  criteria, pairs = "pairs.jsonl", prompt = pairwise_prompt(structured_output = "text"),
+  execution = pairwise_execution(mode = "live", explanations = FALSE))
+dir.create("comparative", mode = "0700")
+prepare_pairwise_live(spec, "comparison-01", "comparative", "comparison.json")
+resume_pairwise_live_run("comparison.json")
+eligibility <- retry_pairwise_live("comparison.json", inspect = TRUE)
+if (!is.null(eligibility$counts$eligible_pacing) ||
+    !is.null(eligibility$counts$eligible_terminal)) {
+  retry_pairwise_live("comparison.json", selection = pairs$pair_uid)
+}
+retry_pairwise_live("comparison.json", action = "outcome")
+original <- read_pairwise_live_run("comparison.json", pairs, view = "original")
+combined <- read_pairwise_live_run("comparison.json", pairs, view = "cumulative")
+pairwise_request_usage(combined)
+}
+}
