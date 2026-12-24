@@ -10,9 +10,8 @@
 #' @param progress `NULL` shows progress in interactive R. `TRUE` enables it
 #'   in scripts and `FALSE` suppresses progress.
 #' @param timeout Optional positive elapsed limit in seconds. It includes
-#'   discovery, preparation and execution when those phases are part of the
-#'   call. The default supplies no overall deadline for preparation or
-#'   execution. For reopening, it limits each backend export command.
+#'   discovery, preparation, execution and verification when those phases
+#'   are part of the call. Omit it for no overall deadline.
 #' @param max_new_requests Optional positive integer. Admit at most that many
 #'   new original physical requests during this invocation.
 #' @param pairs The original fixed schedule used in `spec`.
@@ -200,18 +199,18 @@ resume_original_pairwise_live <- function(reference, executable, progress, max_n
 #' @rdname prepare_pairwise_live
 #' @export
 read_pairwise_live_run <- function(reference, pairs, executable = NULL, include_audit = TRUE,
-                                   on_chunk = NULL, chunk_size = 1024L, timeout = 3600,
+                                   on_chunk = NULL, chunk_size = 1024L, timeout = NULL,
                                    progress = NULL) {
+  deadline <- pairwise_execution_deadline(timeout, reference)
   report <- pairwise_operation_progress(progress, "Comparisons")
   if (!is.null(report)) report("Verifying the saved run and original reference")
   intent <- pairwise_read_original_live(reference)
-  backend <- pairwise_original_live_backend(executable, intent)
+  backend <- pairwise_original_live_backend(executable, intent, deadline)
   seal <- pairwise_original_live_seal(intent)
   if (is.null(seal)) pairwise_original_live_error("saved preparation seal")
-  status <- pairwise_original_live_status(intent, backend)
-  result <- import_pairwise_live_results(pairs, intent$run_id, intent$store, seal, backend$executable,
-                                         include_audit, on_chunk, chunk_size, timeout,
-                                         progress = progress)
+  status <- pairwise_original_live_status(intent, backend, deadline, report)
+  result <- pairwise_import_live_results(pairs, intent$run_id, intent$store, seal, backend,
+                                          include_audit, on_chunk, chunk_size, progress, deadline)
   if (!is.null(report)) report("Saved results verified")
   cache <- status$data$gemini_cache_usage
   if (!is.null(on_chunk)) {
@@ -350,7 +349,8 @@ pairwise_report_unresolved_gemini_cache <- function(cache) {
 pairwise_original_live_status <- function(intent, backend, deadline = NULL, report = NULL) {
   status <- pairwise_batch_query(backend, c("runs", "status"),
     pairwise_native_batch_args(intent), intent$run_id, pairwise_original_live_error,
-    wait_callback = if (!is.null(report)) function() report(), execution_deadline = deadline)
+    timeout = Inf, wait_callback = if (!is.null(report)) function() report(),
+    execution_deadline = deadline)
   pairwise_verify_original_live_status(intent, status, pairwise_original_live_seal(intent))
   status
 }

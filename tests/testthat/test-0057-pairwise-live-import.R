@@ -156,20 +156,58 @@ test_that("live import uses exact scheduled IDs and reconciles shuffled public e
   expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, store, cut$seal), "occurrences.jsonl")
 })
 
+test_that("live import can exhaust the caller's elapsed budget while verifying the cut", {
+  folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+  cut <- p2_live_cut(folder)
+  now <- 100
+  commands <- character()
+  local_mocked_bindings(
+    pairwise_elapsed_clock = function() now,
+    check_installed_backend = function(executable, pin, execution_deadline) {
+      expect_identical(execution_deadline$at, 103)
+      now <<- 102
+      list(schemas = pin$schemas)
+    },
+    pairwise_batch_query = function(backend, command, args, run_id, ..., execution_deadline) {
+      expect_equal(pairwise_check_execution_deadline(execution_deadline), 1)
+      commands <<- c(commands, paste(command, collapse = " "))
+      output <- cut$query(backend, command, args, run_id, ...)
+      now <<- 103
+      output
+    }
+  )
+  expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal,
+                                             timeout = 3, progress = FALSE),
+               class = "pairwisellm_execution_deadline")
+  expect_identical(commands, "results provenance")
+})
+
 test_that("live pages and lean imports preserve scientific views and physical usage", {
   folder <- normalizePath(withr::local_tempdir(), winslash = "/")
   cut <- p2_live_cut(folder, mode = "bulk_live")
-  deadlines <- numeric()
-  local_mocked_bindings(pairwise_batch_query = function(..., timeout) {
-      deadlines <<- c(deadlines, timeout)
+  deadlines <- list()
+  now <- 100
+  local_mocked_bindings(pairwise_batch_query = function(..., timeout, execution_deadline) {
+      expect_identical(timeout, Inf)
+      deadlines[length(deadlines) + 1L] <<- list(execution_deadline)
+      now <<- now + 1
       cut$query(...)
+    },
+    pairwise_elapsed_clock = function() now,
+    check_installed_backend = function(executable, pin, execution_deadline) {
+      expect_identical(execution_deadline$at, 220)
+      now <<- now + 1
+      list(schemas = pin$schemas)
     },
     pairwisellm_backend = function(...) list(schemas = pairwiseLLM:::read_backend_pin()$schemas),
     .package = "pairwiseLLM")
   read_cut <- function(...) import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal, ...)
   full <- read_cut(timeout = 120)
-  expect_identical(deadlines, c(120, 120))
+  expect_length(deadlines, 2L)
+  expect_identical(deadlines[[1L]], deadlines[[2L]])
+  expect_identical(deadlines[[1L]]$at, 220)
   lean <- read_cut(include_audit = FALSE)
+  expect_identical(deadlines[3:4], list(NULL, NULL))
   usage <- pairwise_request_usage(full)
   expect_identical(lean$scientific, full$scientific)
   expect_identical(lean$model, full$model)

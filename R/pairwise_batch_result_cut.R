@@ -218,25 +218,26 @@ pairwise_batch_outside_store <- function(path, store, field, separate = FALSE) {
   }
 }
 
-pairwise_publish_study_cut <- function(ref, backend, wait_callback = NULL) {
+pairwise_publish_study_cut <- function(ref, backend, wait_callback = NULL, execution_deadline = NULL) {
   args <- pairwise_native_batch_args(ref)
   directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
   pairwise_verify_native_batch_manifest(source$manifest, ref$kind, study = TRUE)
-  timeout <- pairwise_study_local_timeout(source$manifest$batch_member_count)
+  timeout <- if (is.null(backend$managed)) pairwise_study_local_timeout(source$manifest$batch_member_count) else Inf
   report <- pairwise_batch_query(backend, c("results", "provenance"), args, ref$run_id,
-                                 timeout = timeout, wait_callback = wait_callback)
+    timeout = timeout, wait_callback = wait_callback, execution_deadline = execution_deadline)
   bundle <- pairwise_batch_bundle(report, backend$schemas, ref$store, ref$source_manifest_sha256)
   pairwise_open_study_cut(ref, backend$executable, bundle$manifest$bundle_id,
-    prepare_crosswalk = TRUE, wait_callback = wait_callback)$reference
+    prepare_crosswalk = TRUE, wait_callback = wait_callback, execution_deadline = execution_deadline)$reference
 }
 
 pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, digest = NULL,
                                      crosswalk_store = NULL, prepare_crosswalk = FALSE,
-                                     wait_callback = NULL) {
+                                     wait_callback = NULL, execution_deadline = NULL) {
   fail <- function() pairwise_batch_import_error("named study Batch cut")
   if (!pairwise_sha256(bundle_id)) fail()
-  checked <- pairwise_study_batch_backend(executable, read_backend_pin(), ref = ref)
+  checked <- pairwise_study_batch_backend(executable, read_backend_pin(), ref = ref,
+                                          execution_deadline = execution_deadline)
   backend <- checked$backend
   args <- pairwise_native_batch_args(ref)
   named <- c(args, paste0("--bundle-id=", bundle_id))
@@ -244,7 +245,7 @@ pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, di
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
   manifest <- source$manifest
   pairwise_verify_native_batch_manifest(manifest, ref$kind, study = TRUE)
-  timeout <- pairwise_study_local_timeout(manifest$batch_member_count)
+  timeout <- if (is.null(backend$managed)) pairwise_study_local_timeout(manifest$batch_member_count) else Inf
   provider <- manifest$generation$provider
   expected_schema <- switch(provider, openai = 2L, anthropic = 3L, gemini = 5L)
   digest <- saved[["audit_manifest_sha256"]] %||% digest
@@ -261,7 +262,7 @@ pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, di
     # V5 is verified by public named provenance and file-backed crosswalk.
     # This wheel's dedicated result-cut control advertises V1 through V4.
     report <- pairwise_batch_query(backend, c("results", "provenance"), named, ref$run_id,
-                                   timeout = timeout, wait_callback = wait_callback)
+      timeout = timeout, wait_callback = wait_callback, execution_deadline = execution_deadline)
     bundle <- pairwise_batch_bundle(report, backend$schemas, ref$store, ref$source_manifest_sha256)
     if (!is.null(crosswalk_store)) {
       pairwise_batch_outside_store(crosswalk_store, ref$store, "crosswalk_store", separate = TRUE)
@@ -276,12 +277,13 @@ pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, di
     crosswalk_directory <- crosswalk_store %||% export_directory
     report <- pairwise_batch_query(backend, c("batch", "crosswalk"),
       c(named, "--file", paste0("--destination=", export_directory)), ref$run_id,
-      timeout = timeout, wait_callback = wait_callback)
+      timeout = timeout, wait_callback = wait_callback, execution_deadline = execution_deadline)
     crosswalk <- report$data
   } else {
     if (prepare_crosswalk) {
       pairwise_batch_query(backend, c("batch", "crosswalk"),
-        c(named, "--file", destination), ref$run_id, timeout = timeout, wait_callback = wait_callback)
+        c(named, "--file", destination), ref$run_id, timeout = timeout, wait_callback = wait_callback,
+        execution_deadline = execution_deadline)
     }
     verification <- checked$identity[["named_batch_audit_verification"]]
     if (!identical(verification$schema_version, checked$pin$named_batch_audit_verification_version) ||
@@ -290,7 +292,7 @@ pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, di
       paste0("--reader-sha256=", checked$pin$package_payload_sha256),
       if (!is.null(digest)) paste0("--audit-manifest-sha256=", digest),
       if (!is.null(crosswalk_store)) paste0("--crosswalk-store=", crosswalk_store)), ref$run_id,
-      timeout = timeout, wait_callback = wait_callback)
+      timeout = timeout, wait_callback = wait_callback, execution_deadline = execution_deadline)
     data <- report$data
     crosswalk <- data[["crosswalk"]]
     if (!is.null(report$run_status) || !identical(data$result_cut_version, checked$pin$result_cut_version) ||
@@ -325,9 +327,11 @@ pairwise_open_study_cut <- function(ref, executable, bundle_id, saved = NULL, di
     # For an explicitly named crosswalk store, verify the retained object there
     # against the descriptor derived from the original run in private scratch.
     path <- paste0(crosswalk_directory, "/", relative)
-    crosswalk_rows <- pairwise_batch_crosswalk_rows(crosswalk, crosswalk_directory, path, backend$schemas, fail)
+    crosswalk_rows <- pairwise_batch_crosswalk_rows(crosswalk, crosswalk_directory, path,
+      backend$schemas, fail, execution_deadline, wait_callback)
   } else if (!pairwise_string(path) || !identical(pairwise_path(path, "crosswalk"),
       paste0(crosswalk_directory, "/", crosswalk$file$relative_path))) fail()
+  pairwise_check_execution_deadline(execution_deadline)
   list(reference = cut, bundle = bundle, backend = backend, pin = checked$pin, crosswalk = crosswalk,
     crosswalk_directory = crosswalk_directory, crosswalk_path = path, crosswalk_rows = crosswalk_rows)
 }

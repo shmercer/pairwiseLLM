@@ -49,7 +49,7 @@ read_pairwise_live_run(
   include_audit = TRUE,
   on_chunk = NULL,
   chunk_size = 1024L,
-  timeout = 3600,
+  timeout = NULL,
   progress = NULL
 )
 }
@@ -67,9 +67,8 @@ when inspecting or continuing. Keep its configuration and seal beside it.}
 \item{executable}{Installed console path. Omit for ordinary discovery.}
 
 \item{timeout}{Optional positive elapsed limit in seconds. It includes
-discovery, preparation and execution when those phases are part of the
-call. The default supplies no overall deadline for preparation or
-execution. For reopening, it limits each backend export command.}
+discovery, preparation, execution and verification when those phases
+are part of the call. Omit it for no overall deadline.}
 
 \item{progress}{\code{NULL} shows progress in interactive R. \code{TRUE} enables it
 in scripts and \code{FALSE} suppresses progress.}

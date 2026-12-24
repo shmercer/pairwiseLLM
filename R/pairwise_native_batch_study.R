@@ -83,7 +83,8 @@ pairwise_study_batch_prepare <- function(backend, args, run_id, progress, member
   report
 }
 
-pairwise_study_batch_target <- function(ref, backend, offset = NULL, execution_deadline = NULL) {
+pairwise_study_batch_target <- function(ref, backend, offset = NULL, execution_deadline = NULL,
+                                        on_progress = NULL) {
   pairwise_check_execution_deadline(execution_deadline)
   args <- pairwise_native_batch_args(ref)
   if (!is.null(offset)) {
@@ -94,10 +95,11 @@ pairwise_study_batch_target <- function(ref, backend, offset = NULL, execution_d
   source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
   manifest <- source$manifest
   pairwise_verify_native_batch_manifest(manifest, ref$kind, study = TRUE)
-  timeout <- pairwise_study_local_timeout(manifest$batch_member_count)
+  timeout <- if (is.null(backend$managed)) pairwise_study_local_timeout(manifest$batch_member_count) else Inf
   status <- pairwise_batch_query(backend, c("batch", "status"),
     c(args, if (!is.null(offset)) paste0("--original-job-offset=", offset)),
-    ref$run_id, pairwise_native_batch_error, timeout = timeout, execution_deadline = execution_deadline)
+    ref$run_id, pairwise_native_batch_error, timeout = timeout, execution_deadline = execution_deadline,
+    wait_callback = if (!is.null(on_progress)) function() on_progress())
   if (!identical(status$data[["source_manifest_sha256"]], ref$source_manifest_sha256) ||
       !identical(pairwise_native_batch_directory(status, ref$store), directory)) {
     pairwise_native_batch_error("the preparation seal in the study Batch status")
@@ -105,7 +107,7 @@ pairwise_study_batch_target <- function(ref, backend, offset = NULL, execution_d
   pairwise_verify_native_batch_status(status, manifest)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, ref$run_id, directory,
     ref$source_manifest_sha256, error = pairwise_native_batch_error, timeout = timeout,
-    execution_deadline = execution_deadline)
+    execution_deadline = execution_deadline, on_progress = on_progress)
   links <- pairwise_batch_links(crosswalk, NULL, backend$schemas$batch_crosswalk,
     ref$source_manifest_sha256)
   pairwise_verify_native_batch_crosswalk(crosswalk, manifest, ref, execution_deadline)
@@ -190,7 +192,8 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
                                              managed = !is.null(backend$managed))
   progress_report <- pairwise_operation_progress(progress, "Batch")
   if (!is.null(progress_report)) progress_report("Checking the saved run and original jobs")
-  target <- pairwise_study_batch_target(ref, backend, execution_deadline = execution_deadline)
+  target <- pairwise_study_batch_target(ref, backend, execution_deadline = execution_deadline,
+                                        on_progress = progress_report)
   manifest <- target$manifest
   pairwise_batch_require_cache_support(manifest, backend, execution_deadline)
   provider <- manifest$generation$provider
@@ -215,10 +218,10 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
     if (!is.null(deadline_seconds)) c("--deadline-seconds", pairwise_encode_json(deadline_seconds)),
     if (!is.null(max_result_rows)) paste0("--max-result-rows=", max_result_rows),
     if (stream && action == "collect") "--progress-jsonl")
-  timeout <- if (!is.null(backend$managed) && action %in% c("submit", "resume") &&
-                 is.null(wait_seconds)) Inf else
-    max(if (!is.null(backend$managed)) 3600 else 60,
-        (wait_seconds %||% deadline_seconds %||% 30) + 30)
+  # The managed backend bounds polling and each provider pass independently.
+  # Local verification and publication can continue after a polling window.
+  timeout <- if (!is.null(backend$managed)) Inf else
+    max(60, (wait_seconds %||% deadline_seconds %||% 30) + 30)
   lost <- function(e) {
     if (inherits(e, "pairwisellm_execution_deadline") && identical(e$process_started, FALSE)) stop(e)
     stop(errorCondition(
@@ -252,10 +255,11 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
       progress_report("Verifying and publishing the result cut and its R reference")
     }
     result["result_cut"] <- list(if (original_only) {
-      pairwise_study_original_audit(ref, backend, report)
+      pairwise_study_original_audit(ref, backend, report, execution_deadline, progress_report)
     } else if (data$batch$accepted_jobs > 0L) {
       pairwise_publish_study_cut(ref, backend,
-        wait_callback = if (!is.null(progress_report)) function() progress_report())
+        wait_callback = if (!is.null(progress_report)) function() progress_report(),
+        execution_deadline = execution_deadline)
     })
   }
   if (stream) message(sprintf("Batch: %s. Accepted jobs %d/%d, members without a local result %d.",
@@ -263,7 +267,8 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   result
 }
 
-pairwise_study_original_audit <- function(ref, backend, report) {
+pairwise_study_original_audit <- function(ref, backend, report, execution_deadline = NULL,
+                                          on_progress = NULL) {
   data <- report$data
   audit <- data[["original_audit"]]
   fail <- function() pairwise_native_batch_error("the owned original Anthropic Batch audit")
@@ -293,10 +298,15 @@ pairwise_study_original_audit <- function(ref, backend, report) {
       !identical(audit$schema_version, 1L) || !pairwise_sha256(audit$bundle_id) ||
       !pairwise_sha256(audit$audit_manifest_sha256)) fail()
   opened <- pairwise_open_study_cut(ref, backend$executable, audit$bundle_id,
-    digest = audit$audit_manifest_sha256, prepare_crosswalk = TRUE)
+    digest = audit$audit_manifest_sha256, prepare_crosswalk = TRUE,
+    wait_callback = if (!is.null(on_progress)) function() on_progress(),
+    execution_deadline = execution_deadline)
   if (opened$reference$scope != "original") fail()
   jobs <- pairwise_batch_jsonl(opened$bundle, "jobs.jsonl", project = function(job) {
     list(shard_id = job$preparation$shard_id, submission_id = job$submission_id, remote_id = job$remote_id)
+  }, progress = function(...) {
+    pairwise_check_execution_deadline(execution_deadline)
+    if (!is.null(on_progress)) on_progress(...)
   })
   accepted <- Filter(function(job) !is.null(job$remote_id), jobs)
   expected <- lapply(verified, function(job) {

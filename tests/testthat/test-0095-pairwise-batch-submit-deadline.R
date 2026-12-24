@@ -21,7 +21,7 @@ test_that("Gemini study Batch submit uses one elapsed deadline through the recei
       now <<- 102
       list(backend = backend, pin = ref$backend)
     },
-    pairwise_study_batch_target = function(ref, backend, execution_deadline) {
+    pairwise_study_batch_target = function(ref, backend, execution_deadline, ...) {
       expect_equal(pairwise_check_execution_deadline(execution_deadline), 3)
       now <<- 103
       list(args = pairwise_native_batch_args(ref), manifest = manifest)
@@ -70,6 +70,40 @@ test_that("Gemini study Batch submit uses one elapsed deadline through the recei
   }
   expect_identical(submit("verified")$status, "ok")
   expect_identical(calls, 4L)
+})
+
+test_that("managed collection keeps poll budgets separate from local verification", {
+  backend <- list(executable = "synthetic-console", managed = list(verified = TRUE))
+  manifest <- list(generation = list(provider = "gemini"), capture = "full",
+                   execution = list(cache_policy = "off"))
+  reference <- list(store = "/synthetic-store", run_id = "original",
+                    source_manifest_sha256 = strrep("a", 64))
+  operations <- list()
+  cut <- list(bundle_id = strrep("b", 64))
+  local_mocked_bindings(
+    pairwise_study_batch_backend = function(...) list(backend = backend, pin = list()),
+    pairwise_study_batch_target = function(...) list(manifest = manifest, args = "--json"),
+    pairwise_gemini_batch_env = function() c(GOOGLE_API_KEY = "synthetic"),
+    pairwise_run_backend_operation = function(reference, executable, args, timeout,
+                                               execution_deadline, ...) {
+      expect_identical(timeout, Inf)
+      expect_null(execution_deadline)
+      operations[[length(operations) + 1L]] <<- args
+      list(status = 0L)
+    },
+    pairwise_native_batch_control = function(...) list(status = "ok", run_status = "completed",
+      data = list(batch = list(accepted_jobs = 1L, jobs = 1L, missing_members = 0L))),
+    pairwise_publish_study_cut = function(ref, backend, execution_deadline, ...) {
+      expect_null(execution_deadline)
+      cut
+    }
+  )
+  expect_identical(pairwise_study_batch_control(reference, NULL, "collect", progress = FALSE)$result_cut, cut)
+  expect_identical(pairwise_study_batch_control(reference, NULL, "collect", wait_seconds = 90,
+    poll_interval_seconds = 60, deadline_seconds = 15, progress = FALSE)$result_cut, cut)
+  expect_false("--wait" %in% operations[[1L]])
+  expect_identical(operations[[2L]][match("--wait", operations[[2L]]) + 0:6],
+    c("--wait", "--wait-seconds", "90.0", "--poll-interval-seconds", "60.0", "--deadline-seconds", "15.0"))
 })
 
 test_that("the public submit deadline rejects out-of-scope routes and invalid budgets", {
