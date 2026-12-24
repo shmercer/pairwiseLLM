@@ -151,8 +151,9 @@ byte and queue limits and reports effective limits in \code{data}.}
 \item{queue_input_tokens, queue_utilization_percent}{Optional OpenAI model
 queue limit and the share (1 to 100 percent) to use for planning.}
 
-\item{progress}{Show study Batch preparation progress. The default shows
-progress interactively on POSIX. Use \code{FALSE} for quiet scripts.}
+\item{progress}{Show Batch preparation and verification progress.
+The default \code{NULL} shows progress in interactive sessions. Use \code{TRUE}
+to request progress in scripts or \code{FALSE} for quiet operation.}
 
 \item{batch_capacity}{Optional list with \code{basis} (\code{"total"} or
 \code{"available"}) and positive whole-number \code{amount}. Messages uses

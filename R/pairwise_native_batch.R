@@ -48,8 +48,9 @@
 #'   Use the total limit or the available allowance for this saved run.
 #'   Omit the list to rely on provider acceptance. Requires managed native
 #'   Batch on a supported backend. Use one queue allowance.
-#' @param progress Show study Batch preparation progress. The default shows
-#'   progress interactively on POSIX. Use `FALSE` for quiet scripts.
+#' @param progress Show Batch preparation and verification progress.
+#'   The default `NULL` shows progress in interactive sessions. Use `TRUE`
+#'   to request progress in scripts or `FALSE` for quiet operation.
 #' @param original_job_offset Optional study Batch job ordinal for the next
 #'   status page. Use the cursor from the previous response's capacity summary.
 #' @param backend_pin Omit for automatic discovery of the shared study Batch
