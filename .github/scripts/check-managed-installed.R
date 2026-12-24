@@ -72,11 +72,14 @@ reopen <- function(digest, folder) import_pairwise_decisions_result_cut(referenc
 switch(phase,
   setup = {
     options(pairwisellm.backend = NULL)
-    pin <- jsonlite::read_json(system.file("judgmentllm-compatibility.json", package = "pairwiseLLM",
-                                          mustWork = TRUE))$managed_study_backend
+    pins <- jsonlite::read_json(system.file("judgmentllm-compatibility.json", package = "pairwiseLLM",
+                                           mustWork = TRUE))
     setup <- check_setup(details = TRUE, quiet = TRUE)$build
+    role <- if ("managed_study_backend_g3" %in% setup$roles) "managed_study_backend_g3" else
+      "managed_study_backend"
+    pin <- pins[[role]]
     stopifnot(identical(pairwisellm_backend(managed = TRUE)$executable, console),
-              setup$status == "verified", "managed_study_backend" %in% setup$roles,
+              setup$status == "verified", role %in% setup$roles,
               identical(setup$package_payload_sha256, pin$package_payload_sha256))
     cat("Verified managed backend payload", setup$package_payload_sha256, "\n")
     Sys.setenv(PAIRWISELLM_BACKEND = console)
@@ -86,10 +89,17 @@ switch(phase,
     prepare <- example("native-batch.R")$prepare_native_comparisons
     prepare_batch_case(prepare, "openai", "openai-comparative")
     gemini <- prepare_batch_case(prepare, "gemini", "gemini-comparative")
-    assert_refused(function() retry_pairwise_batch(gemini$reference, NULL,
-                                                 pair_uids = gemini$pairs$pair_uid[[1L]]),
-                   "Gemini Developer retry dispatch awaits provider qualification")
-    cat("Verified refusal of Gemini Developer retry dispatch\n")
+    if (identical(role, "managed_study_backend_g3")) {
+      pending <- retry_pairwise_batch(gemini$reference, inspect = TRUE)
+      stopifnot(pending$dispatch_qualified, pending$eligible_explicit$physical_requests == 0L)
+      err <- tryCatch(retry_pairwise_batch(gemini$reference, pair_uids = gemini$pairs$pair_uid[[1L]]),
+                      error = identity)
+      stopifnot(inherits(err, "pairwisellm_backend_command_error"), err$category == "validation")
+    } else {
+      assert_refused(function() retry_pairwise_batch(gemini$reference, NULL,
+                                                   pair_uids = gemini$pairs$pair_uid[[1L]]),
+                     "Gemini Developer retry dispatch awaits provider qualification")
+    }
   },
   interrupt = {
     study <- example("synthetic-study.R")$prepare_synthetic_study("study")

@@ -1,5 +1,10 @@
 # pairwiseLLM (development version)
 
+* Retry verified failed members of saved ordinary managed native Batch runs
+  through the public R workflow. Automatic retries are off by default.
+  Explicit and automatic retries share one extra physical attempt, and
+  inspection and outcome retrieval work offline.
+
 - Prepare ordinary provider-backed Decisions from data-frame responses and
   `make_pairwise_decisions_design()`. Keep the saved run reference for explicit
   execution, continuation and verified, credential-free result reopening.

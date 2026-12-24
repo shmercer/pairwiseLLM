@@ -334,6 +334,12 @@ prepare_native_comparisons("my-writing-study", "anthropic",
   max_job_requests = 2L, concurrency = 2L)
 ```
 
+The retry sections in [native-batch.R](native-batch.R) inspect all eligible
+pages, choose a complete group, continue a saved operation and reopen named
+original and cumulative cuts. Automatic retry defaults to off. Pass
+`automatic_retry = TRUE` only if later advancing calls should be able to
+start eligible automatic retries. Plain collection reads accepted jobs.
+
 Configure the intended provider credential in R before choosing to submit.
 Use `OPENAI_API_KEY` for Responses, `ANTHROPIC_API_KEY` for Messages, or
 `GOOGLE_API_KEY` or `GEMINI_API_KEY` for Gemini Developer. Submission and

@@ -332,9 +332,12 @@ action.
   your saved run. Resume continues eligible untouched work under the original
   preparation. `stop_pairwise_decisions_run()` records a local stop.
 - For managed Batch, `collect_pairwise_batch(reference, advance_waves = FALSE)`
-  reads the accepted jobs. Advancing original waves is a separate explicit
-  action. Review the named result cut before requesting any eligible retry.
-  Gemini Developer terminal retry evidence remains available for inspection.
+  reads the accepted jobs. An advancing resume or wait can send original
+  jobs and, on a run that opted in at preparation, eligible retries. Once
+  the original has settled, use `retry_pairwise_batch(reference, inspect = TRUE)`
+  to see eligibility and the saved policy. Keep the original and cumulative
+  cuts separately.
+  [Ordinary managed Batch walkthrough](advanced-batch-workflows.html#prepare-and-recover-an-ordinary-managed-batch)
 - Save Decisions results with
   `publish_pairwise_decisions_result_cut(reference = reference, destination = destination)`.
   Keep the detached export with its digest, original reference and schedule.
