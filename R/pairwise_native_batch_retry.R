@@ -1,9 +1,11 @@
 #' Inspect or retry eligible comparative Batch failures
 #'
 #' @param reference The saved reference from [prepare_pairwise_batch()].
-#'   The shared study wheel supports OpenAI Responses expirations and
-#'   Anthropic Messages expirations or verified server errors. Gemini Developer
-#'   supports inspection; production retry requires provider qualification.
+#'   Newly prepared managed Batch runs support verified OpenAI Responses
+#'   and Anthropic Messages member expirations and Gemini Developer code 14
+#'   for explicit retry or opt-in automatic retry. Verified Anthropic server
+#'   errors and Gemini Developer code 13 require an explicit retry. Older
+#'   Gemini Developer seals retain original execution, recovery and inspection.
 #'   For historical runs, use
 #'   `backend_pin = "openai_comparative_partitioned_retry"`,
 #'   `"openai_comparative_portable_retry"`, `"openai_comparative_wave_retry"`,

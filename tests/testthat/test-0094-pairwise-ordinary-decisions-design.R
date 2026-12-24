@@ -124,8 +124,9 @@ test_that("managed PATH discovery skips an incompatible console without changing
 test_that("managed discovery prefers the current build and reopens with the exact G fallback", {
   withr::local_options(list(pairwisellm.backend = NULL))
   withr::local_envvar(c(PAIRWISELLM_BACKEND = NA_character_))
-  pin <- list(managed_study_backend = list(package_payload_sha256 = "current"),
-    managed_study_backend_package_g = list(package_payload_sha256 = "exact"))
+  pin <- stats::setNames(list(list(package_payload_sha256 = "current"),
+    list(package_payload_sha256 = "exact")),
+    c(pairwise_managed_backend_role, "managed_study_backend_package_g"))
   candidates <- c("exact", "current")
   local_mocked_bindings(read_backend_pin = function() pin,
     pairwise_backend_path_candidates = function() candidates, resolve_backend_file = identity,
