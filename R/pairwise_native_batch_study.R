@@ -62,15 +62,15 @@ pairwise_study_local_timeout <- function(member_count, preparing = FALSE) {
   min(86400, max(minimum, per_thousand * ceiling(member_count / 1000)))
 }
 
-pairwise_study_batch_prepare <- function(backend, args, run_id, progress, member_count) {
-  if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
+pairwise_study_batch_prepare <- function(backend, args, run_id, progress, member_count,
+                                         progress_report) {
   stream <- pairwise_batch_progress_enabled(progress, backend$executable,
                                              managed = !is.null(backend$managed))
-  progress_report <- pairwise_operation_progress(progress, "Batch")
-  if (!is.null(progress_report)) progress_report("Preparing the original jobs locally")
   process <- run_backend_process(backend$executable,
     c("batch", "prepare", args, if (stream) "--progress-jsonl"),
-    timeout = pairwise_study_local_timeout(member_count, preparing = TRUE),
+    timeout = if (is.null(backend$managed)) {
+      pairwise_study_local_timeout(member_count, preparing = TRUE)
+    } else Inf,
     max_stdout_bytes = 8L * 1024L * 1024L,
     stderr_callback = if (stream) pairwise_batch_progress_reader(progress_report),
     wait_callback = if (!is.null(progress_report)) function() progress_report())

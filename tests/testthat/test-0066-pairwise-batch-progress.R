@@ -50,6 +50,25 @@ test_that("Windows Decisions progress drains separately from the control reply",
   expect_identical(reply$stderr, "")
 })
 
+test_that("managed Batch preparation has no elapsed cap in progress or quiet mode", {
+  backend <- list(executable = "reviewed-console", managed = list(verified = TRUE))
+  calls <- list()
+  local_mocked_bindings(
+    run_backend_process = function(executable, args, timeout, stderr_callback, wait_callback, ...) {
+      calls[[length(calls) + 1L]] <<- list(timeout, "--progress-jsonl" %in% args,
+                                          is.function(stderr_callback), is.function(wait_callback))
+      list(status = 0L, stdout = "synthetic")
+    },
+    parse_backend_control = function(...) list(run_id = "original", status = "ok")
+  )
+  for (progress in c(TRUE, FALSE)) {
+    report <- if (progress) function(...) NULL
+    expect_identical(pairwise_study_batch_prepare(backend, "--json", "original", progress,
+                                                  10001L, report)$run_id, "original")
+  }
+  expect_identical(calls, list(list(Inf, TRUE, TRUE, TRUE), list(Inf, FALSE, FALSE, FALSE)))
+})
+
 test_that("installed POSIX transport drains a virtual day and keeps other output limits", {
   skip_if_not(.Platform$OS.type == "unix")
   skip_if_not(nzchar(system.file("exec", .Platform$r_arch, "pairwisellm-exec",

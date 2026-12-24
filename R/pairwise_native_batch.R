@@ -207,6 +207,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                    max_job_requests = NULL, max_job_input_bytes = NULL,
                                    queue_input_tokens = NULL, queue_utilization_percent = NULL,
                                    progress = NULL, batch_capacity = NULL) {
+  if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
+  progress_report <- pairwise_operation_progress(progress, "Batch")
+  if (!is.null(progress_report)) progress_report("Checking the local preparation")
   automatic <- missing(backend_pin)
   role <- match.arg(backend_pin)
   waves <- role %in% pairwise_openai_wave_roles
@@ -342,8 +345,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   if (anthropic_waves && interactive()) message("Anthropic Batch: preparing the original job partition.")
   prepared <- if (study) {
+    if (!is.null(progress_report)) progress_report("Preparing the original jobs locally")
     pairwise_study_batch_prepare(backend, c(prepare_args, study_args), run_id, progress,
-                                 length(schedule))
+                                 length(schedule), progress_report)
   } else pairwise_batch_query(backend, c("batch", "prepare"), prepare_args,
                               run_id, pairwise_native_batch_error)
   directory <- pairwise_native_batch_directory(prepared, store)
@@ -366,9 +370,13 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     pairwise_native_batch_error("the initial local preparation")
   }
   schedule_sha <- pairwise_batch_verify_schedule(manifest, schedule)
+  if (!is.null(progress_report)) progress_report("Verifying the original schedule and crosswalk")
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, run_id, directory, source$sha256,
     error = pairwise_native_batch_error,
-    timeout = if (study) pairwise_study_local_timeout(manifest$batch_member_count) else 30)
+    timeout = if (!is.null(backend$managed)) Inf else if (study) {
+      pairwise_study_local_timeout(manifest$batch_member_count)
+    } else 30,
+    on_progress = progress_report)
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   if (length(links) != length(schedule)) pairwise_native_batch_error("the initial crosswalk")
   if (study) pairwise_verify_study_jobs(prepared, manifest, links)
@@ -386,6 +394,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   })
   if (anthropic_waves && interactive()) pairwise_anthropic_wave_progress(prepared$data)
   pairwise_storage_advisory(prepared$data$storage_estimate)
+  if (!is.null(progress_report)) progress_report("Verified Batch preparation saved")
   list(reference = ref, run_status = prepared$run_status, data = prepared$data,
        crosswalk = links)
 }
