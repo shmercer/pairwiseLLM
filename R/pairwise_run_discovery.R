@@ -143,12 +143,15 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
   if (file.access(pairwise_os_path(candidate), mode = 4L) != 0L || dir.exists(candidate)) {
     return(pairwise_saved_run_row(location, "unreadable", "Could not read the saved run record."))
   }
-  read_record <- function(path) {
+  read_record <- function(path, limit) {
     if (!isTRUE(backend_file_type(path) == "file")) return(NULL)
-    tryCatch(pairwise_decisions_read_manifest(path, limit = 8192L), error = function(e) NULL)
+    tryCatch(pairwise_decisions_read_manifest(path, limit = limit), error = function(e) NULL)
   }
-  record <- read_record(candidate)
-  live <- !batch && isTRUE(record$managed_live_retry)
+  live_companions <- !batch &&
+    isTRUE(backend_file_type(paste0(candidate, ".config.json")) == "file") &&
+    isTRUE(backend_file_type(paste0(candidate, ".seal.json")) == "file")
+  record <- read_record(candidate, if (live_companions) 16384L else 8192L)
+  live <- live_companions && isTRUE(record$managed_live_retry)
   if (!batch && !ordinary && !grouped && !live) return(NULL)
   if (grouped && !live) location <- sub("\\.prepare\\.json$", "", candidate)
   expected_kind <- if (batch) vapply(pairwise_native_batch_routes, `[[`, "", "kind") else

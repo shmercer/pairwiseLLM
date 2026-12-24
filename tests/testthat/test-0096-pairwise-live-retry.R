@@ -92,7 +92,8 @@ test_that("discovery verifies a generative reference and its saved interruption 
   dir.create(store)
   reference <- file.path(project, "comparison.json")
   seal <- strrep("a", 64L)
-  intent <- list(run_id = "007", store = store, managed_live_retry = TRUE, mode = "bulk_live")
+  intent <- list(run_id = "007", store = store, managed_live_retry = TRUE, mode = "bulk_live",
+                 model = strrep("m", 8200L))
   write_pairwise_wire(intent, reference)
   write_pairwise_wire(list(), paste0(reference, ".config.json"))
   write_pairwise_wire(list(), paste0(reference, ".seal.json"))
