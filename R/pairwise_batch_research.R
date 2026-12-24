@@ -126,8 +126,10 @@ pairwise_batch_copy_verified <- function(path, artifact, snapshot, fail, inspect
     if (length(readBin(con, "raw", n = 1L))) fail()
     seek(snapshot, 0, rw = "read")
     identical(paste0(openssl::sha256(snapshot)), artifact$sha256)
-  }, pairwisellm_execution_deadline = function(e) stop(e),
-     warning = function(w) FALSE, error = function(e) FALSE)
+  }, warning = function(w) FALSE, error = function(e) {
+    if (inherits(e, "pairwisellm_execution_deadline")) stop(e)
+    FALSE
+  })
   if (!isTRUE(ok)) fail()
   seek(snapshot, 0, rw = "read")
 }

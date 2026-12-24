@@ -85,6 +85,8 @@ pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_s
     pairwise_config_error("source_manifest_sha256", "supply the SHA-256 of the sealed preparation")
   }
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
+  force(backend)
+  pairwise_check_execution_deadline(deadline)
   if (!is.null(progress_report)) progress_report("Reading verified run provenance")
   reply <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id,
     pairwise_live_import_error, timeout = Inf, wait_callback = heartbeat,
