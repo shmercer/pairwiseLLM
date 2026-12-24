@@ -110,7 +110,7 @@ jobs:
           install-quarto: false
           cache: false
       # Preserve this tooling commit and the wheel producer in JudgmentLLM's merged history.
-      - uses: shmercer/judgmentLLM/ci/managed-r@aee93dbe663ff7dfc2a6e22bb047ef78589b67c1
+      - uses: shmercer/judgmentLLM/ci/managed-r@317d7caae6c6d1d3dc4503d66da06c582ec1ddb2
         with:
           package: pairwiseLLM
           checkout: pairwisellm
