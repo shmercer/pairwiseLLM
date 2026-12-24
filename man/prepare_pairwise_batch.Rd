@@ -29,7 +29,8 @@ prepare_pairwise_batch(
   queue_input_tokens = NULL,
   queue_utilization_percent = NULL,
   progress = NULL,
-  batch_capacity = NULL
+  batch_capacity = NULL,
+  automatic_retry = FALSE
 )
 
 pairwise_batch_status(reference, executable = NULL, original_job_offset = NULL)
@@ -161,6 +162,9 @@ physical requests. Responses and Gemini use estimated input tokens.
 Use the total limit or the available allowance for this saved run.
 Omit the list to rely on provider acceptance. Requires managed native
 Batch on a supported backend. Use one queue allowance.}
+
+\item{automatic_retry}{Opt in to verified automatic retries on the saved
+ordinary managed native Batch run. Defaults to \code{FALSE}.}
 
 \item{reference}{The \code{reference} returned by the original
 \code{prepare_pairwise_batch()}. Save it with the R schedule outside the store.}

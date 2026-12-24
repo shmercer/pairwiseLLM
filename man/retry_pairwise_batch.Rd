@@ -6,14 +6,17 @@
 \usage{
 retry_pairwise_batch(
   reference,
-  result_cut,
+  result_cut = NULL,
   pair_uids = NULL,
   inspect = FALSE,
   executable = NULL,
   timeout = NULL,
   create_proof = NULL,
   wait_seconds = NULL,
-  progress = NULL
+  progress = NULL,
+  action = "retry",
+  page_size = 128L,
+  cursor = NULL
 )
 }
 \arguments{
@@ -30,7 +33,8 @@ For historical runs, use
 \code{"anthropic_comparative_retry_wait_274"}, \code{"anthropic_comparative_expiration_retry"},
 or \code{"anthropic_comparative_large_input_retry"}.}
 
-\item{result_cut}{The saved original cut from \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} or
+\item{result_cut}{Optional for a retry-capable managed run. For the historical
+interface, supply the saved original cut from \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} or
 \code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
 Inspection can use an original partial cut. A study cut without the
 evidence required by the original route reports unavailable eligibility.
@@ -71,9 +75,23 @@ On study runs, supply a wait on the first call or on an identical saved
 selection to continue and collect its authorized follow-ups.}
 
 \item{progress}{Show inspection and execution progress. \code{NULL} follows interactive R.}
+
+\item{action}{On a retry-capable managed run, use \code{retry} for the first
+selection, \code{new} for a different disjoint selection, \code{resume} to continue
+saved work, or \code{outcome} to read its current disposition offline.}
+
+\item{page_size}{Between 1 and 256 verified physical requests per managed
+inspection page.}
+
+\item{cursor}{A continuation returned by the previous managed inspection
+page. Start again if the saved evidence changes.}
 }
 \value{
-Inspection returns one row per original occurrence with the criterion,
+For a retry-capable managed run, inspection returns a list with
+separate scientific and physical counts, verified dispositions, group
+membership and the next cursor when available. Explicit work returns the
+run control response. Offline outcome reads include the saved operation
+disposition and observed usage counters. For a historical run, inspection returns one row per original occurrence with the criterion,
 original job and attempt identities, and the backend eligibility reason.
 \code{dispatch_ready} marks eligible rows in a cut with complete original job,
 source and member evidence. JudgmentLLM still verifies current settlement, the

@@ -12,7 +12,8 @@
 #'   `"anthropic_comparative_wave_wait"`, `"anthropic_comparative_retry_wait"`,
 #'   `"anthropic_comparative_retry_wait_274"`, `"anthropic_comparative_expiration_retry"`,
 #'   or `"anthropic_comparative_large_input_retry"`.
-#' @param result_cut The saved original cut from [collect_pairwise_batch()] or
+#' @param result_cut Optional for a retry-capable managed run. For the historical
+#'   interface, supply the saved original cut from [collect_pairwise_batch()] or
 #'   [verify_pairwise_batch_result_cut()].
 #'   Inspection can use an original partial cut. A study cut without the
 #'   evidence required by the original route reports unavailable eligibility.
@@ -26,6 +27,13 @@
 #'   contain up to 16,384 occurrences, subject to the run's sealed limits.
 #'   The shared study wheel uses the sealed original member count as the
 #'   explicit selector ceiling.
+#' @param page_size Between 1 and 256 verified physical requests per managed
+#'   inspection page.
+#' @param cursor A continuation returned by the previous managed inspection
+#'   page. Start again if the saved evidence changes.
+#' @param action On a retry-capable managed run, use `retry` for the first
+#'   selection, `new` for a different disjoint selection, `resume` to continue
+#'   saved work, or `outcome` to read its current disposition offline.
 #' @param inspect Set to `TRUE` for credential-free, read-only inspection.
 #' @param executable Installed JudgmentLLM console for the saved pin in the compatibility
 #'   record, or the reviewed #279 console for timed continuation of a larger
@@ -46,7 +54,11 @@
 #'   wave seal above 4 MiB per job. Omit for inspection and initial registration.
 #'   On study runs, supply a wait on the first call or on an identical saved
 #'   selection to continue and collect its authorized follow-ups.
-#' @return Inspection returns one row per original occurrence with the criterion,
+#' @return For a retry-capable managed run, inspection returns a list with
+#'   separate scientific and physical counts, verified dispositions, group
+#'   membership and the next cursor when available. Explicit work returns the
+#'   run control response. Offline outcome reads include the saved operation
+#'   disposition and observed usage counters. For a historical run, inspection returns one row per original occurrence with the criterion,
 #'   original job and attempt identities, and the backend eligibility reason.
 #'   `dispatch_ready` marks eligible rows in a cut with complete original job,
 #'   source and member evidence. JudgmentLLM still verifies current settlement, the
@@ -137,15 +149,30 @@
 #' @seealso [pairwise_batch_coverage()], [pairwise_request_usage()]
 #' @family native comparative Batch
 #' @export
-retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspect = FALSE,
+retry_pairwise_batch <- function(reference, result_cut = NULL, pair_uids = NULL, inspect = FALSE,
                                  executable = NULL, timeout = NULL, create_proof = NULL,
-                                 wait_seconds = NULL, progress = NULL) {
+                                 wait_seconds = NULL, progress = NULL, action = "retry", page_size = 128L, cursor = NULL) {
+  if (!pairwise_string(action) || !action %in% c("retry", "new", "resume", "outcome")) {
+    pairwise_config_error("action", "choose a supported Batch retry action")
+  }
+  elapsed_limit <- timeout
   report_progress <- pairwise_operation_progress(progress, "Batch retry")
   if (!is.null(report_progress)) report_progress("Verifying the original cut and retry eligibility")
   inspect <- pairwise_value(inspect, "logical", "inspect")
   waiting <- !is.null(wait_seconds)
   if (waiting && (!pairwise_number(wait_seconds) || wait_seconds <= 0 || wait_seconds > 86400)) {
     pairwise_config_error("wait_seconds", "supply NULL or a positive wait of at most 86,400 seconds")
+  }
+  if (!(pairwise_number(page_size)) || page_size != floor(page_size) ||
+      page_size < 1L || page_size > 256L) {
+    stop("Choose a retry page size from 1 to 256.", call. = FALSE)
+  }
+  if (!is.null(cursor) && (!is.character(cursor) || length(cursor) != 1L ||
+      is.na(cursor) || !grepl("^[0-9a-f]{64}:[1-9][0-9]*$", cursor))) {
+    stop("Use a cursor returned by retry inspection.", call. = FALSE)
+  }
+  if (!inspect && (page_size != 128L || !is.null(cursor))) {
+    stop("Use page controls with retry inspection.", call. = FALSE)
   }
   if (inspect && waiting) pairwise_config_error("wait_seconds", "omit for offline retry inspection")
   timeout <- timeout %||% max(3600, (wait_seconds %||% 0) + 30)
@@ -161,6 +188,66 @@ retry_pairwise_batch <- function(reference, result_cut, pair_uids = NULL, inspec
   pin <- read_backend_pin()
   study <- pairwise_is_study_batch(ref, pin)
   gemini <- study && identical(ref$kind, pairwise_native_batch_routes$gemini$kind)
+  if (study && is.null(result_cut)) {
+    execution_deadline <- pairwise_execution_deadline(elapsed_limit)
+    checked <- pairwise_study_batch_backend(executable, pin, ref = ref,
+                                            execution_deadline = execution_deadline)
+    backend <- checked$backend
+    if (pairwise_managed_retry_capable(backend, execution_deadline)) {
+      if (!is.null(create_proof)) pairwise_config_error("create_proof", "omit for managed native Batch")
+      if (action %in% c("resume", "outcome") && !is.null(pair_uids)) {
+        pairwise_config_error("pair_uids", "use the saved reference without selection IDs")
+      }
+      if (action == "outcome" && waiting) pairwise_config_error("wait_seconds", "omit for offline outcome")
+      target <- pairwise_study_batch_target(ref, backend, execution_deadline = execution_deadline,
+                                            on_progress = report_progress)
+      offline <- inspect || action == "outcome"
+      provider <- target$manifest$generation$provider
+      selector <- if (length(pair_uids) > 32L) {
+        path <- tempfile("native-batch-selection-")
+        on.exit(unlink(path), add = TRUE)
+        if (!file.create(path) || !Sys.chmod(path, "0600")) {
+          stop("Could not protect the temporary retry selector.", call. = FALSE)
+        }
+        writeLines(enc2utf8(pair_uids), path, useBytes = TRUE)
+        paste0("--pair-uid-file=", path)
+      } else if (length(pair_uids)) paste0("--pair-uid=", pair_uids)
+      page <- c(if (page_size != 128L) paste0("--page-size=", page_size),
+                if (!is.null(cursor)) paste0("--cursor=", cursor))
+      args <- c("batch", "retry", target$args,
+                if (inspect) "--inspect" else paste0("--action=", action),
+                selector, page,
+                if (waiting) paste0("--wait-seconds=", pairwise_encode_json(wait_seconds)))
+      process <- pairwise_run_backend_operation(
+        ref, backend$executable, args, timeout = Inf,
+        gemini_env = if (!offline && provider == "gemini") pairwise_gemini_batch_env(required = FALSE) else character(),
+        openai_key = if (!offline && provider == "openai") pairwise_batch_openai_key(),
+        anthropic_key = if (!offline && provider == "anthropic") pairwise_batch_key("ANTHROPIC_API_KEY"),
+        execution_deadline = execution_deadline,
+        managed_batch_retry = !offline,
+        wait_callback = if (!is.null(report_progress)) function() report_progress()
+      )
+      if (inspect) {
+        report <- parse_backend_control(process$stdout, "batch retry")
+        if (!identical(process$status, 0L) || !identical(report$status, "ok") ||
+            !identical(report$run_id, ref$run_id)) {
+          pairwise_backend_command_error("batch retry", process$status, report$error$category)
+        }
+        return(report$data)
+      }
+      reply <- pairwise_native_batch_control(process, "batch retry", ref, target,
+                                             retry = TRUE, study = TRUE)
+      if (!is.null(report_progress)) {
+        report_progress(sprintf("%d accepted jobs, %d unresolved operations",
+          reply$data$batch$accepted_jobs, reply$data$batch$unresolved_operations))
+      }
+      return(reply)
+    }
+  }
+  if (page_size != 128L || !is.null(cursor)) {
+    stop("This saved Batch uses the historical inspection interface.", call. = FALSE)
+  }
+  if (action != "retry") pairwise_config_error("action", "use the historical retry interface for this saved run")
   if (gemini && !inspect) {
     pairwise_config_error("reference", "Gemini Developer retry dispatch awaits provider qualification. Use inspect = TRUE.")
   }
@@ -779,4 +866,12 @@ pairwise_study_gemini_retry_inspection <- function(backend, args, ref, cut, link
   tibble::tibble(pair_uid = vapply(links, `[[`, "", "pair_uid"), request_uid = ids,
     reason = ifelse(eligible, "verified_terminal_failure", "no_verified_candidate"),
     provider_code = provider_code, eligible = eligible, dispatch_ready = FALSE)
+}
+
+pairwise_managed_retry_capable <- function(backend, execution_deadline = NULL) {
+  capability <- run_backend_process(backend$executable, "--capabilities", timeout = 5,
+                                    execution_deadline = execution_deadline)
+  advertised <- tryCatch(jsonlite::parse_json(capability$stdout), error = function(e) NULL)
+  identical(capability$status, 0L) && pairwise_batch_array(advertised) &&
+    "managed-native-batch-retry-v1" %in% advertised
 }

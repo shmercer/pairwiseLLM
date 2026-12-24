@@ -42,6 +42,8 @@
 #'   byte and queue limits and reports effective limits in `data`.
 #' @param queue_input_tokens,queue_utilization_percent Optional OpenAI model
 #'   queue limit and the share (1 to 100 percent) to use for planning.
+#' @param automatic_retry Opt in to verified automatic retries on the saved
+#'   ordinary managed native Batch run. Defaults to `FALSE`.
 #' @param batch_capacity Optional list with `basis` (`"total"` or
 #'   `"available"`) and positive whole-number `amount`. Messages uses
 #'   physical requests. Responses and Gemini use estimated input tokens.
@@ -207,7 +209,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
                                                    "gemini_comparative_batch_stream", "comparative_study_batch"),
                                    max_job_requests = NULL, max_job_input_bytes = NULL,
                                    queue_input_tokens = NULL, queue_utilization_percent = NULL,
-                                   progress = NULL, batch_capacity = NULL) {
+                                   progress = NULL, batch_capacity = NULL, automatic_retry = FALSE) {
+  automatic_retry <- pairwise_value(automatic_retry, "logical", "automatic_retry")
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   progress_report <- pairwise_operation_progress(progress, "Batch")
   if (!is.null(progress_report)) progress_report("Checking the local preparation")
@@ -226,6 +229,14 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   features <- if (study) pairwise_ordinary_backend_features(study_backend$backend)
   ordinary <- "ordinary-native-batch" %in% features
+  if (automatic_retry) {
+    if (!study || is.null(study_backend$backend$managed) ||
+        !pairwise_managed_retry_capable(study_backend$backend)) {
+      pairwise_config_error("automatic_retry", "use a retry-capable ordinary managed native Batch backend")
+    }
+    wire$execution$automatic_retry <- TRUE
+  }
+
   job_options <- list(max_job_requests = max_job_requests, max_job_input_bytes = max_job_input_bytes,
     queue_input_tokens = queue_input_tokens, queue_utilization_percent = queue_utilization_percent)
   job_options <- Filter(Negate(is.null), job_options)
@@ -898,11 +909,12 @@ pairwise_verify_gemini_batch_scope <- function(manifest) {
   }
 }
 
-pairwise_gemini_batch_env <- function() {
+pairwise_gemini_batch_env <- function(required = TRUE) {
   for (name in c("GOOGLE_API_KEY", "GEMINI_API_KEY")) {
     value <- pairwise_batch_key(name)
     if (!is.null(value)) return(stats::setNames(value, name))
   }
+  if (!required) return(character())
   stop(errorCondition("Configure GOOGLE_API_KEY or GEMINI_API_KEY before submission or collection.",
                       class = "pairwisellm_batch_missing_key"))
 }

@@ -17,6 +17,34 @@ knitr::opts_chunk$set(
 )
 ```
 
+
+## Retry from a saved ordinary managed reference
+
+Keep the saved comparative reference and stable `pair_uid`s. Verify eligible
+groups before selecting a subset. Supply every occurrence of a selected
+physical request. An all-eligible selection can omit `pair_uids`.
+
+```{r, eval=FALSE, purl=FALSE}
+saved <- readRDS("prepared.rds")
+eligibility <- retry_pairwise_batch(saved$reference, inspect = TRUE)
+retry_pairwise_batch(saved$reference, pair_uids = selected_pair_uids)
+retry_pairwise_batch(saved$reference, action = "outcome")
+collected <- collect_pairwise_batch(saved$reference)
+import_pairwise_batch_results(saved$pairs, reference = saved$reference,
+                              result_cut = collected$result_cut)
+```
+
+Automatic retry is off by default. To opt in, pass `automatic_retry = TRUE`
+at preparation. An advancing resume or wait can then retry verified OpenAI
+or Anthropic member expiration and Gemini Developer terminal code 14.
+Typed eligible Anthropic server errors and Gemini code 13 require explicit
+selection. The two modes share a single extra attempt per original request.
+
+Repeat the same selection to recover its saved operation. Use
+`action = "new"` for a different disjoint selection after the active one
+settles. Use `action = "resume"` to continue under the original credential
+and `action = "outcome"` to read the saved disposition offline.
+
 ## Overview
 
 This vignette demonstrates how to use **pairwiseLLM** for **Batch API workflows** (server-side
