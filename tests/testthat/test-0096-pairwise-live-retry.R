@@ -85,7 +85,28 @@ test_that("invalid and original-only comparison retry requests cannot dispatch",
   expect_error(retry_pairwise_live("saved", inspect = TRUE), "original continuation only")
 })
 
-test_that("discovery verifies a generative reference and its saved interruption offline", {
+test_that("comparison retry selector staging consumes the caller deadline", {
+  elapsed <- 0
+  serialize <- jsonlite::stream_out
+  local_mocked_bindings(
+    stream_out = function(...) {
+      serialize(...)
+      elapsed <<- 0.35
+    },
+    .package = "jsonlite"
+  )
+  local_mocked_bindings(
+    pairwise_elapsed_clock = function() elapsed,
+    pairwise_read_original_live = function(...) stop("Unexpected reference lookup."),
+    run_backend_process = function(...) stop("Unexpected advancement.")
+  )
+  expect_error(
+    retry_pairwise_live("saved", selection = "001", timeout = 0.10),
+    class = "pairwisellm_backend_timeout"
+  )
+})
+
+test_that("a malformed neighbor does not hide a verified interrupted generative run", {
   project <- withr::local_tempdir()
   project <- normalizePath(project, winslash = "/")
   store <- file.path(project, "study")
@@ -97,6 +118,10 @@ test_that("discovery verifies a generative reference and its saved interruption 
   write_pairwise_wire(intent, reference)
   write_pairwise_wire(list(), paste0(reference, ".config.json"))
   write_pairwise_wire(list(), paste0(reference, ".seal.json"))
+  malformed <- file.path(project, "malformed.json")
+  writeLines('"not a saved run object"', malformed)
+  write_pairwise_wire(list(), paste0(malformed, ".config.json"))
+  write_pairwise_wire(list(), paste0(malformed, ".seal.json"))
   pairwise_record_run_interruption(c(intent, list(source_manifest_sha256 = seal)))
   calls <- 0L
   local_mocked_bindings(

@@ -80,6 +80,7 @@ retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
                                 inspect = FALSE, timeout = NULL, progress = NULL,
                                 action = "retry", selection_file = NULL,
                                 page_size = 256L, cursor = NULL, operation_id = NULL) {
+  deadline <- pairwise_execution_deadline(timeout, reference)
   inspect <- pairwise_value(inspect, "logical", "inspect")
   if (!pairwise_string(action) || !action %in% c("retry", "new", "resume", "outcome")) {
     pairwise_config_error("action", "use retry, new, resume, or outcome")
@@ -114,7 +115,7 @@ retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
     jsonlite::stream_out(data.frame(pair_uid = selection), file(staged), verbose = FALSE)
     selection_file <- staged
   }
-  deadline <- pairwise_execution_deadline(timeout, reference)
+  pairwise_check_execution_deadline(deadline)
   intent <- pairwise_read_original_live(reference)
   if (!isTRUE(intent$managed_live_retry)) {
     pairwise_config_error("reference", "this saved run supports original continuation only")
@@ -127,6 +128,7 @@ retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
             if (!is.null(cursor)) c("--cursor", cursor),
             if (!is.null(operation_id)) c("--operation-id", operation_id),
             if (!is.null(selection_file)) c("--selection-file", path.expand(selection_file)))
+  pairwise_check_execution_deadline(deadline)
   credential <- function(name) {
     key <- Sys.getenv(name, unset = NA_character_)
     if (!is.na(key) && nzchar(trimws(key))) key

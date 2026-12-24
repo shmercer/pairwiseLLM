@@ -151,12 +151,13 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
     isTRUE(backend_file_type(paste0(candidate, ".config.json")) == "file") &&
     isTRUE(backend_file_type(paste0(candidate, ".seal.json")) == "file")
   record <- read_record(candidate, if (live_companions) 16384L else 8192L)
-  live <- live_companions && isTRUE(record$managed_live_retry)
+  object <- is.list(record) && backend_json_object(record)
+  live <- live_companions && object && isTRUE(record[["managed_live_retry"]])
   if (!batch && !ordinary && !grouped && !live) return(NULL)
   if (grouped && !live) location <- sub("\\.prepare\\.json$", "", candidate)
   expected_kind <- if (batch) vapply(pairwise_native_batch_routes, `[[`, "", "kind") else
     if (ordinary) "pairwise_ordinary_decisions_run" else "pairwise_grouped_decisions_preparation"
-  if (!backend_json_object(record) ||
+  if (!object ||
       (!live && (!pairwise_id(record[["kind"]]) || !record$kind %in% expected_kind)) ||
       !pairwise_id(record[["run_id"]]) ||
       !pairwise_string(record[["store"]])) {
