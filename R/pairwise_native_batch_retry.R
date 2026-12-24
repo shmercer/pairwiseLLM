@@ -199,8 +199,15 @@ retry_pairwise_batch <- function(reference, result_cut = NULL, pair_uids = NULL,
         pairwise_config_error("pair_uids", "use the saved reference without selection IDs")
       }
       if (action == "outcome" && waiting) pairwise_config_error("wait_seconds", "omit for offline outcome")
-      target <- pairwise_study_batch_target(ref, backend, execution_deadline = execution_deadline,
-                                            on_progress = report_progress)
+      target <- if (inspect) {
+        directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
+        source <- pairwise_batch_source_manifest(directory, ref$run_id, ref$source_manifest_sha256)
+        pairwise_verify_native_batch_manifest(source$manifest, ref$kind, study = TRUE)
+        list(args = pairwise_native_batch_args(ref), manifest = source$manifest)
+      } else {
+        pairwise_study_batch_target(ref, backend, execution_deadline = execution_deadline,
+                                    on_progress = report_progress)
+      }
       offline <- inspect || action == "outcome"
       provider <- target$manifest$generation$provider
       selector <- if (length(pair_uids) > 32L) {
@@ -230,10 +237,26 @@ retry_pairwise_batch <- function(reference, result_cut = NULL, pair_uids = NULL,
       if (inspect) {
         report <- parse_backend_control(process$stdout, "batch retry")
         if (!identical(process$status, 0L) || !identical(report$status, "ok") ||
-            !identical(report$run_id, ref$run_id)) {
+            !identical(report$run_id, ref$run_id) ||
+            !identical(report$data$retry_inspection_version, 1L) ||
+            !identical(report$data$source_manifest_sha256, ref$source_manifest_sha256)) {
           pairwise_backend_command_error("batch retry", process$status, report$error$category)
         }
         return(report$data)
+      }
+      if (identical(process$status, 2L)) {
+        error <- parse_backend_control(process$stdout, "batch retry")$error
+        if (identical(error$category, "validation") && pairwise_string(error$message) &&
+            (startsWith(error$message, "Select the complete physical request group: ") ||
+             startsWith(error$message, "Research ID is absent from the saved run: ") ||
+             error$message %in% c("Use the new action to start a later disjoint retry selection.",
+                                  "Resume the active Batch retry selection.",
+                                  "Resume the active Gemini Batch retry selection",
+                                  "Resume the active Anthropic Batch retry selection first.",
+                                  "Resume the active OpenAI Batch retry selection."))) {
+          stop(errorCondition(error$message, reference = ref, category = error$category,
+            class = c("pairwisellm_batch_retry_selection_error", "pairwisellm_backend_command_error")))
+        }
       }
       reply <- pairwise_native_batch_control(process, "batch retry", ref, target,
                                              retry = TRUE, study = TRUE)
