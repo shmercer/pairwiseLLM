@@ -57,6 +57,9 @@ eligible group once. Repetition recovers the registered selection.
 Use \code{action = "new"} for a later disjoint selection. When an original cut
 ID is returned, pass it to \code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}} with
 a separate destination. Synthetic cuts can be reopened using their handoff digest.
+A settled nonempty operation supplies \code{operation$result_reference} and
+\code{operation$usage_reference}. Both name the same cut, which includes results
+and usage through the saved operation. Use its \code{cut_id} to publish that cut.
 }
 \examples{
 # With a saved synthetic comparative Decisions reference:
@@ -73,6 +76,12 @@ if (exists("decisions_reference", inherits = FALSE)) {
   }, logical(1)))) {
     retried <- retry_pairwise_decisions(decisions_reference)
     retry_pairwise_decisions(decisions_reference, action = "resume")
+    outcome <- retry_pairwise_decisions(decisions_reference, action = "outcome")
+    if (!is.null(outcome$operation$result_reference)) {
+      publish_pairwise_decisions_result_cut(reference = decisions_reference,
+        cut_id = outcome$operation$result_reference$cut_id,
+        destination = tempfile("decisions-outcome-"))
+    }
   }
 }
 }

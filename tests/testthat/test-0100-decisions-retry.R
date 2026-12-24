@@ -39,3 +39,30 @@ test_that("saved Decisions comparison selectors preserve occurrences and stay of
   expect_error(retry_pairwise_decisions("saved", inspect = TRUE, action = "new"), "default retry")
   expect_error(retry_pairwise_decisions("saved", selection = "001", action = "resume"), "use a selector only")
 })
+
+test_that("ordinary and bound Decisions discovery share the caller deadline", {
+  clock <- 0
+  ordinary <- TRUE
+  deadline_seen <- NULL
+  delay <- function(..., execution_deadline) {
+    deadline_seen <<- execution_deadline
+    clock <<- 2
+    pairwise_check_execution_deadline(execution_deadline)
+  }
+  local_mocked_bindings(
+    pairwise_elapsed_clock = function() clock,
+    pairwise_has_ordinary_decisions_reference = function(...) ordinary,
+    pairwise_read_ordinary_decisions = function(...) list(run_id = "ordinary"),
+    pairwise_decisions_read_run_ref = function(...) list(run_id = "bound"),
+    pairwise_ordinary_decisions_backend = delay,
+    pairwise_decisions_run_backend = delay,
+    run_backend_process = function(...) stop("The expired deadline reached the backend.")
+  )
+  for (kind in c(TRUE, FALSE)) {
+    ordinary <- kind
+    clock <- 0
+    expect_error(retry_pairwise_decisions("saved", action = "outcome", timeout = 0.3),
+                 class = "pairwisellm_execution_deadline")
+    expect_identical(deadline_seen$at, 0.3)
+  }
+})
