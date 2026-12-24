@@ -186,7 +186,11 @@ resume_original_pairwise_live <- function(reference, executable, progress, max_n
   if (!length(credentials)) pairwise_config_error("credentials", "configure the original provider account in this R session")
   credential <- function(name) if (name %in% names(credentials)) credentials[[name]]
   if (!is.null(report)) report("Waiting for provider requests and retained results")
-  result <- run_backend_process(
+  interruption_ref <- if (isTRUE(intent$managed_live_retry)) {
+    c(intent, list(source_manifest_sha256 = seal))
+  }
+  result <- pairwise_run_backend_operation(
+    interruption_ref,
     backend$executable, args, timeout = Inf, execution_deadline = deadline,
     openai_key = credential("OPENAI_API_KEY"),
     anthropic_key = credential("ANTHROPIC_API_KEY"),

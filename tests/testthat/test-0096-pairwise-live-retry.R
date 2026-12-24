@@ -84,3 +84,44 @@ test_that("invalid and original-only comparison retry requests cannot dispatch",
   expect_error(retry_pairwise_live("saved", operation_id = "id"), "only when reading an outcome")
   expect_error(retry_pairwise_live("saved", inspect = TRUE), "original continuation only")
 })
+
+test_that("discovery verifies a generative reference and its saved interruption offline", {
+  project <- withr::local_tempdir()
+  project <- normalizePath(project, winslash = "/")
+  store <- file.path(project, "study")
+  dir.create(store)
+  reference <- file.path(project, "comparison.json")
+  seal <- strrep("a", 64L)
+  intent <- list(run_id = "007", store = store, managed_live_retry = TRUE, mode = "bulk_live")
+  write_pairwise_wire(intent, reference)
+  write_pairwise_wire(list(), paste0(reference, ".config.json"))
+  write_pairwise_wire(list(), paste0(reference, ".seal.json"))
+  pairwise_record_run_interruption(c(intent, list(source_manifest_sha256 = seal)))
+  calls <- 0L
+  local_mocked_bindings(
+    pairwisellm_backend = function(...) list(executable = "fixture"),
+    pairwise_read_original_live = function(path) {
+      expect_identical(path, reference)
+      intent
+    },
+    pairwise_original_live_seal = function(...) seal,
+    pairwise_original_live_backend = function(...) list(executable = "fixture"),
+    pairwise_original_live_status = function(...) {
+      calls <<- calls + 1L
+      list(run_id = "007", run_status = "running", data = list(
+        planned_tasks = 1L, completed_tasks = 0L, unresolved_submissions = 0L))
+    },
+    run_backend_process = function(...) stop("Unexpected process.")
+  )
+  row <- list_pairwise_runs(project, backend = "fixture")
+  expect_identical(row$location, reference)
+  expect_identical(row$verification, "verified")
+  expect_identical(row$run_id, "007")
+  expect_true(row$interrupted)
+  expect_false(row$provider_outcome_unresolved)
+  expect_identical(calls, 1L)
+
+  seal <- NULL
+  expect_identical(list_pairwise_runs(project, backend = "fixture")$verification, "unverifiable")
+  expect_identical(calls, 1L)
+})

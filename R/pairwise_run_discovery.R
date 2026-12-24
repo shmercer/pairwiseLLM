@@ -20,6 +20,9 @@
 #'   levels below `path`, without following child directory links. An original
 #'   Batch store is identified by its `pairwise-batch.json` reference. Bound
 #'   Decisions references are identified through their saved preparation record.
+#'   A managed generative run is found through its reference, configuration
+#'   and saved seal. Use its verified location with [pairwise_live_status()]
+#'   or [retry_pairwise_live()].
 #'   Pass a verified Decisions reference location to [pairwise_decisions_status()].
 #'   If the verified location is a preparation record ending in `.prepare.json`,
 #'   remove that suffix and pass the reference path to
@@ -59,7 +62,8 @@ list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backe
     if (!is.null(report)) report("Verifying saved references", i - 1L, length(candidates))
     pairwise_saved_run_inspect(candidates[[i]], root, selected, automatic)
   })
-  result <- do.call(rbind, rows)
+  rows <- Filter(Negate(is.null), rows)
+  result <- if (length(rows)) do.call(rbind, rows) else pairwise_saved_run_row()[FALSE, ]
   verified <- which(result$verification == "verified")
   duplicates <- verified[duplicated(result[verified, c(".store", "run_id")])]
   result <- result[!seq_len(nrow(result)) %in% duplicates, names(result) != ".store", drop = FALSE]
@@ -98,7 +102,10 @@ pairwise_saved_run_locations <- function(root, progress = NULL) {
       candidates <<- c(candidates, directory)
       return(invisible(NULL))
     }
-    intents <- endsWith(entries, ".prepare.json") | pairwise_is_ordinary_decisions_reference(entries)
+    live_references <- intersect(sub("[.]seal[.]json$", "", entries[endsWith(entries, ".seal.json")]),
+                                 sub("[.]config[.]json$", "", entries[endsWith(entries, ".config.json")]))
+    intents <- endsWith(entries, ".prepare.json") | pairwise_is_ordinary_decisions_reference(entries) |
+      entries %in% live_references
     remaining <- 128L - length(candidates)
     candidates <<- c(candidates, utils::head(as.character(entries[intents]), remaining))
     if (sum(intents) > remaining) truncated <<- TRUE
@@ -131,7 +138,8 @@ pairwise_saved_run_row <- function(location = NA_character_, verification = "unv
 pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FALSE) {
   batch <- identical(basename(candidate), "pairwise-batch.json")
   ordinary <- pairwise_is_ordinary_decisions_reference(candidate)
-  location <- if (batch) dirname(candidate) else sub("\\.prepare\\.json$", "", candidate)
+  grouped <- endsWith(candidate, ".prepare.json")
+  location <- if (batch) dirname(candidate) else candidate
   if (file.access(pairwise_os_path(candidate), mode = 4L) != 0L || dir.exists(candidate)) {
     return(pairwise_saved_run_row(location, "unreadable", "Could not read the saved run record."))
   }
@@ -140,10 +148,14 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
     tryCatch(pairwise_decisions_read_manifest(path, limit = 8192L), error = function(e) NULL)
   }
   record <- read_record(candidate)
+  live <- !batch && isTRUE(record$managed_live_retry)
+  if (!batch && !ordinary && !grouped && !live) return(NULL)
+  if (grouped && !live) location <- sub("\\.prepare\\.json$", "", candidate)
   expected_kind <- if (batch) vapply(pairwise_native_batch_routes, `[[`, "", "kind") else
     if (ordinary) "pairwise_ordinary_decisions_run" else "pairwise_grouped_decisions_preparation"
-  if (!backend_json_object(record) || !pairwise_id(record[["kind"]]) ||
-      !record$kind %in% expected_kind || !pairwise_id(record[["run_id"]]) ||
+  if (!backend_json_object(record) ||
+      (!live && (!pairwise_id(record[["kind"]]) || !record$kind %in% expected_kind)) ||
+      !pairwise_id(record[["run_id"]]) ||
       !pairwise_string(record[["store"]])) {
     return(pairwise_saved_run_row(location, "invalid_record", "The saved run record is missing or invalid."))
   }
@@ -153,7 +165,7 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
     return(pairwise_saved_run_row(location, "location_mismatch",
       "This location does not match the original saved run store. Portable exports use their own reader."))
   }
-  if (ordinary && (!identical(record$schema_version, 2L) ||
+  if (ordinary && !live && (!identical(record$schema_version, 2L) ||
       !pairwise_decisions_record_exists(pairwise_ordinary_decisions_seal_path(list(reference = candidate))))) {
     row <- pairwise_saved_run_row(location, "unverifiable", paste(
       "This ordinary Decisions reference lacks a seal recorded before dispatch.",
@@ -171,6 +183,14 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
   result <- tryCatch({
     if (batch) {
       pairwise_saved_batch_status(store, backend, automatic)
+    } else if (live) {
+      intent <- pairwise_read_original_live(candidate)
+      seal <- pairwise_original_live_seal(intent)
+      if (is.null(seal)) pairwise_original_live_error("saved preparation seal")
+      checked <- pairwise_original_live_backend(console, intent)
+      report <- pairwise_original_live_status(intent, checked)
+      list(report = report, reference = c(intent, list(source_manifest_sha256 = seal)),
+           mode = intent$mode)
     } else if (ordinary) {
       intent <- pairwise_read_ordinary_decisions(candidate)
       seal <- pairwise_saved_ordinary_decisions_seal(intent)
@@ -203,7 +223,7 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
   row$completed_tasks <- count(data$completed_tasks)
   row$interrupted <- pairwise_saved_run_interrupted(result$reference)
   unresolved <- if (batch) data$batch[["unresolved_operations"]] else
-    data$submission_certainty[["unknown"]]
+    if (live) data$unresolved_submissions else data$submission_certainty[["unknown"]]
   row$provider_outcome_unresolved <- count(unresolved) > 0 ||
     isTRUE(data$gemini_cache_usage$unresolved_creates > 0L)
   row
