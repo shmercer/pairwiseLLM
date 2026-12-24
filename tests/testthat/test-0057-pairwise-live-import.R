@@ -182,6 +182,29 @@ test_that("live import can exhaust the caller's elapsed budget while verifying t
   expect_identical(commands, "results provenance")
 })
 
+test_that("live import does not deliver a page assembled after its deadline", {
+  folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+  cut <- p2_live_cut(folder)
+  now <- 100
+  delivered <- 0L
+  original_usage <- pairwise_request_usage
+  local_mocked_bindings(
+    pairwise_elapsed_clock = function() now,
+    check_installed_backend = function(executable, pin, execution_deadline) list(schemas = pin$schemas),
+    pairwise_batch_query = function(...) cut$query(...),
+    pairwise_request_usage = function(imported) {
+      usage <- original_usage(imported)
+      now <<- 103
+      usage
+    }
+  )
+  receive <- function(page) delivered <<- delivered + 1L
+  expect_error(import_pairwise_live_results(cut$pairs, cut$run_id, folder, cut$seal,
+                timeout = 3, on_chunk = receive, chunk_size = 1L, progress = FALSE),
+               class = "pairwisellm_execution_deadline")
+  expect_identical(delivered, 0L)
+})
+
 test_that("live pages and lean imports preserve scientific views and physical usage", {
   folder <- normalizePath(withr::local_tempdir(), winslash = "/")
   cut <- p2_live_cut(folder, mode = "bulk_live")

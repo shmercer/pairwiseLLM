@@ -131,7 +131,7 @@ pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_s
   if (!is.null(on_chunk)) {
     if (!is.null(progress_report)) progress_report("Assembling verified result pages")
     result <- pairwise_live_pages(pairs, schedule, crosswalk, membership, raw,
-                                  result_cache, provenance, on_chunk, chunk_size, on_rows)
+                                  result_cache, provenance, on_chunk, chunk_size, on_rows, deadline)
     pairwise_check_execution_deadline(deadline)
     if (!is.null(progress_report)) progress_report("Saved result pages verified")
     return(invisible(result))
@@ -196,7 +196,7 @@ pairwise_live_map <- function(pairs, schedule, crosswalk, attempts, raw, provena
 }
 
 pairwise_live_pages <- function(pairs, schedule, crosswalk, attempts, results, result_cache, provenance,
-                                on_chunk, chunk_size, on_rows) {
+                                on_chunk, chunk_size, on_rows, deadline) {
   # Use the schedule's positions to keep all attempts of a comparison
   # together, even when the physical rows and canonical results are shuffled.
   chunk_size <- as.double(chunk_size)
@@ -218,8 +218,9 @@ pairwise_live_pages <- function(pairs, schedule, crosswalk, attempts, results, r
     views <- pairwise_live_map(pairs[index, , drop = FALSE], schedule[index], crosswalk[index],
                                physical, raw, provenance)
     audit <- list(attempts = physical, results = views$result_audit)
-    on_chunk(list(scientific = views$scientific, model = views$model,
-      usage = pairwise_request_usage(list(provenance = provenance, audit = audit))))
+    usage <- pairwise_request_usage(list(provenance = provenance, audit = audit))
+    pairwise_check_execution_deadline(deadline)
+    on_chunk(list(scientific = views$scientific, model = views$model, usage = usage))
     provenance$incomplete_source <- provenance$incomplete_source ||
       !all(views$scientific$status %in% c("accepted", "tie"))
   }
