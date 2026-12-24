@@ -9,22 +9,24 @@ pairwise_saved_study_batch_role <- function(ref, pin) {
 
 pairwise_is_study_batch <- function(ref, pin) length(pairwise_saved_study_batch_role(ref, pin)) == 1L
 
-pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = NULL) {
+pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = NULL,
+                                         execution_deadline = NULL) {
   role <- if (is.null(ref)) pairwise_study_batch_role else pairwise_saved_study_batch_role(ref, pin)
   if (length(role) != 1L) pairwise_native_batch_error("the saved study Batch backend identity")
   if (is.null(ref)) {
     if (!pairwise_backend_explicit(executable)) {
-      executable <- pairwise_probe_current_managed_backend(executable, pin)$executable
+      executable <- pairwise_probe_current_managed_backend(executable, pin, execution_deadline)$executable
     }
     executable <- find_backend_executable(executable)
-    report <- probe_backend_identity(executable)
+    report <- probe_backend_identity(executable, execution_deadline = execution_deadline)
     roles <- c(pairwise_managed_backend_roles, role)
     matches <- roles[vapply(pin[roles], function(candidate) {
       !is.null(candidate) && identical(report$data[["package_payload_sha256"]], candidate$package_payload_sha256)
     }, logical(1L))]
     if (length(matches)) role <- matches[[1L]] else if (probe) return(NULL)
   }
-  pairwise_check_batch_backend_identity(executable, pin, role, "study-scale comparative Batch")
+  pairwise_check_batch_backend_identity(executable, pin, role, "study-scale comparative Batch",
+                                         execution_deadline = execution_deadline)
 }
 
 pairwise_study_output_cap <- function(settings) {
@@ -81,7 +83,8 @@ pairwise_study_batch_prepare <- function(backend, args, run_id, progress, member
   report
 }
 
-pairwise_study_batch_target <- function(ref, backend, offset = NULL) {
+pairwise_study_batch_target <- function(ref, backend, offset = NULL, execution_deadline = NULL) {
+  pairwise_check_execution_deadline(execution_deadline)
   args <- pairwise_native_batch_args(ref)
   if (!is.null(offset)) {
     offset <- pairwise_value(offset, "integer", "original_job_offset")
@@ -94,18 +97,20 @@ pairwise_study_batch_target <- function(ref, backend, offset = NULL) {
   timeout <- pairwise_study_local_timeout(manifest$batch_member_count)
   status <- pairwise_batch_query(backend, c("batch", "status"),
     c(args, if (!is.null(offset)) paste0("--original-job-offset=", offset)),
-    ref$run_id, pairwise_native_batch_error, timeout = timeout)
+    ref$run_id, pairwise_native_batch_error, timeout = timeout, execution_deadline = execution_deadline)
   if (!identical(status$data[["source_manifest_sha256"]], ref$source_manifest_sha256) ||
       !identical(pairwise_native_batch_directory(status, ref$store), directory)) {
     pairwise_native_batch_error("the preparation seal in the study Batch status")
   }
   pairwise_verify_native_batch_status(status, manifest)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, ref$run_id, directory,
-    ref$source_manifest_sha256, error = pairwise_native_batch_error, timeout = timeout)
+    ref$source_manifest_sha256, error = pairwise_native_batch_error, timeout = timeout,
+    execution_deadline = execution_deadline)
   links <- pairwise_batch_links(crosswalk, NULL, backend$schemas$batch_crosswalk,
     ref$source_manifest_sha256)
-  pairwise_verify_native_batch_crosswalk(crosswalk, manifest, ref)
+  pairwise_verify_native_batch_crosswalk(crosswalk, manifest, ref, execution_deadline)
   pairwise_verify_study_jobs(status, manifest, links, offset %||% 0L)
+  pairwise_check_execution_deadline(execution_deadline)
   list(args = args, directory = directory, manifest = manifest,
        status = list(reference = ref, run_status = status$run_status, data = status$data,
                      crosswalk = links))
@@ -158,43 +163,49 @@ pairwise_verify_study_jobs <- function(report, manifest, links, offset = 0L) {
        data$batch$accepted_jobs > length(accepted) + data$batch$jobs - n)) fail()
 }
 
-pairwise_batch_require_cache_support <- function(manifest, backend) {
+pairwise_batch_require_cache_support <- function(manifest, backend, execution_deadline = NULL) {
   if (identical(manifest$execution[["cache_policy"]], "explicit") &&
       !pairwise_ordinary_cache_feature(manifest$generation$provider, "batch") %in%
-        pairwise_ordinary_backend_features(backend)) {
+        pairwise_ordinary_backend_features(backend, execution_deadline)) {
     pairwise_config_error("reference", "The installed backend cannot execute this explicit-cache Batch route.")
+  }
+}
+
+pairwise_validate_batch_deadline <- function(seconds) {
+  if (!is.null(seconds) && (!pairwise_number(seconds) || seconds <= 0 || seconds > 86400)) {
+    pairwise_config_error("deadline_seconds", "supply a positive pass deadline of at most 86,400 seconds")
   }
 }
 
 pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
                                           wait_seconds = NULL, poll_interval_seconds = 30,
                                           deadline_seconds = NULL, max_result_rows = NULL,
-                                          advance_waves = FALSE, original_only = FALSE, progress = NULL) {
+                                          advance_waves = FALSE, original_only = FALSE, progress = NULL,
+                                          execution_deadline = NULL) {
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
-  checked <- pairwise_study_batch_backend(executable, read_backend_pin(), ref = ref)
+  checked <- pairwise_study_batch_backend(executable, read_backend_pin(), ref = ref,
+                                          execution_deadline = execution_deadline)
   backend <- checked$backend
   stream <- pairwise_batch_progress_enabled(progress, backend$executable,
                                              managed = !is.null(backend$managed))
   progress_report <- pairwise_operation_progress(progress, "Batch")
   if (!is.null(progress_report)) progress_report("Checking the saved run and original jobs")
-  target <- pairwise_study_batch_target(ref, backend)
+  target <- pairwise_study_batch_target(ref, backend, execution_deadline = execution_deadline)
   manifest <- target$manifest
-  pairwise_batch_require_cache_support(manifest, backend)
+  pairwise_batch_require_cache_support(manifest, backend, execution_deadline)
   provider <- manifest$generation$provider
   if (!is.null(pairs)) pairwise_batch_verify_schedule(manifest, pairwise_batch_schedule(pairs))
   if (original_only && provider != "anthropic") {
     pairwise_config_error("original_only", "use an Anthropic Messages study Batch reference")
   }
   if (advance_waves && is.null(wait_seconds)) pairwise_config_error("advance_waves", "supply wait_seconds")
-  if (!is.null(deadline_seconds) && (!pairwise_number(deadline_seconds) ||
-      deadline_seconds <= 0 || deadline_seconds > 86400)) {
-    pairwise_config_error("deadline_seconds", "supply a positive pass deadline of at most 86,400 seconds")
-  }
+  pairwise_validate_batch_deadline(deadline_seconds)
   if (!is.null(progress_report)) progress_report(switch(action, submit = "Submitting eligible original jobs",
     resume = "Continuing eligible original jobs", collect = "Collecting original jobs"))
   config <- if (!is.null(backend$managed) && identical(manifest$capture, "minimal")) {
     paste0("--config=", file.path(ref$store, "pairwise-batch-config.json"))
   }
+  deadline_seconds <- pairwise_check_execution_deadline(execution_deadline) %||% deadline_seconds
   args <- c("batch", action, target$args, config,
     if (provider == "gemini") paste0("--gemini-developer-seal=", ref$source_manifest_sha256),
     if (original_only) "--original-only",
@@ -207,6 +218,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   timeout <- max(if (!is.null(backend$managed)) 3600 else 60,
                  (wait_seconds %||% deadline_seconds %||% 30) + 30)
   lost <- function(e) {
+    if (inherits(e, "pairwisellm_execution_deadline") && identical(e$process_started, FALSE)) stop(e)
     stop(errorCondition(
       "The Batch response is unavailable. Inspect or recover the saved run before continuing.",
       class = "pairwisellm_batch_study_response_lost", reference = ref, action = action))
@@ -217,11 +229,16 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
     anthropic_wave = provider == "anthropic",
     gemini_env = if (provider == "gemini") pairwise_gemini_batch_env(),
     stderr_callback = if (stream && action == "collect") pairwise_batch_progress_reader(progress_report),
-    wait_callback = if (!is.null(progress_report)) function() progress_report()),
+    wait_callback = if (!is.null(progress_report)) function() progress_report(),
+    execution_deadline = execution_deadline),
     pairwisellm_backend_process_error = lost)
   command <- paste("batch", action)
-  report <- tryCatch(pairwise_native_batch_control(process, command, ref, target,
-    study = TRUE, original_only = original_only), pairwisellm_invalid_backend_control = lost)
+  report <- tryCatch({
+    reply <- pairwise_native_batch_control(process, command, ref, target,
+      study = TRUE, original_only = original_only)
+    pairwise_check_execution_deadline(execution_deadline, process_started = TRUE)
+    reply
+  }, pairwisellm_invalid_backend_control = lost, pairwisellm_execution_deadline = lost)
   data <- report$data
   if (!is.null(progress_report)) pairwise_report_unresolved_gemini_cache(data$gemini_cache_usage)
   result <- list(reference = ref, exit_status = process$status, status = report$status,

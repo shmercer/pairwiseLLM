@@ -772,7 +772,7 @@ pairwise_verify_native_batch_status <- function(report, manifest) {
   }
 }
 
-pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
+pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha, execution_deadline = NULL) {
   initial <- Filter(function(row) identical(row$attempt_number, 1L), data$rows)
   sources <- Filter(function(x) backend_json_object(x) && identical(x[["role"]], "pair"),
                     manifest$sources)
@@ -797,6 +797,7 @@ pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
   on.exit(close(con))
   writeBin(charToRaw("["), con)
   for (start in seq.int(1L, n, by = 256L)) {
+    pairwise_check_execution_deadline(execution_deadline)
     page <- initial[sorted[seq.int(start, min(start + 255L, n))]]
     encoded <- vapply(page, encode_row, "", USE.NAMES = FALSE)
     writeBin(charToRaw(paste0(if (start > 1L) ",", paste(encoded, collapse = ","))), con)
@@ -806,8 +807,8 @@ pairwise_native_batch_initial_sha <- function(data, manifest, schedule_sha) {
   paste0(openssl::sha256(con))
 }
 
-pairwise_verify_native_batch_crosswalk <- function(data, manifest, ref) {
-  if (!identical(pairwise_native_batch_initial_sha(data, manifest, ref$schedule_sha256),
+pairwise_verify_native_batch_crosswalk <- function(data, manifest, ref, execution_deadline = NULL) {
+  if (!identical(pairwise_native_batch_initial_sha(data, manifest, ref$schedule_sha256, execution_deadline),
                  ref$crosswalk_sha256)) {
     pairwise_native_batch_error("the sealed schedule and crosswalk")
   }

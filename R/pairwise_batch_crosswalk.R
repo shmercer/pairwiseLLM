@@ -6,13 +6,13 @@ pairwise_batch_crosswalk_fields <- c(
 pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal,
                                           audit_manifest = NULL,
                                           error = pairwise_batch_import_error,
-                                          destination = NULL, timeout = 30) {
+                                          destination = NULL, timeout = 30, execution_deadline = NULL) {
   fail <- function() error("sealed schedule and crosswalk file")
   args <- c(args, "--file")
   if (!is.null(audit_manifest)) args <- c(args, paste0("--bundle-id=", audit_manifest$bundle_id))
   if (!is.null(destination)) args <- c(args, paste0("--destination=", destination))
   report <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id, error,
-                                 timeout = timeout)
+                                 timeout = timeout, execution_deadline = execution_deadline)
   data <- report$data
   schemas <- backend$schemas
   pairwise_check_batch_crosswalk_descriptor(data, seal, fail,
@@ -23,14 +23,16 @@ pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal
     pairwise_verify_batch_crosswalk_audit(data, directory, audit_manifest, fail)
   }
   pairwise_batch_crosswalk_rows(data, destination %||% directory,
-                                 report$artifacts[["crosswalk"]], schemas, fail)
+                                 report$artifacts[["crosswalk"]], schemas, fail, execution_deadline)
 }
 
-pairwise_batch_crosswalk_rows <- function(data, directory, reported, schemas, fail) {
+pairwise_batch_crosswalk_rows <- function(data, directory, reported, schemas, fail,
+                                          execution_deadline = NULL) {
   artifact <- data$file
   path <- paste0(directory, "/", artifact$relative_path)
   if (!pairwise_string(reported) || !identical(pairwise_path(reported, "crosswalk"), path)) fail()
-  rows <- pairwise_read_batch_crosswalk(path, artifact, data$row_count, fail)
+  rows <- pairwise_read_batch_crosswalk(path, artifact, data$row_count, fail,
+                                        execution_deadline = execution_deadline)
   list(crosswalk_version = schemas$batch_crosswalk, presentation_version = data$presentation_version,
        source_manifest_sha256 = data$source_manifest_sha256, rows = rows, descriptor = data, path = path)
 }
@@ -92,7 +94,7 @@ pairwise_batch_json_same <- function(x, y) {
 }
 
 pairwise_read_batch_crosswalk <- function(path, artifact, row_count, fail, project = identity,
-                                          archive = FALSE) {
+                                          archive = FALSE, execution_deadline = NULL) {
   os_path <- pairwise_os_path(path)
   if (!archive) {
     resolved <- tryCatch(normalizePath(os_path, winslash = "/", mustWork = TRUE),
@@ -111,6 +113,7 @@ pairwise_read_batch_crosswalk <- function(path, artifact, row_count, fail, proje
   newlines <- 0
   last <- as.raw(10L)
   while (remaining > 0) {
+    pairwise_check_execution_deadline(execution_deadline)
     bytes <- readBin(input, "raw", n = min(remaining, 256L * 1024L))
     if (!length(bytes) || any(bytes == as.raw(0L) | bytes == as.raw(13L))) fail()
     if (remaining == artifact$byte_length &&
@@ -130,6 +133,7 @@ pairwise_read_batch_crosswalk <- function(path, artifact, row_count, fail, proje
   fields <- pairwise_batch_crosswalk_fields
   page_rows <- if (archive) 1L else 256L
   while (offset < row_count) {
+    pairwise_check_execution_deadline(execution_deadline)
     lines <- readLines(snapshot, n = page_rows, encoding = "UTF-8")
     if (!length(lines) || any(!validUTF8(lines))) fail()
     page <- lapply(lines, function(line) {

@@ -130,6 +130,13 @@ check_gemini_cache <- function(mode) {
                 is.null(prepared$data$gemini_cache_usage))
       saveRDS(prepared$reference, reference)
       preview <- preview_pairwise(spec, "p01", prepared = TRUE)$data
+      expired <- tryCatch(submit_pairwise_batch(prepared$reference, pairs = pairs, progress = FALSE,
+        deadline_seconds = 0.001), error = identity)
+      stopifnot(inherits(expired, "pairwisellm_backend_timeout"),
+                identical(expired$reference, prepared$reference))
+      untouched <- pairwise_batch_status(prepared$reference)$data
+      stopifnot(untouched$batch$accepted_jobs == 0L, untouched$batch$unresolved_operations == 0L,
+                is.null(untouched$gemini_cache_usage))
     } else {
       stopifnot(dir.create(store, mode = "0700"))
       prepared <- prepare_pairwise_live(spec, run_id, store, reference, progress = TRUE)
@@ -144,7 +151,9 @@ check_gemini_cache <- function(mode) {
   } else if (phase == "execute") {
     if (batch) {
       saved <- readRDS(reference)
-      submit_pairwise_batch(saved, pairs = pairs, progress = TRUE)
+      submitted <- submit_pairwise_batch(saved, pairs = pairs, progress = TRUE, deadline_seconds = 120)
+      stopifnot(identical(submitted$status, "ok"), submitted$data$batch$accepted_jobs == 2L)
+      check_resource(submitted$data)
       complete <- collect_pairwise_batch(saved, pairs = pairs, wait_seconds = 60,
         poll_interval_seconds = 1, advance_waves = TRUE, progress = TRUE)
       stopifnot(complete$data$batch$accepted_jobs == 2L, complete$data$batch$missing_members == 0L,

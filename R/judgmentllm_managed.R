@@ -3,10 +3,11 @@ pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_stud
 pairwise_managed_backend_roles <- c(pairwise_current_managed_roles, "managed_study_backend_package_f",
                                    "managed_study_backend_package_e")
 
-pairwise_ordinary_backend_features <- function(backend) {
+pairwise_ordinary_backend_features <- function(backend, execution_deadline = NULL) {
   if (is.null(backend$managed) ||
       !identical(backend$ordinary_capability_contract_version, 1L)) return(character())
-  process <- run_backend_process(backend$executable, c("capabilities", "--json"), timeout = 5)
+  process <- run_backend_process(backend$executable, c("capabilities", "--json"), timeout = 5,
+                                 execution_deadline = execution_deadline)
   if (!identical(process$status, 0L)) return(character())
   report <- tryCatch(parse_backend_control(process$stdout, "capabilities"),
                      pairwisellm_invalid_backend_control = function(e) NULL)

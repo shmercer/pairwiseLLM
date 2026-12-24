@@ -141,6 +141,12 @@ collect_pairwise_batch(batch$reference, pairs = batch$schedule,
                        advance_waves = TRUE)
 ```
 
+For a managed Gemini Developer Batch preparation, pass
+`deadline_seconds = 30 * 60` to `submit_pairwise_batch()` for a 30-minute
+budget. It includes verifying the saved reference and waiting for the
+submission reply. If the reply is unavailable, check the same saved run for
+accepted or uncertain work before continuing.
+
 After a stop, timeout or pending reply, keep the same reference. Check the
 local status for accepted jobs, queued work and uncertainty. A bounded wait
 can leave accepted results to collect. Resume or collect from that reference
