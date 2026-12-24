@@ -20,110 +20,83 @@ retry_pairwise_batch(
 )
 }
 \arguments{
-\item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}.
-Newly prepared managed Batch runs support verified OpenAI Responses
-and Anthropic Messages member expirations and Gemini Developer code 14
-for explicit retry or opt-in automatic retry. Verified Anthropic server
-errors and Gemini Developer code 13 require an explicit retry. Older
-Gemini Developer seals retain original execution, recovery and inspection.
-For historical runs, use
-\code{backend_pin = "openai_comparative_partitioned_retry"},
-\code{"openai_comparative_portable_retry"}, \code{"openai_comparative_wave_retry"},
-\code{"openai_comparative_retry_wait"}, \code{"openai_comparative_expanded_waves"},
-\code{"anthropic_comparative_partitioned_retry"}, \code{"anthropic_comparative_portable_retry"},
-\code{"anthropic_comparative_wave_wait"}, \code{"anthropic_comparative_retry_wait"},
-\code{"anthropic_comparative_retry_wait_274"}, \code{"anthropic_comparative_expiration_retry"},
-or \code{"anthropic_comparative_large_input_retry"}.}
+\item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}.}
 
-\item{result_cut}{Optional for a retry-capable managed run. For the historical
-interface, supply the saved original cut from \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} or
-\code{\link[=verify_pairwise_batch_result_cut]{verify_pairwise_batch_result_cut()}}.
-Inspection can use an original partial cut. A study cut without the
-evidence required by the original route reports unavailable eligibility.
-Dispatch requires an original cut saved after all jobs settle. Use this
-same cut for recovery.}
+\item{result_cut}{Original named cut for historical Batch. Leave unset for
+ordinary managed retry. Use it to reopen exact results with
+\code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}.}
 
-\item{pair_uids}{Optional distinct occurrence IDs from the original schedule
-(\code{pairs$pair_uid}). Omit to retry all currently eligible original requests.
-Supply only eligible occurrences for a selected retry. Omit for inspection.
-The large-input #276 retry pin requires an explicit selection for dispatch.
-With a JudgmentLLM #265, #266, #272, #273, #274 or #276 portable retry pin, an explicit selection can
-contain up to 16,384 occurrences, subject to the run's sealed limits.
-The shared study wheel uses the sealed original member count as the
-explicit selector ceiling.}
+\item{pair_uids}{Character vector of distinct original schedule occurrence
+IDs. Preserve the original orientation. If a physical request contains
+several occurrences, supply all of them. Omit to select all eligible
+original requests.}
 
-\item{inspect}{Set to \code{TRUE} for credential-free, read-only inspection.}
+\item{inspect}{Read eligibility offline. Omit selection IDs for inspection.}
 
-\item{executable}{Installed JudgmentLLM console for the saved pin in the compatibility
-record, or the reviewed #279 console for timed continuation of a larger
-#276 retry. With \code{NULL}, use discovery in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+\item{executable}{Installed JudgmentLLM console. With \code{NULL}, use normal
+\code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery.}
 
-\item{timeout}{Positive subprocess timeout in seconds, applied to each
-inspection page or dispatch invocation. \code{NULL} uses the operation's
-default deadline and allows extra time after a requested backend wait.}
+\item{timeout}{Positive subprocess deadline in seconds. If omitted, a
+bounded wait allows additional time for startup and reporting.}
 
-\item{create_proof}{Optional saved original Anthropic proof from submission
-or \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}} for a single-job run. If omitted,
-recover it locally. For a partitioned Anthropic run, omit this argument.
-JudgmentLLM verifies the original receipts and supplies their joint proof.}
+\item{create_proof}{Saved original Anthropic create proof for historical
+single-job recovery. Leave unset for ordinary managed Batch.}
 
-\item{wait_seconds}{Optional positive overall wait of at most 86,400
-seconds. Continue a registered multi-job OpenAI Responses retry with
-JudgmentLLM #272 or #274, or a registered multi-job Anthropic Messages retry
-on Pop!_OS with JudgmentLLM #273 or #274. With #279, continue an explicitly
-selected retry registered by #276 as one follow-up job on an original
-wave seal above 4 MiB per job. Omit for inspection and initial registration.
-On study runs, supply a wait on the first call or on an identical saved
-selection to continue and collect its authorized follow-ups.}
+\item{wait_seconds}{Optional positive wait of up to 86,400 seconds for
+provider continuation. Omit for offline reads.}
 
-\item{progress}{Show inspection and execution progress. \code{NULL} follows interactive R.}
+\item{progress}{Show progress. \code{NULL} follows interactive R.}
 
-\item{action}{On a retry-capable managed run, use \code{retry} for the first
-selection, \code{new} for a different disjoint selection, \code{resume} to continue
-saved work, or \code{outcome} to read its current disposition offline.}
+\item{action}{Use \code{"retry"} for the first selection or to revisit an
+identical selection, \code{"new"} for a later disjoint selection, \code{"resume"}
+for the active operation, and \code{"outcome"} for the saved current disposition.
+Omit selection IDs for \code{"resume"} and \code{"outcome"}.}
 
-\item{page_size}{Between 1 and 256 verified physical requests per managed
-inspection page.}
+\item{page_size}{Between 1 and 256 physical requests per inspection page.}
 
-\item{cursor}{A continuation returned by the previous managed inspection
-page. Start again if the saved evidence changes.}
+\item{cursor}{A continuation from the prior inspection page. Start again
+if the evidence changes or the cursor expires.}
 }
 \value{
-For a retry-capable managed run, inspection returns a list with
-separate scientific and physical counts, verified dispositions, group
-membership and the next cursor when available. Explicit work returns the
-run control response. Offline outcome reads include the saved operation
-disposition and observed usage counters. For a historical run, inspection returns one row per original occurrence with the criterion,
-original job and attempt identities, and the backend eligibility reason.
-\code{dispatch_ready} marks eligible rows in a cut with complete original job,
-source and member evidence. JudgmentLLM still verifies current settlement, the
-original account and available capacity before forwarding. Anthropic
-inspection reports \code{original_source_unverified} for expirations whose
-result source or completion cannot be verified.
-Dispatch returns \code{reference}, \code{result_cut}, \code{retry_backend}, \code{retry_id},
-\code{exit_status}, \code{status}, \code{run_status} and the backend's \code{data}, including
-selected, retried and successful request counts and any create receipt.
-With either partitioned retry pin, returns \code{next_action} and the known
-run-wide \code{unresolved_operations} count. An exit status of 3 can include
-a receipt for the latest verified acceptance while other jobs remain.
-When the selection spans several jobs, \code{data$retry_shard_ids} lists them
-in order and the accepted and successful request counts are cumulative.
-With \code{wait_seconds}, \code{status = "ok"} means the selection has verified
-terminal collection. A partial response can include all create receipts
-while results are still pending. Terminal collection can include failures.
-Study dispatch can return \code{cumulative_cut} for original and retry attempts.
-An empty eligible set returns \code{status = "no_eligible"} without dispatch.
+Managed inspection returns \code{total}, \code{eligible_explicit},
+\code{eligible_automatic}, \code{automatic_retry}, \code{reasons}, \code{groups}, and
+\code{next_cursor}. Run-wide counts repeat on each page. Rows match group
+membership by \code{request_uid}. Retry actions return the run control
+response with \code{data$retry_operation} when an operation exists.
 }
 \description{
 Inspect or retry eligible comparative Batch failures
 }
 \details{
-Study inspection uses bounded UID-file queries on the same saved
-cut for OpenAI and Anthropic. Gemini candidate inspection uses the pinned
-console's bounded control reply. The backend verifies cut-bound failure evidence and checks current
-restrictions such as a registered retry. Pages can observe changes in
-those restrictions. Dispatch verifies current eligibility under backend
-ownership before starting work.
+Use the consolidated backend for new ordinary managed Batch runs.
+Retry is explicit by default. Opt in at preparation with
+\code{automatic_retry = TRUE} to allow verified OpenAI Responses and Anthropic
+Messages expirations or Gemini Developer terminal code 14 on advancing
+resume or wait. Typed eligible Anthropic server errors and Gemini
+Developer code 13 require explicit retry. Both paths share one extra
+physical attempt per original request.
+
+Start from the settled original. Keep the original store, selection and
+configured account. One operation can be active at a time. Repeating a
+saved selection reuses its operation, including a saved all-eligible
+selection. Status, inspection and outcome read local evidence. Ordinary
+collection can read accepted jobs without forwarding a retry.
+
+Use \code{data$retry_operation$disposition} to distinguish pending and settled.
+Pending may already include accepted jobs. Settlement can include failed
+requests. Review \code{uncertain_requests}, \code{fenced_requests},
+\code{unknown_usage_requests}, and any cache accounting. Unreported usage and
+actual charges remain missing. Preserve the store after uncertain
+acceptance and reconcile the saved operation.
+See the advanced Batch vignette for a worked lifecycle.
+}
+\section{Historical Batch compatibility}{
+
+Older Gemini Developer seals support original collection and recovery and
+candidate inspection. Historical OpenAI and Anthropic references use their
+recorded \code{backend_pin}, original named cut, and original configured account.
+Refer to the recorded pin and compatibility manifest for the historical
+portable selector limits.
 
 Use the ordinary Linux Luna or Terra Responses route and original
 \code{OPENAI_API_KEY} for dispatch. Keep the original store, configuration and
@@ -187,7 +160,9 @@ Supply the original create proof for single-job collection and omit
 \code{advance_waves} when collecting follow-ups for a partitioned run.
 Publish and save a new cut for the combined evidence.
 }
+
 \seealso{
+\code{\link[=list_pairwise_runs]{list_pairwise_runs()}}, \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
 \code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}}, \code{\link[=pairwise_request_usage]{pairwise_request_usage()}}
 
 Other native comparative Batch:

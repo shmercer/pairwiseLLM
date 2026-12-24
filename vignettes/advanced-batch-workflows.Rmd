@@ -18,34 +18,91 @@ knitr::opts_chunk$set(
 ```
 
 
-## Retry from a saved ordinary managed reference
+## Prepare and recover an ordinary managed Batch
 
-Keep the saved comparative reference and stable `pair_uid`s. Verify eligible
-groups before selecting a subset. Supply every occurrence of a selected
-physical request. An all-eligible selection can omit `pair_uids`.
+Use `prepare_pairwise_batch()` with the consolidated JudgmentLLM backend
+for a new native Batch study. The installed example defines preparation,
+retry, and result export for OpenAI Responses, Anthropic Messages and Gemini
+Developer. Copy it to a private local RStudio project and run each section
+when ready.
 
-```{r, eval=FALSE, purl=FALSE}
-saved <- readRDS("prepared.rds")
-eligibility <- retry_pairwise_batch(saved$reference, inspect = TRUE)
-retry_pairwise_batch(saved$reference, pair_uids = selected_pair_uids)
-retry_pairwise_batch(saved$reference, action = "outcome")
-collected <- collect_pairwise_batch(saved$reference)
-import_pairwise_batch_results(saved$pairs, reference = saved$reference,
-                              result_cut = collected$result_cut)
+```{r managed-native-batch-example, eval=FALSE}
+example <- system.file("examples", "study-handoff", "native-batch.R",
+                       package = "pairwiseLLM", mustWork = TRUE)
+script <- "native-batch.R"
+if (!file.exists(script)) stopifnot(file.copy(example, script))
+source(script)
+saved <- prepare_native_comparisons("writing-study")
 ```
 
-Automatic retry is off by default. To opt in, pass `automatic_retry = TRUE`
-at preparation. An advancing resume or wait can then retry verified OpenAI
-or Anthropic member expiration and Gemini Developer terminal code 14.
-Typed eligible Anthropic server errors and Gemini code 13 require explicit
-selection. The two modes share a single extra attempt per original request.
+Keep the saved `prepared.rds`, store, and original schedule together.
+`list_pairwise_runs()` finds the store and its run ID. Reopen
+`prepared.rds` with `readRDS()` for the actual reference and schedule.
+Submit via `submit_pairwise_batch()`. Use `pairwise_batch_status()`,
+`resume_pairwise_batch()`, and `collect_pairwise_batch()` with the same
+reference to settle all original jobs and keep their named result cut.
 
-Repeat the same selection to recover its saved operation. Use
-`action = "new"` for a different disjoint selection after the active one
-settles. Use `action = "resume"` to continue under the original credential
-and `action = "outcome"` to read the saved disposition offline.
+The example uses `pair_uids` to select an original occurrence. Preserve
+repetitions and forward and reverse occurrences using their distinct IDs.
+Current ordinary comparative preparation schedules independent occurrences.
+If inspection lists several occurrences in a physical group, supply every
+listed ID together. Large selections are ordinary R character vectors.
+Omit the selector to register all eligible original requests at that time.
 
-## Overview
+Inspect only after the original jobs settle. The first page reports the saved
+`automatic_retry` policy, the run-wide counts in `total`, `eligible_explicit`,
+`eligible_automatic` and `reasons`, and the rows on that page in `groups`,
+`requests` or `candidates`. Match rows by `request_uid`. The default page holds
+up to 128 physical requests. The example follows `next_cursor` until it is
+`NULL`. If evidence changes or the cursor expires, discard the pages and
+restart inspection. You can retry all eligible requests without paging.
+
+Only a verified eligible original can receive a retry. Explicit retry and
+automatic retry share one additional physical attempt per original. The
+default is explicit retry. With `automatic_retry = TRUE` at preparation,
+an advancing resume or wait may also retry verified OpenAI Responses or
+Anthropic Messages member expirations and Gemini Developer code 14. Typed
+eligible Anthropic `server_error` and Gemini Developer code 13 require
+explicit retry. Status, inspection and outcome open local evidence.
+Plain collection reads accepted provider jobs without submitting retry jobs.
+Explicit retry, retry resume and advancing calls may incur charges.
+
+A pending operation may already have all its jobs accepted. Resume the
+active operation using the original credential. A settled operation can
+include failed requests. Keep the original store and saved identities after
+uncertain acceptance and continue recovery of that operation. If the
+original credential is unavailable, restore it before remote continuation.
+If another selection is active, finish or reconcile it before starting a
+disjoint selection. If a retry slot is used, reopen the saved operation.
+Unsettled originals still need original collection or advancement. If no
+requests are eligible, continue analysis from the saved cut. Use complete
+group membership when the backend reports an incomplete selection.
+
+The outcome separates `accepted_requests`, `unsent_requests`,
+`failed_requests`, `uncertain_requests`, and `fenced_requests`.
+`unknown_usage_requests` counts accepted work without reported usage.
+Unavailable counters and actual charges stay missing. With Gemini named
+caching, `cache_resources` describes operation-specific resources and
+`reused_cache_resources` and `unused_cache_resources` describe their
+relationships to the operation. Use named result cuts for run-wide usage
+and count each physical attempt once.
+
+Repeat the same saved selector to recover its operation, even after a
+later operation. Resume the active operation without IDs.
+`action = "outcome"` opens the current disposition offline. Use
+`action = "new"` for a later disjoint selection after settlement.
+Keep the original and cumulative result cuts separately. The example
+imports each cut with the saved schedule to compare coverage, scientific
+results, and physical-attempt usage offline.
+
+## Historical Batch pipelines and multi-batch helpers
+
+The provider pipelines and `llm_*_multi_batches()` below use provider job
+registries and their existing recovery functions. These helpers do not
+create the managed reference from `prepare_pairwise_batch()` required for
+the retry workflow above.
+
+### Overview
 
 This vignette demonstrates how to use **pairwiseLLM** for **Batch API workflows** (server-side
 batching), which are distinct from the live API calls described in the
@@ -74,7 +131,7 @@ Vertex AI Gemini API is intentionally excluded here. In this series,
 Vertex is supported on the live path only via `backend = "vertex"` with
 `VERTEX_API_KEY`, and generic batch wrappers reject Vertex explicitly.
 
-> **Recommended approach:** For *multiple* batches (e.g., templates × providers × models × forward/reverse), use:
+> For *multiple historical pipeline* batches (e.g., templates × providers × models × forward/reverse), use:
 > 
 > - `llm_submit_pairs_multi_batch()` to **split + submit** jobs (no polling; writes an optional registry CSV)
 > - `llm_resume_multi_batches()` to **poll + download + parse** results (can resume from a registry on disk)
@@ -110,7 +167,7 @@ For prompt evaluation and positional-bias diagnostics, see the companion vignett
 
 * [Prompt Template Positional Bias Testing](https://shmercer.github.io/pairwiseLLM/articles/prompt-template-bias.html)
 
-## Setup and API Keys
+### Setup and API Keys
 
 ```{r setup, message=FALSE}
 library(pairwiseLLM)
@@ -140,7 +197,7 @@ Check which are set:
 check_llm_api_keys()
 ```
 
-## Example Data and Prompt Template
+### Example Data and Prompt Template
 
 We use the built-in writing samples and a single trait (`overall_quality`).
 
@@ -189,7 +246,7 @@ get_pairs_for_direction <- function(direction = c("forward", "reverse")) {
 }
 ```
 
-## First batch: submit once, then resume
+### First batch: submit once, then resume
 
 Start with one provider and the `pairs_forward`, `td`, and `tmpl` objects created
 above. This example creates one remote batch and a local job registry. Use a new
@@ -228,7 +285,7 @@ a returned table alone does not establish that every requested comparison succee
 For a simpler single-provider pipeline without multi-job registry management, see
 `llm_submit_pairs_batch()` and `llm_download_batch_results()`.
 
-## OpenAI storage, output limits, and error files
+### OpenAI storage, output limits, and error files
 
 OpenAI Batch accepts `store = TRUE` or `FALSE` on both endpoints. Omitted or
 `NULL` values preserve provider defaults: Responses are stored for later API
@@ -270,7 +327,7 @@ in `batch$errors`. The pipeline's `poll = TRUE` path still expects an output fil
 the separate steps above also handle errors-only batches. See the
 [OpenAI Batch guide](https://developers.openai.com/api/docs/guides/batch).
 
-## OpenAI Batch prompt caching and costs
+### OpenAI Batch prompt caching and costs
 
 For verified GPT-5.6 and later model IDs, new package-built Batch requests
 turn off implicit caching by default. Both endpoints receive exactly
@@ -358,7 +415,7 @@ untouched. Separately authored W-series builders need their own explicit
 code audit, authorized package repin where applicable, and JSONL preflight;
 updating this package does not update those builders.
 
-## Designing the Batch Grid
+### Designing the Batch Grid
 
 Suppose we want to test several prompt templates across:
 
@@ -428,7 +485,7 @@ templates_tbl <- tibble::tibble(
 templates_tbl
 ```
 
-## Submitting Many Batches with the Multi‑Batch Helpers
+### Submitting Many Batches with the Multi‑Batch Helpers
 
 The key idea is:
 
@@ -436,7 +493,7 @@ The key idea is:
 - Each run writes its files into its own subdirectory (so file names never collide)
 - Within each run you can still split into multiple segments using `batch_size` or `n_segments`
 
-### Create a run plan and output directory
+#### Create a run plan and output directory
 
 ```{r, eval=FALSE}
 out_root <- "dev-output/advanced-multi-batch"
@@ -455,7 +512,7 @@ run_plan <- tidyr::crossing(
 run_plan |> dplyr::select(run_id, template_id, provider, model, thinking, direction, run_dir)
 ```
 
-### Submit all runs (no polling)
+#### Submit all runs (no polling)
 
 Below we submit each run using `llm_submit_pairs_multi_batch()`. This returns a `jobs` list and writes a `jobs_registry.csv` under each run directory (because `write_registry = TRUE`).
 
@@ -542,7 +599,7 @@ At this point, each run directory contains:
 
 You can safely stop R or restart your machine after submission.
 
-## Polling, Downloading, and Parsing (Resumable)
+### Polling, Downloading, and Parsing (Resumable)
 
 To poll all runs, read the manifest and call `llm_resume_multi_batches()` for each `run_dir`. If you restart R, you can resume **without** keeping the `jobs` objects in memory by setting `jobs = NULL` and pointing to `output_dir` (the function will load `jobs_registry.csv`).
 
@@ -568,7 +625,7 @@ poll_one_run <- function(run_dir) {
 polled <- purrr::map(manifest$run_dir, poll_one_run)
 ```
 
-### Building a single merged results table (all runs)
+#### Building a single merged results table (all runs)
 
 Each element of `polled` contains a `combined` tibble for that run (i.e., all segments bound together). We can attach run metadata (template/provider/model/thinking/direction) and then bind all runs into one master table.
 
@@ -598,7 +655,7 @@ readr::write_csv(combined_all, combined_path)
 combined_path
 ```
 
-## Resuming After Interruption
+### Resuming After Interruption
 
 Resuming jobs is possible:
 
@@ -623,7 +680,7 @@ unfinished_dirs <- manifest$run_dir[vapply(manifest$run_dir, needs_poll, logical
 polled <- purrr::map(unfinished_dirs, poll_one_run)
 ```
 
-## Next Steps
+### Next Steps
 
 Once you have per-run results CSVs (e.g., one per template × model × thinking × direction), you can:
 

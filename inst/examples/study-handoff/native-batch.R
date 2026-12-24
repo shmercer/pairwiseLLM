@@ -2,7 +2,8 @@
 prepare_native_comparisons <- function(folder, provider = c("openai", "anthropic", "gemini"),
                                        max_job_requests = NULL, max_job_input_bytes = NULL,
                                        cache_policy = c("off", "explicit"),
-                                       full_criteria = FALSE, concurrency = NULL) {
+                                       full_criteria = FALSE, concurrency = NULL,
+                                       automatic_retry = FALSE) {
   cache_policy <- match.arg(cache_policy)
   cache_breakpoints <- if (cache_policy == "explicit") list(list(after = "output_instructions"))
   provider <- match.arg(provider)
@@ -71,7 +72,8 @@ prepare_native_comparisons <- function(folder, provider = c("openai", "anthropic
   plan <- pairwiseLLM::plan_pairwise(spec)
   preview <- pairwiseLLM::preview_pairwise(spec, pairs$pair_uid[[1L]], prepared = TRUE)
   run <- pairwiseLLM::prepare_pairwise_batch(spec, pairs, "writing-study", path("store"),
-    max_job_requests = max_job_requests, max_job_input_bytes = max_job_input_bytes)
+    max_job_requests = max_job_requests, max_job_input_bytes = max_job_input_bytes,
+    automatic_retry = automatic_retry)
   saved <- list(reference = run$reference, pairs = pairs, plan = plan,
                 preview = preview, cache_policy = cache_policy)
   saveRDS(saved, path("prepared.rds"))
@@ -99,4 +101,94 @@ export_native_comparisons <- function(saved, cut, folder, original_cut = NULL) {
 reopen_native_comparisons <- function(folder, reference_file = paste0(folder, "-archive-reference.rds")) {
   saved <- readRDS(reference_file)
   pairwiseLLM::replay_pairwise_batch_results(folder, saved$manifest_sha256)
+}
+
+
+# Complete inspection for the original saved reference. If a cursor expires
+# or evidence changes, run this from the first page again.
+comparison_retry_groups <- function(reference) {
+  first <- pairwiseLLM::retry_pairwise_batch(reference, inspect = TRUE)
+  if (!isTRUE(first$dispatch_qualified)) stop("Use the recovery guide for the saved Batch seal.")
+  print(first[c("automatic_retry", "total", "eligible_explicit", "reasons")])
+  page <- first
+  groups <- list()
+  repeat {
+    eligible <- c(
+      Filter(function(row) row$reason %in% c("verified_expiration", "verified_server_error"),
+             page$requests),
+      page$candidates
+    )
+    ids <- vapply(eligible, function(row) row$request_uid, character(1L))
+    groups <- c(groups, Filter(function(group) group$request_uid %in% ids, page$groups))
+    if (is.null(page$next_cursor)) return(groups)
+    page <- pairwiseLLM::retry_pairwise_batch(reference, inspect = TRUE, cursor = page$next_cursor)
+  }
+}
+
+# In a private project, run these sections individually. Retry and resume
+# require the original configured account and can incur charges.
+if (FALSE) {
+  library(pairwiseLLM)
+  list_pairwise_runs(".")
+  folder <- "writing-study"
+  saved <- readRDS(file.path(folder, "prepared.rds"))
+  reference <- saved$reference
+  pairwise_batch_status(reference)
+  original <- collect_pairwise_batch(reference, advance_waves = FALSE)$result_cut
+  stopifnot(!is.null(original))
+  saveRDS(original, file.path(folder, "original-cut.rds"))
+
+  groups <- comparison_retry_groups(reference)
+  # Select every occurrence in one physical group. Use pair_uids <- NULL
+  # to choose all eligible requests. Save the choice before forwarding.
+  stopifnot(length(groups) > 0L)
+  pair_uids <- unlist(groups[[1L]]$pair_uids)
+  stopifnot(all(pair_uids %in% saved$pairs$pair_uid))
+  saveRDS(list(pair_uids = pair_uids), file.path(folder, "retry-choice.rds"))
+  retry_pairwise_batch(reference, pair_uids = pair_uids)
+}
+
+if (FALSE) {
+  library(pairwiseLLM)
+  folder <- "writing-study"
+  saved <- readRDS(file.path(folder, "prepared.rds"))
+  reference <- saved$reference
+  choice <- readRDS(file.path(folder, "retry-choice.rds"))
+  retry_pairwise_batch(reference, pair_uids = choice$pair_uids)
+  outcome <- retry_pairwise_batch(reference, action = "outcome")$data$retry_operation
+  if (identical(outcome$disposition, "pending")) {
+    retry_pairwise_batch(reference, action = "resume", wait_seconds = 120)
+    outcome <- retry_pairwise_batch(reference, action = "outcome")$data$retry_operation
+  }
+  print(outcome)
+  # Repeat resume while pending and recoverable. Preserve any uncertain send.
+  stopifnot(identical(outcome$disposition, "settled"))
+  cumulative <- collect_pairwise_batch(reference, advance_waves = FALSE)$result_cut
+  stopifnot(!is.null(cumulative))
+  saveRDS(cumulative, file.path(folder, "cumulative-cut.rds"))
+}
+
+if (FALSE) {
+  library(pairwiseLLM)
+  folder <- "writing-study"
+  saved <- readRDS(file.path(folder, "prepared.rds"))
+  reference <- saved$reference
+  original <- readRDS(file.path(folder, "original-cut.rds"))
+  cumulative <- readRDS(file.path(folder, "cumulative-cut.rds"))
+  before <- import_pairwise_batch_results(saved$pairs, reference = reference, result_cut = original)
+  after <- import_pairwise_batch_results(saved$pairs, reference = reference, result_cut = cumulative)
+  pairwise_batch_coverage(saved$pairs, before)
+  pairwise_batch_coverage(saved$pairs, after)
+  pairwise_request_usage(after)
+
+  # Review any later disjoint group before using new. Preserve the earlier cuts.
+  later <- comparison_retry_groups(reference)
+  previously <- readRDS(file.path(folder, "retry-choice.rds"))$pair_uids
+  if (!is.null(previously) && length(later)) {
+    next_uids <- unlist(later[[1L]]$pair_uids)
+    stopifnot(!any(next_uids %in% previously))
+    saveRDS(list(pair_uids = next_uids), file.path(folder, "later-retry-choice.rds"))
+    retry_pairwise_batch(reference, pair_uids = next_uids, action = "new")
+    # If the reply is lost, repeat new with the same saved IDs.
+  }
 }
