@@ -122,6 +122,8 @@ reference:
       - sample_reverse_pairs
       - randomize_pair_order
       - alternate_pair_order
+      - make_pairwise_batch_schedule
+      - make_pairwise_decisions_design
   - title: "Choose a trait and prepare prompts"
     contents:
       - trait_description
@@ -140,12 +142,16 @@ reference:
       - write_pairwise_responses
       - pairwise_template
       - validate_pairwise
+      - list_pairwise_runs
       - prepare_pairwise_batch
+      - inspect_pairwise_batch
       - submit_pairwise_batch
       - recover_pairwise_batch_receipt
       - collect_pairwise_batch
       - resume_pairwise_batch
       - retry_pairwise_batch
+      - prepare_pairwise_live
+      - retry_pairwise_live
       - import_pairwise_live_results
       - import_pairwise_batch_results
       - pairwise_batch_coverage
@@ -158,6 +164,7 @@ reference:
       - write_pairwise_decisions_schedule
       - write_pairwise_decisions_run_ref
       - prepare_pairwise_decisions_run
+      - run_pairwise_decisions
       - replay_pairwise_batch_results
   - title: "Collect comparisons"
     desc: "Use the generic helpers first. Cost estimation runs a paid pilot; see [provider controls and recovery](../articles/provider-controls-and-recovery.html)."

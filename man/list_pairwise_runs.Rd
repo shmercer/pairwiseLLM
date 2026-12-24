@@ -38,6 +38,9 @@ retry, or select a run. It visits at most 2,048 directories up to four
 levels below \code{path}, without following child directory links. An original
 Batch store is identified by its \code{pairwise-batch.json} reference. Bound
 Decisions references are identified through their saved preparation record.
+A managed generative run is found through its reference, configuration
+and saved seal. Use its verified location with \code{\link[=pairwise_live_status]{pairwise_live_status()}}
+or \code{\link[=retry_pairwise_live]{retry_pairwise_live()}}.
 Pass a verified Decisions reference location to \code{\link[=pairwise_decisions_status]{pairwise_decisions_status()}}.
 If the verified location is a preparation record ending in \code{.prepare.json},
 remove that suffix and pass the reference path to

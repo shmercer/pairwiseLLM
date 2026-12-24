@@ -16,7 +16,8 @@ prepare_pairwise_live(
   reference,
   executable = NULL,
   timeout = NULL,
-  progress = NULL
+  progress = NULL,
+  automatic_retry = FALSE
 )
 
 run_pairwise_live(
@@ -27,7 +28,8 @@ run_pairwise_live(
   executable = NULL,
   progress = NULL,
   timeout = NULL,
-  max_new_requests = NULL
+  max_new_requests = NULL,
+  automatic_retry = FALSE
 )
 
 pairwise_live_status(reference, executable = NULL)
@@ -50,7 +52,8 @@ read_pairwise_live_run(
   on_chunk = NULL,
   chunk_size = 1024L,
   timeout = NULL,
-  progress = NULL
+  progress = NULL,
+  view = c("cumulative", "original")
 )
 }
 \arguments{
@@ -59,7 +62,7 @@ an explicit \code{"live"} or \code{"bulk_live"} mode and an authored fixed sched
 
 \item{run_id}{A new character run ID.}
 
-\item{store}{The explicitly selected local V3 store directory.}
+\item{store}{The original local store. For a new managed store, use a private empty directory.}
 
 \item{reference}{Path to a new run reference file, or to the saved reference
 when inspecting or continuing. Keep its configuration and seal beside it.}
@@ -73,6 +76,8 @@ are part of the call. Omit it for no overall deadline.}
 \item{progress}{\code{NULL} shows progress in interactive R. \code{TRUE} enables it
 in scripts and \code{FALSE} suppresses progress.}
 
+\item{automatic_retry}{Opt in to supported managed automatic retry. The default is off.}
+
 \item{max_new_requests}{Optional positive integer. Admit at most that many
 new original physical requests during this invocation.}
 
@@ -83,6 +88,8 @@ new original physical requests during this invocation.}
 \item{include_audit, on_chunk, chunk_size}{Reopening options passed to
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}}. Use a callback to receive result and
 usage pages in original schedule order.}
+
+\item{view}{Read the original or cumulative verified cut for a managed run.}
 }
 \value{
 Preparation, execution and status return the verified backend

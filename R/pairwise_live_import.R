@@ -61,7 +61,7 @@ import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_s
 
 pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_sha256,
                                          backend, include_audit, on_chunk, chunk_size,
-                                         progress, deadline) {
+                                         progress, deadline, view = NULL, saved_route = NULL) {
   progress_report <- pairwise_operation_progress(progress, "Comparisons")
   heartbeat <- if (!is.null(progress_report)) function() progress_report()
   on_rows <- function(done, total) {
@@ -88,11 +88,13 @@ pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_s
   force(backend)
   pairwise_check_execution_deadline(deadline)
   if (!is.null(progress_report)) progress_report("Reading verified run provenance")
-  reply <- pairwise_batch_query(backend, c("results", "provenance"), args, run_id,
+  reply <- pairwise_batch_query(backend, c("results", "provenance"),
+    c(args, if (!is.null(view)) paste0("--view=", view)), run_id,
     pairwise_live_import_error, timeout = Inf, wait_callback = heartbeat,
     execution_deadline = deadline)
   bundle <- pairwise_live_bundle(reply, backend$schemas, store, source_manifest_sha256)
   manifest <- bundle$manifest
+  if (!is.null(view) && !identical(manifest$view, view)) pairwise_live_import_error("requested result view")
   mode <- bundle$mode
   preparation <- pairwise_batch_source_manifest(bundle$run_directory, run_id,
                                                 source_manifest_sha256, mode)$manifest
@@ -118,7 +120,7 @@ pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_s
   if (!is.null(result_cache)) on.exit(close(result_cache))
   raw <- pairwise_live_results(export, bundle, membership, backend$schemas$normalized_result,
                                keep_records, result_cache, on_rows)
-  route <- pairwise_live_prepared_route(preparation, bundle$run_directory)
+  route <- pairwise_live_prepared_route(preparation, bundle$run_directory) %||% saved_route
   provenance <- list(
     backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
     store = store, run_id = run_id, mode = mode, schedule_sha256 = schedule_sha,
