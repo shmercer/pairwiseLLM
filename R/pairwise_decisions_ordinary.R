@@ -265,11 +265,12 @@ pairwise_read_ordinary_decisions <- function(reference, portable = FALSE) {
   intent
 }
 
-pairwise_ordinary_decisions_status <- function(intent, backend, seal = NULL) {
+pairwise_ordinary_decisions_status <- function(intent, backend, seal = NULL, execution_deadline = NULL) {
   if (!pairwise_sha256(seal)) pairwise_ordinary_decisions_unverified()
   fail <- function() stop(errorCondition("Could not verify the saved original seal and ordinary Decisions preparation.",
                                          class = "pairwisellm_unverified_decisions_run"))
-  report <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
+  report <- pairwise_decisions_run_query(backend, intent, c("runs", "status"),
+                                        execution_deadline = execution_deadline)
   saved <- report$data$saved_run
   sealed <- identical(intent$schema_version, 2L)
   continuation <- if (sealed) "start" else "resume"
