@@ -483,16 +483,42 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
 }
 
 #' @rdname prepare_pairwise_batch
-#' @details Call `stop_pairwise_batch()` in a second session to irreversibly
-#'   stop local scheduling. Earlier accepted jobs can still finish.
-#'   `data$cancel_pass` reports the selected targets, additional work and verified outcomes.
-#'   `cancel_pairwise_batch()` explicitly requests provider cancellation for
-#'   the verified jobs currently known to the original managed Batch run.
-#'   Use the original credential. If the run is busy, stop locally and wait
-#'   for the executor to drain before requesting cancellation. If subsequent
-#'   collection discovers another job, cancel again explicitly. Use
-#'   [collect_pairwise_batch()] to keep available results, including late
-#'   successes. Gemini Developer Batch supports local stop and collection.
+#' @details Call `stop_pairwise_batch()` in a second R session to irreversibly
+#'   stop local scheduling. The stop needs no provider credential and sends no
+#'   provider request. Work admitted before the stop can still settle.
+#'   Ctrl+C or a timeout interrupts the current call without itself recording
+#'   a durable stop. Inspect the original saved reference to see what committed.
+#'
+#'   `cancel_pairwise_batch()` uses the original credential to explicitly request
+#'   provider cancellation of verified accepted jobs on managed OpenAI Responses
+#'   and Anthropic Messages native Batch. Saving a valid cancellation snapshot
+#'   durably stops local scheduling. A busy executor or unsupported route
+#'   refuses the request without queuing it. For a busy run, stop locally and
+#'   wait for the executor to drain before requesting cancellation. Gemini
+#'   Developer Batch supports local stop and original collection. Its remote
+#'   cancellation is unavailable.
+#'
+#'   `data$cancel_pass` reports this invocation's checked set of targets.
+#'
+#'   - `selected` counts the jobs in the snapshot, up to 128.
+#'     `additional_eligible` is true if another eligible job was detected beyond
+#'     the snapshot. A false value still allows selected targets to be unfinished.
+#'   - `unattempted` counts selected jobs whose checks did not start.
+#'     `read_failed` counts jobs whose provider status could not be verified.
+#'     `refused_before_forward` counts jobs with a checked refusal before any
+#'     cancellation send. `budget_exhausted` reports that the invocation reached
+#'     its execution budget during the pass.
+#'   - `skipped_terminal` and `skipped_cancel_pending` count jobs already observed
+#'     as terminal or already being cancelled, respectively.
+#'   - `acknowledged` counts jobs whose cancellation request the provider acknowledged.
+#'     Check the job's later status to establish its terminal outcome.
+#'     `unknown` counts requests with unverified outcomes after possible sends.
+#'     These unresolved intents are never resent.
+#'
+#'   A fresh explicit cancellation can address jobs left untouched, status
+#'   reads that failed, or newly verified eligible jobs. Collection can recover
+#'   late successful results from the original accepted jobs.
+#'   See [collect_pairwise_batch()] to publish and reopen a named cut.
 #' @export
 stop_pairwise_batch <- function(reference, executable = NULL) {
   pairwise_batch_execution_control(reference, executable, "stop")
