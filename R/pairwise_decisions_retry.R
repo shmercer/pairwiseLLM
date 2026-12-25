@@ -3,7 +3,8 @@
 #' @param reference Path to the original managed Decisions run reference.
 #' @param selection Character vector of exact saved occurrence IDs. Include
 #'   every occurrence in a selected physical group. Omit the selector for all
-#'   eligible groups. An empty vector selects no groups.
+#'   eligible groups. An explicit empty selector (`character()`) dispatches
+#'   nothing.
 #' @param executable Optional trusted JudgmentLLM console.
 #' @param inspect Logical. Inspect eligibility and group membership offline.
 #' @param timeout Optional elapsed time limit in seconds.
@@ -27,23 +28,42 @@
 #' @examples
 #' # With a saved synthetic comparative Decisions reference:
 #' if (exists("decisions_reference", inherits = FALSE)) {
-#'   page <- retry_pairwise_decisions(decisions_reference, inspect = TRUE,
-#'                                    page_size = 1L)
-#'   if (!is.null(page$cursor)) {
-#'     next_page <- retry_pairwise_decisions(decisions_reference, inspect = TRUE,
-#'                                           cursor = page$cursor)
-#'   }
-#'   retry_pairwise_decisions(decisions_reference, action = "outcome")
-#'   if (any(vapply(page$requests, function(group) {
-#'     identical(group$disposition$reason, "eligible_terminal")
-#'   }, logical(1)))) {
-#'     retried <- retry_pairwise_decisions(decisions_reference)
-#'     retry_pairwise_decisions(decisions_reference, action = "resume")
-#'     outcome <- retry_pairwise_decisions(decisions_reference, action = "outcome")
-#'     if (!is.null(outcome$operation$result_reference)) {
-#'       publish_pairwise_decisions_result_cut(reference = decisions_reference,
-#'         cut_id = outcome$operation$result_reference$cut_id,
-#'         destination = tempfile("decisions-outcome-"))
+#'   first_page <- retry_pairwise_decisions(decisions_reference, inspect = TRUE, page_size = 1L)
+#'   eligible_groups <- first_page$counts$eligible_terminal$physical
+#'   if (is.null(eligible_groups)) eligible_groups <- 0L
+#'
+#'   # FALSE retries all eligible groups. TRUE searches for one eligible group.
+#'   retry_one_group <- FALSE
+#'   if (eligible_groups > 0L) {
+#'     retried <- if (retry_one_group) {
+#'       page <- first_page
+#'       repeat {
+#'         eligible <- Filter(function(group) {
+#'           identical(group$disposition$reason, "eligible_terminal")
+#'         }, page$requests)
+#'         if (length(eligible) || is.null(page$cursor)) break
+#'         page <- retry_pairwise_decisions(decisions_reference, inspect = TRUE,
+#'                                          page_size = 1L, cursor = page$cursor)
+#'       }
+#'       if (length(eligible)) {
+#'         # Supply every saved member of this physical group.
+#'         members <- eligible[[1L]]$members
+#'         selection <- vapply(members, `[[`, character(1), "pair_uid")
+#'         retry_pairwise_decisions(decisions_reference, selection = selection)
+#'       }
+#'     } else {
+#'       # Omitting selection retries all eligible groups across all pages.
+#'       retry_pairwise_decisions(decisions_reference)
+#'     }
+#'     if (!is.null(retried)) {
+#'       # Use action = "resume" to continue an interrupted selection.
+#'       outcome <- retry_pairwise_decisions(decisions_reference, action = "outcome",
+#'                                           operation_id = retried$operation$operation_id)
+#'       if (!is.null(outcome$operation$result_reference)) {
+#'         publish_pairwise_decisions_result_cut(reference = decisions_reference,
+#'           cut_id = outcome$operation$result_reference$cut_id,
+#'           destination = tempfile("decisions-outcome-"))
+#'       }
 #'     }
 #'   }
 #' }
