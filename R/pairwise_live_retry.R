@@ -80,6 +80,13 @@ retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
                                 inspect = FALSE, timeout = NULL, progress = NULL,
                                 action = "retry", selection_file = NULL,
                                 page_size = 256L, cursor = NULL, operation_id = NULL) {
+  pairwise_saved_retry(reference, selection, executable, inspect, timeout, progress, action,
+                       selection_file, page_size, cursor, operation_id, decisions = FALSE)
+}
+
+pairwise_saved_retry <- function(reference, selection, executable, inspect, timeout, progress,
+                                 action, selection_file, page_size, cursor, operation_id,
+                                 decisions) {
   deadline <- pairwise_execution_deadline(timeout, reference)
   inspect <- pairwise_value(inspect, "logical", "inspect")
   if (!pairwise_string(action) || !action %in% c("retry", "new", "resume", "outcome")) {
@@ -107,33 +114,57 @@ retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
     pairwise_config_error("selection", "choose occurrence IDs or a selector file")
   }
   if (!is.null(selection)) {
-    if (!is.character(selection) || !length(selection)) {
+    if (!is.character(selection) || (!decisions && !length(selection))) {
       pairwise_config_error("selection", "supply a character vector of occurrence IDs")
     }
     staged <- tempfile("pairwise-live-retry-", fileext = ".jsonl")
     on.exit(unlink(staged), add = TRUE)
-    jsonlite::stream_out(data.frame(pair_uid = selection), file(staged), verbose = FALSE)
+    if (length(selection)) {
+      jsonlite::stream_out(data.frame(pair_uid = selection), file(staged), verbose = FALSE)
+    } else file.create(staged)
     selection_file <- staged
   }
   pairwise_check_execution_deadline(deadline)
-  intent <- pairwise_read_original_live(reference)
-  if (!isTRUE(intent$managed_live_retry)) {
-    pairwise_config_error("reference", "this saved run supports original continuation only")
-  }
-  backend <- pairwise_original_live_backend(executable, intent, deadline)
   report <- pairwise_operation_progress(progress, "Comparison retry")
-  pairwise_original_live_status(intent, backend, deadline, report)
-  args <- c("runs", "live-retry", pairwise_native_batch_args(intent), "--json",
+  if (decisions) {
+    if (pairwise_has_ordinary_decisions_reference(reference)) {
+      intent <- pairwise_read_ordinary_decisions(reference)
+      backend <- pairwise_ordinary_decisions_backend(executable, intent,
+                                                       execution_deadline = deadline)$backend
+      seal <- pairwise_saved_ordinary_decisions_seal(intent)
+      pairwise_ordinary_decisions_status(intent, backend, seal, execution_deadline = deadline)
+    } else {
+      intent <- pairwise_decisions_read_run_ref(reference)
+      backend <- pairwise_decisions_run_backend(intent, executable, execution_deadline = deadline)
+      pairwise_decisions_run_target(intent, backend, execution_deadline = deadline)
+    }
+    if (is.null(backend$managed)) {
+      pairwise_config_error("reference", "use the original managed Decisions comparison reference")
+    }
+    operation <- "retry-decisions"
+  } else {
+    intent <- pairwise_read_original_live(reference)
+    if (!isTRUE(intent$managed_live_retry)) {
+      pairwise_config_error("reference", "this saved run supports original continuation only")
+    }
+    backend <- pairwise_original_live_backend(executable, intent, deadline)
+    pairwise_original_live_status(intent, backend, deadline, report)
+    operation <- "live-retry"
+  }
+  args <- c("runs", operation, pairwise_native_batch_args(intent), "--json",
             if (inspect) c("--inspect", "--page-size", as.character(page_size)) else paste0("--action=", action),
             if (!is.null(cursor)) c("--cursor", cursor),
             if (!is.null(operation_id)) c("--operation-id", operation_id),
             if (!is.null(selection_file)) c("--selection-file", path.expand(selection_file)))
-  pairwise_check_execution_deadline(deadline)
+  remaining <- pairwise_check_execution_deadline(deadline)
+  if (decisions && !is.null(remaining)) {
+    args <- c(args, "--deadline-seconds", pairwise_encode_json(remaining))
+  }
   credential <- function(name) {
     key <- Sys.getenv(name, unset = NA_character_)
     if (!is.na(key) && nzchar(trimws(key))) key
   }
-  configured <- !inspect && !identical(action, "outcome")
+  configured <- !decisions && !inspect && !identical(action, "outcome")
   openai <- if (configured && identical(intent$provider, "openai")) credential("OPENAI_API_KEY")
   anthropic <- if (configured && identical(intent$provider, "anthropic")) credential("ANTHROPIC_API_KEY")
   gemini <- if (configured && identical(intent$provider, "gemini")) {
@@ -147,10 +178,11 @@ retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
     managed_live_retry = configured,
     wait_callback = if (!is.null(report)) function() report()
   )
-  reply <- parse_backend_control(result$stdout, "runs live-retry")
+  command <- paste("runs", operation)
+  reply <- parse_backend_control(result$stdout, command)
   if (!identical(result$status, 0L) || !identical(reply$status, "ok") ||
       !identical(reply$run_id, intent$run_id)) {
-    pairwise_backend_command_error("runs live-retry", result$status, reply$error$category)
+    pairwise_backend_command_error(command, result$status, reply$error$category)
   }
   reply$data
 }

@@ -220,9 +220,11 @@ pairwise_ordinary_decisions_unverified <- function() {
     class = "pairwisellm_decisions_original_seal_required"))
 }
 
-pairwise_ordinary_decisions_backend <- function(executable, intent = NULL) {
+pairwise_ordinary_decisions_backend <- function(executable, intent = NULL,
+                                                execution_deadline = NULL) {
   pin <- read_backend_pin()
-  if (is.null(intent)) return(pairwise_study_batch_backend(executable, pin))
+  if (is.null(intent)) return(pairwise_study_batch_backend(
+    executable, pin, execution_deadline = execution_deadline))
   roles <- intersect(pairwise_study_batch_roles, names(pin))
   matches <- roles[vapply(pin[roles], function(build) {
     !is.null(build$decisions_snapshot_version) &&
@@ -231,7 +233,8 @@ pairwise_ordinary_decisions_backend <- function(executable, intent = NULL) {
   if (length(matches) != 1L) {
     pairwise_decisions_run_error("the ordinary Decisions backend identity")
   }
-  pairwise_check_batch_backend_identity(executable, pin, matches, "ordinary comparative Decisions")
+  pairwise_check_batch_backend_identity(executable, pin, matches, "ordinary comparative Decisions",
+                                        execution_deadline = execution_deadline)
 }
 
 pairwise_is_ordinary_decisions_reference <- function(path) {
@@ -265,11 +268,12 @@ pairwise_read_ordinary_decisions <- function(reference, portable = FALSE) {
   intent
 }
 
-pairwise_ordinary_decisions_status <- function(intent, backend, seal = NULL) {
+pairwise_ordinary_decisions_status <- function(intent, backend, seal = NULL, execution_deadline = NULL) {
   if (!pairwise_sha256(seal)) pairwise_ordinary_decisions_unverified()
   fail <- function() stop(errorCondition("Could not verify the saved original seal and ordinary Decisions preparation.",
                                          class = "pairwisellm_unverified_decisions_run"))
-  report <- pairwise_decisions_run_query(backend, intent, c("runs", "status"))
+  report <- pairwise_decisions_run_query(backend, intent, c("runs", "status"),
+                                        execution_deadline = execution_deadline)
   saved <- report$data$saved_run
   sealed <- identical(intent$schema_version, 2L)
   continuation <- if (sealed) "start" else "resume"

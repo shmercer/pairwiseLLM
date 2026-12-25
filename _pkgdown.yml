@@ -152,6 +152,7 @@ reference:
       - retry_pairwise_batch
       - prepare_pairwise_live
       - retry_pairwise_live
+      - retry_pairwise_decisions
       - import_pairwise_live_results
       - import_pairwise_batch_results
       - pairwise_batch_coverage
