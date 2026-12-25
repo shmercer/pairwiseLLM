@@ -3,6 +3,8 @@
 \name{prepare_pairwise_batch}
 \alias{prepare_pairwise_batch}
 \alias{pairwise_batch_status}
+\alias{stop_pairwise_batch}
+\alias{cancel_pairwise_batch}
 \title{Prepare and inspect a native comparative Batch locally}
 \usage{
 prepare_pairwise_batch(
@@ -34,6 +36,15 @@ prepare_pairwise_batch(
 )
 
 pairwise_batch_status(reference, executable = NULL, original_job_offset = NULL)
+
+stop_pairwise_batch(reference, executable = NULL)
+
+cancel_pairwise_batch(
+  reference,
+  executable = NULL,
+  timeout = NULL,
+  progress = NULL
+)
 }
 \arguments{
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for RunSpec V3 with mode \code{"batch_native"}.
@@ -171,6 +182,8 @@ ordinary managed native Batch run. Defaults to \code{FALSE}.}
 
 \item{original_job_offset}{Optional study Batch job ordinal for the next
 status page. Use the cursor from the previous response's capacity summary.}
+
+\item{timeout}{Optional elapsed cancellation deadline in seconds.}
 }
 \value{
 A list with the versioned \code{reference}, the backend's \code{run_status}
@@ -241,6 +254,45 @@ Pass the retained reference's run ID, store and manifest seal with the
 original R schedule to \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}. Preparation and
 status use offline public CLI commands and provide evidence of local
 preparation only.
+
+Call \code{stop_pairwise_batch()} in a second R session to irreversibly
+stop local scheduling. The stop needs no provider credential and sends no
+provider request. Work admitted before the stop can still settle.
+Ctrl+C or a timeout interrupts the current call without itself recording
+a durable stop. Inspect the original saved reference to see what committed.
+
+\code{cancel_pairwise_batch()} uses the original credential to explicitly request
+provider cancellation of verified accepted jobs on managed OpenAI Responses
+and Anthropic Messages native Batch. Saving a valid cancellation snapshot
+durably stops local scheduling. A busy executor or unsupported route
+refuses the request without queuing it. For a busy run, stop locally and
+wait for the executor to drain before requesting cancellation. Gemini
+Developer Batch supports local stop and original collection. Its remote
+cancellation is unavailable.
+
+\code{data$cancel_pass} reports this invocation's checked set of targets.
+\itemize{
+\item \code{selected} counts the jobs in the snapshot, up to 128.
+\code{additional_eligible} is true if another eligible job was detected beyond
+the snapshot. A false value still allows selected targets to be unfinished.
+\item \code{unattempted} counts selected jobs for which no cancellation was sent
+before the budget ended, including jobs whose status was already checked.
+\code{read_failed} counts jobs whose provider status could not be verified.
+\code{refused_before_forward} counts jobs with a checked refusal before any
+cancellation send. \code{budget_exhausted} reports that the invocation reached
+its execution budget during the pass.
+\item \code{skipped_terminal} and \code{skipped_cancel_pending} count jobs already observed
+as terminal or already being cancelled, respectively.
+\item \code{acknowledged} counts jobs whose cancellation request the provider acknowledged.
+Check the job's later status to establish its terminal outcome.
+\code{unknown} counts requests with unverified outcomes after possible sends.
+These unresolved intents are never resent.
+}
+
+A fresh explicit cancellation can address jobs left untouched, status
+reads that failed, or newly verified eligible jobs. Collection can recover
+late successful results from the original accepted jobs.
+See \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} to publish and reopen a named cut.
 }
 \seealso{
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}

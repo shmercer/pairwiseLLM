@@ -75,6 +75,8 @@
 #' combined <- read_pairwise_live_run("comparison.json", pairs, view = "cumulative")
 #' pairwise_request_usage(combined)
 #' }
+#' @seealso [read_pairwise_live_run()], [pairwise_live_status()]
+#' @family saved generative comparisons
 #' @export
 retry_pairwise_live <- function(reference, selection = NULL, executable = NULL,
                                 inspect = FALSE, timeout = NULL, progress = NULL,

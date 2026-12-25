@@ -35,6 +35,8 @@
 #'   preparation reference and result-cut files can be reopened explicitly.
 #'   Moved or copied executable stores may fail original verification. Use
 #'   [replay_pairwise_batch_results()] for supported portable research exports.
+#' @seealso [recover_pairwise_decisions_preparation()], [inspect_pairwise_batch()]
+#' @family saved comparative runs
 #' @export
 list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backend = NULL,
                                progress = NULL) {

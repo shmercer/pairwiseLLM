@@ -149,8 +149,11 @@ reference:
       - recover_pairwise_batch_receipt
       - collect_pairwise_batch
       - resume_pairwise_batch
+      - stop_pairwise_batch
+      - cancel_pairwise_batch
       - retry_pairwise_batch
       - prepare_pairwise_live
+      - stop_pairwise_live_run
       - retry_pairwise_live
       - retry_pairwise_decisions
       - import_pairwise_live_results

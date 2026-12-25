@@ -35,6 +35,8 @@ Each supplied pair has its own identity. Rows follow the supplied
 pair order, then repetition, base before reversal, then criterion order.
 }
 \seealso{
+\code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
+
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
 \code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}},

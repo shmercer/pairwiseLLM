@@ -231,3 +231,68 @@ eligible[eligible$dispatch_ready %in% TRUE, ]
 # After selecting eligible IDs, pass them explicitly.
 # retry_pairwise_batch(batch$reference, cut, pair_uids = c("002"))
 ```
+
+### Stop and collect
+
+Call `stop_pairwise_live_run(reference)` or `stop_pairwise_batch(reference)`
+from a second R session to stop local scheduling on the saved run. The stop
+is permanent and needs no provider credential or traffic. Work admitted
+before the stop can still settle. Ctrl+C or a timeout interrupts a call
+without itself recording a durable stop. Inspect the original saved
+reference to see what committed.
+
+On managed OpenAI Responses and Anthropic Messages native Batch,
+`cancel_pairwise_batch(reference)` uses the original credential to request
+cancellation of a checked set of accepted jobs. Saving a valid cancellation
+snapshot also stops local scheduling. A busy executor or unsupported route
+refuses the request without queuing it. Stop a busy run locally and let the
+executor drain before requesting provider cancellation. The cancellation
+reply describes the selected jobs and whether any remain to address.
+Acknowledgments can precede late successful results. See
+`?cancel_pairwise_batch` for the pass report and when to request another
+explicit cancellation. Gemini Developer Batch supports local stop and
+original collection. Remote cancellation is unavailable on that route.
+
+Use the original Batch reference and schedule from `open_comparisons()`.
+The collect-only call can read accepted jobs with the original configured
+credential. Even a stop before any verified job acceptance can return a
+named cut.
+
+```r
+batch <- open_comparisons("batch_native")
+collected <- collect_pairwise_batch(batch$reference, advance_waves = FALSE)
+early_cut <- collected$result_cut
+saveRDS(early_cut, "batch-stopped-cut.rds")
+```
+
+Reopen the cut offline. Coverage includes all planned comparisons. The
+usage table counts each physical attempt once. Use one cut per run for
+usage totals.
+
+```r
+early_cut <- readRDS("batch-stopped-cut.rds")
+early <- import_pairwise_batch_results(
+  batch$schedule, reference = batch$reference, result_cut = early_cut
+)
+coverage <- pairwise_batch_coverage(batch$schedule, early)
+usage <- pairwise_request_usage(early)
+early$scientific
+coverage$comparisons
+usage
+```
+
+When accepted jobs may have settled, collect again with the original
+credential and keep the later cut separately. The earlier cut still opens
+with its original evidence.
+
+```r
+later <- collect_pairwise_batch(batch$reference, advance_waves = FALSE, wait_seconds = 15)
+later_cut <- later$result_cut
+saveRDS(later_cut, "batch-later-cut.rds")
+earlier <- import_pairwise_batch_results(
+  batch$schedule, reference = batch$reference, result_cut = early_cut
+)
+latest <- import_pairwise_batch_results(
+  batch$schedule, reference = batch$reference, result_cut = later_cut
+)
+```

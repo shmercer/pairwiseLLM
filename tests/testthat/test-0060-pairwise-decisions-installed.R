@@ -710,7 +710,13 @@ test_that("bound grouped Decisions preserve single-use start and admission after
   standalone <- jsonlite::read_json(config)
   standalone$execution$request_grouping <- list(mode = "single")
   jsonlite::write_json(standalone, bad_config, auto_unbox = TRUE)
-  expect_error(prepare("singleton", bad_config), class = "pairwisellm_backend_command_error")
+  # This historical reader cannot prepare the independent H route.
+  prepares <- sum(commands == "runs prepare")
+  expect_error(prepare("singleton", bad_config),
+               "independent OpenAI Luna Choice requires the reviewed Package H backend",
+               class = "pairwisellm_invalid_spec")
+  expect_identical(sum(commands == "runs prepare"), prepares)
+  expect_false(file.exists(file.path(folder, "singleton.json.prepare.json")))
   expect_false(file.exists(file.path(folder, "singleton.json")))
   # The unsupported prepare cannot produce a sealed reference.
   expect_error(recover_pairwise_decisions_preparation(file.path(folder, "singleton.json"), executable))

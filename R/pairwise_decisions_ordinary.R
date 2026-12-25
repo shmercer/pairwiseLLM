@@ -28,6 +28,8 @@
 #'   written next to the reference. Older unsealed references
 #'   can still be inspected with an independently saved original seal, or a
 #'   saved handoff digest can reopen their archived results.
+#' @seealso [recover_pairwise_decisions_run()], [pairwise_decisions_status()]
+#' @family saved comparative runs
 #' @export
 run_pairwise_decisions <- function(spec, run_id = NULL, store = NULL, reference = NULL,
                                    executable = NULL, progress = NULL, timeout = NULL) {

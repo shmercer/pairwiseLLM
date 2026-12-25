@@ -25,3 +25,12 @@ A Decisions design to pass as \code{pair_presentations} to
 \description{
 Define a fixed comparative Decisions design
 }
+\seealso{
+\code{\link[=pairwise_spec]{pairwise_spec()}}, \code{\link[=prepare_pairwise_decisions_run]{prepare_pairwise_decisions_run()}}
+
+Other saved comparative runs:
+\code{\link[=list_pairwise_runs]{list_pairwise_runs()}},
+\code{\link[=retry_pairwise_decisions]{retry_pairwise_decisions()}},
+\code{\link[=run_pairwise_decisions]{run_pairwise_decisions()}}
+}
+\concept{saved comparative runs}

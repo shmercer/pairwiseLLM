@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: 57e8b88490e1db2f9dc02b802d74b1f4 -->
+<!-- README-source-md5: 02a473398b0d7a8961a41c5a29740bdf -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -39,12 +39,13 @@ to work with your own data. The [published
 documentation](https://shmercer.github.io/pairwiseLLM/) covers v1.6.0.
 
 **Coordinated study build.** Install the R package and its dependencies
-from your project's package source. In RStudio, run
+from your project’s package source. In RStudio, run
 `pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)` using
 your provider. The package finds compatible JudgmentLLM installations
 automatically. If it needs setup, install the shared backend once and
-run the check again. Then try the editable offline rehearsal.
-[Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
+run the check again. Then try the editable offline rehearsal. [Install
+JudgmentLLM for
+R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
 
 | I want to…                                                                    | Start here in the development checkout                                                                                   |
 |-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
@@ -53,6 +54,14 @@ run the check again. Then try the editable offline rehearsal.
 | Prepare and recover a native Jev study with an authored presentation schedule | [Native Jev walkthrough](vignettes/provider-controls-and-recovery.Rmd#native-jev-1140-prepare-run-and-recover)           |
 | Run and review an Anthropic comparative Batch study                           | [Anthropic comparative study walkthrough](inst/examples/anthropic-comparative/README.md)                                 |
 | Run OpenAI comparative Batch in waves and export results                      | [OpenAI wave study walkthrough](inst/examples/openai-wave-study/README.md)                                               |
+
+For saved managed Batch runs, record a local stop with
+`stop_pairwise_batch()`. Use `cancel_pairwise_batch()` to request
+cancellation of verified OpenAI or Anthropic jobs. Collect from the same
+saved reference to verify a named cut. For managed live and bulk-live,
+use `stop_pairwise_live_run()`. The [generative
+workflow](inst/examples/study-handoff/generative-workflow.md) describes
+what may still arrive after a stop.
 
 In an installed development package, locate the bundled guides with
 `system.file("examples", package = "pairwiseLLM")`. If the installation

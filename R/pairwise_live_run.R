@@ -33,6 +33,7 @@
 #'   continuing. Result admission verifies each winner in its original essay
 #'   orientation. Reversed or repeated presentations may yield different winners.
 #' @seealso [pairwise_request_usage()], [pairwise_coverage()]
+#' @family saved generative comparisons
 #' @param view Read the original or cumulative verified cut for a managed run.
 #' @param automatic_retry Opt in to supported managed automatic retry. The default is off.
 #' @export
@@ -109,6 +110,31 @@ run_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
 pairwise_live_status <- function(reference, executable = NULL) {
   intent <- pairwise_read_original_live(reference)
   pairwise_original_live_status(intent, pairwise_original_live_backend(executable, intent))
+}
+
+#' @rdname prepare_pairwise_live
+#' @details Call `stop_pairwise_live_run()` in a second session to stop local
+#'   live or bulk-live scheduling on the saved reference. The stop is permanent.
+#'   Earlier requests can still settle. Ctrl+C interrupts the current call.
+#'   Use [pairwise_live_status()] and [read_pairwise_live_run()] to inspect the
+#'   original work and recover available judgments.
+#' @export
+stop_pairwise_live_run <- function(reference, executable = NULL) {
+  intent <- pairwise_read_original_live(reference)
+  backend <- pairwise_original_live_backend(executable, intent)
+  if (!"managed-execution-controls-v1" %in% backend$live_protocols) {
+    pairwise_config_error("executable", "local stop requires the reviewed execution-controls backend")
+  }
+  status <- pairwise_original_live_status(intent, backend)
+  seal <- pairwise_verify_original_live_status(intent, status)
+  reply <- pairwise_batch_query(backend, c("runs", "cancel"),
+    c(pairwise_native_batch_args(intent), paste0("--expected-seal=", seal)),
+    intent$run_id, pairwise_original_live_error)
+  pairwise_verify_original_live_status(intent, reply, seal)
+  if (!identical(reply$data$local_scheduling_stopped, TRUE)) {
+    pairwise_original_live_error("the checked local scheduling stop")
+  }
+  reply
 }
 
 #' @rdname prepare_pairwise_live

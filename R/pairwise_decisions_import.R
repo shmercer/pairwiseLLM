@@ -277,19 +277,20 @@ pairwise_decisions_decode_manifest <- function(bytes, seal = NULL, limit, size =
 pairwise_decisions_source_manifest <- function(path, schemas, run_id, seal, provider = "openai",
                                                 limit = 8L * 1024L * 1024L,
                                                 read_bytes = pairwise_decisions_read_bytes,
-                                                bound_jev = FALSE) {
+                                                bound_jev = FALSE, bound_luna = FALSE) {
   m <- pairwise_decisions_read_manifest(path, seal, limit, read_bytes = read_bytes)
-  pairwise_decisions_check_source_manifest(m, schemas, run_id, provider, bound_jev)
+  pairwise_decisions_check_source_manifest(m, schemas, run_id, provider, bound_jev, bound_luna)
   m
 }
 
-pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provider, bound_jev = FALSE) {
+pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provider,
+                                                      bound_jev = FALSE, bound_luna = FALSE) {
   version <- switch(provider, openai = schemas$decisions_executable,
                     typesafe = schemas$decisions_jev_executable, gemini = schemas$decisions_gemini_executable)
   endpoint <- if (identical(provider, "typesafe")) "systemone" else "decisions"
   service <- switch(provider, openai = "openai.decisions.v1", typesafe = "typesafe.systemone.v1",
                     gemini = "gemini.decisions.v1beta")
-  modes <- if (identical(provider, "gemini") || bound_jev) c("live", "bulk_live") else "live"
+  modes <- if (identical(provider, "gemini") || bound_jev || bound_luna) c("live", "bulk_live") else "live"
   if (!backend_json_object(m) || !identical(m[["kind"]], "executable_run_manifest") ||
       !identical(m[["schema_version"]], version) ||
       !identical(m[["run_spec_version"]], 4L) || !identical(m[["task_kind"]], "pairwise") ||
@@ -301,6 +302,23 @@ pairwise_decisions_check_source_manifest <- function(m, schemas, run_id, provide
       !m$execution$mode %in% modes ||
       !identical(m[["service_identity"]], service) ||
       !pairwise_batch_array(m[["sources"]])) pairwise_decisions_error("V4 live route")
+  grouping <- m$execution[["request_grouping"]]
+  if (bound_luna && (identical(m$execution$mode, "bulk_live") ||
+      identical(grouping[["mode"]], "single"))) {
+    roles <- pairwise_decisions_field(m$sources, function(x) x[["role"]])
+    if (!identical(provider, "openai") ||
+        !identical(m[["transport_protocol"]], "openai-decisions-production-v1") ||
+        !identical(m[["configuration_origin"]], "file") ||
+        !identical(grouping[["mode"]], "single") ||
+        !identical(grouping[["grouping_version"]], 1L) ||
+        !identical(grouping[["max_questions_per_request"]], 1L) ||
+        is.null(m[["pair_presentations"]]) || sum(roles == "pair_presentations") != 1L ||
+        !pairwise_id(m[["preparation_identity"]]) ||
+        !pairwise_sha256(m[["bound_start_identity_sha256"]]) ||
+        !identical(m[["initial_transport_count"]], m[["logical_task_count"]])) {
+      pairwise_decisions_error("sealed independent OpenAI Luna Choice")
+    }
+  }
   if (identical(provider, "gemini") &&
       (!identical(m$generation[["model"]], "gemini-decision-1") ||
        !identical(m[["transport_protocol"]], "gemini-decisions-production-v1") ||

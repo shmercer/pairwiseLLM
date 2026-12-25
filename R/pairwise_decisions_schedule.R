@@ -6,6 +6,8 @@
 #' @param include_reversals Add a reversed presentation after each base.
 #' @return A Decisions design to pass as `pair_presentations` to
 #'   [pairwise_spec()]. The specification supplies criterion order.
+#' @seealso [pairwise_spec()], [prepare_pairwise_decisions_run()]
+#' @family saved comparative runs
 #' @export
 make_pairwise_decisions_design <- function(pairs, repetitions = 1L, include_reversals = FALSE) {
   if (!is.data.frame(pairs) || !nrow(pairs)) {
