@@ -80,6 +80,8 @@ rows as missing judgments for analysis and record any separate scoring
 run under its own scientifically appropriate design and provenance.
 }
 \seealso{
+\code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}, \code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}}
+
 Other native comparative Batch:
 \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}},
 \code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}},

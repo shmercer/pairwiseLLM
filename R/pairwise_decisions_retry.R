@@ -68,6 +68,7 @@
 #'   }
 #' }
 #' @seealso [pairwise_decisions_status()], [publish_pairwise_decisions_result_cut()]
+#' @family saved comparative runs
 #' @export
 retry_pairwise_decisions <- function(reference, selection = NULL, executable = NULL,
                                      inspect = FALSE, timeout = NULL, progress = NULL,

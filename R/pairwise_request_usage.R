@@ -190,6 +190,7 @@ pairwise_usage_counters <- c("input_tokens", "output_tokens", "total_tokens",
 #' usage <- pairwise_request_usage(cut)
 #' pairwise_request_usage_summary(usage)
 #' @family request usage
+#' @seealso [pairwise_request_usage()]
 #' @export
 pairwise_request_usage_summary <- function(usage) {
   cost_fields <- c("reported_cost", "estimated_cost")

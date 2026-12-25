@@ -53,6 +53,7 @@
 #'   rows as missing judgments for analysis and record any separate scoring
 #'   run under its own scientifically appropriate design and provenance.
 #' @family native comparative Batch
+#' @seealso [collect_pairwise_batch()], [pairwise_batch_coverage()]
 #' @export
 inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original_cut = NULL,
                                    executable = NULL, quiet = !interactive()) {

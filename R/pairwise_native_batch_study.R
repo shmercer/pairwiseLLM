@@ -215,6 +215,21 @@ pairwise_batch_execution_control <- function(reference, executable, action,
     wait_callback = if (!is.null(reporter)) function() reporter())
   reply <- pairwise_native_batch_control(process, paste("batch", action), ref, scope, study = TRUE)
   if (!isTRUE(reply$data$batch$local_stop)) pairwise_native_batch_error("the checked local scheduling stop")
+  pass <- reply$data$cancel_pass
+  if (action == "cancel" && !is.null(pass)) {
+    dispositions <- c("unattempted", "read_failed", "skipped_terminal", "skipped_cancel_pending",
+                      "acknowledged", "unknown", "refused_before_forward")
+    if (!is.list(pass) || !identical(pass$schema_version, 1L) ||
+        !all(dispositions %in% names(pass)) ||
+        !all(vapply(pass[dispositions], pairwise_batch_count, logical(1))) ||
+        !pairwise_batch_count(pass$selected) || pass$selected > 128L ||
+        sum(unlist(pass[dispositions], use.names = FALSE)) != pass$selected ||
+        !is.logical(pass$additional_eligible) || length(pass$additional_eligible) != 1L ||
+        is.na(pass$additional_eligible) || !is.logical(pass$budget_exhausted) ||
+        length(pass$budget_exhausted) != 1L || is.na(pass$budget_exhausted)) {
+      pairwise_native_batch_error("the managed cancellation pass")
+    }
+  }
   list(reference = ref, exit_status = process$status, status = reply$status,
        run_status = reply$run_status, data = reply$data)
 }
@@ -243,13 +258,15 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   }
   if (advance_waves && is.null(wait_seconds)) pairwise_config_error("advance_waves", "supply wait_seconds")
   local <- target$status$data$batch
-  if (action == "collect" && isTRUE(local$local_stop) &&
-      local$accepted_jobs == 0L && local$unresolved_operations == 0L) {
+  if (action %in% c("collect", "resume") && isTRUE(local$local_stop) &&
+      local$accepted_jobs == 0L) {
     cut <- pairwise_publish_study_cut(ref, backend,
       wait_callback = if (!is.null(progress_report)) function() progress_report(),
       execution_deadline = execution_deadline)
-    return(list(reference = ref, exit_status = 0L, status = "ok",
-      run_status = target$status$run_status, data = target$status$data, result_cut = cut))
+    held <- local$unresolved_operations > 0L
+    return(list(reference = ref, exit_status = if (held) 3L else 0L,
+      status = if (held) "partial" else "ok", run_status = target$status$run_status,
+      data = target$status$data, result_cut = cut))
   }
   if (isTRUE(local$local_stop)) advance_waves <- FALSE
   pairwise_validate_batch_deadline(deadline_seconds)
@@ -304,9 +321,10 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
     if (!is.null(progress_report) && data$batch$accepted_jobs > 0L) {
       progress_report("Verifying and publishing the result cut and its R reference")
     }
-    result["result_cut"] <- list(if (original_only) {
+    stopped_without_receipts <- isTRUE(data$batch$local_stop) && data$batch$accepted_jobs == 0L
+    result["result_cut"] <- list(if (original_only && !stopped_without_receipts) {
       pairwise_study_original_audit(ref, backend, report, execution_deadline, progress_report)
-    } else if (data$batch$accepted_jobs > 0L) {
+    } else if (data$batch$accepted_jobs > 0L || stopped_without_receipts) {
       pairwise_publish_study_cut(ref, backend,
         wait_callback = if (!is.null(progress_report)) function() progress_report(),
         execution_deadline = execution_deadline)
@@ -392,6 +410,7 @@ pairwise_study_job_cursor <- function(data) {
 #' @details Each supplied pair has its own identity. Rows follow the supplied
 #'   pair order, then repetition, base before reversal, then criterion order.
 #' @family native comparative Batch
+#' @seealso [prepare_pairwise_batch()], [import_pairwise_batch_results()]
 #' @export
 make_pairwise_batch_schedule <- function(pairs, criteria, repetitions = 1L,
                                          include_reversals = FALSE) {

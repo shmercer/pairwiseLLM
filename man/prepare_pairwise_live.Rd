@@ -123,5 +123,8 @@ original work and recover available judgments.
 }
 \seealso{
 \code{\link[=pairwise_request_usage]{pairwise_request_usage()}}, \code{\link[=pairwise_coverage]{pairwise_coverage()}}
+
+Other saved generative comparisons:
+\code{\link[=retry_pairwise_live]{retry_pairwise_live()}}
 }
 \concept{saved generative comparisons}

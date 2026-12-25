@@ -50,6 +50,8 @@ pairwise_request_usage_summary(usage)
 \dontshow{\}) # examplesIf}
 }
 \seealso{
+\code{\link[=pairwise_request_usage]{pairwise_request_usage()}}
+
 Other request usage:
 \code{\link[=pairwise_request_usage]{pairwise_request_usage()}}
 }

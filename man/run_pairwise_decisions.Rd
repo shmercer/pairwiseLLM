@@ -65,3 +65,12 @@ written next to the reference. Older unsealed references
 can still be inspected with an independently saved original seal, or a
 saved handoff digest can reopen their archived results.
 }
+\seealso{
+\code{\link[=recover_pairwise_decisions_run]{recover_pairwise_decisions_run()}}, \code{\link[=pairwise_decisions_status]{pairwise_decisions_status()}}
+
+Other saved comparative runs:
+\code{\link[=list_pairwise_runs]{list_pairwise_runs()}},
+\code{\link[=make_pairwise_decisions_design]{make_pairwise_decisions_design()}},
+\code{\link[=retry_pairwise_decisions]{retry_pairwise_decisions()}}
+}
+\concept{saved comparative runs}

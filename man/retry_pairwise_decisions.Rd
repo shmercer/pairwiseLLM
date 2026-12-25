@@ -107,4 +107,10 @@ if (exists("decisions_reference", inherits = FALSE)) {
 }
 \seealso{
 \code{\link[=pairwise_decisions_status]{pairwise_decisions_status()}}, \code{\link[=publish_pairwise_decisions_result_cut]{publish_pairwise_decisions_result_cut()}}
+
+Other saved comparative runs:
+\code{\link[=list_pairwise_runs]{list_pairwise_runs()}},
+\code{\link[=make_pairwise_decisions_design]{make_pairwise_decisions_design()}},
+\code{\link[=run_pairwise_decisions]{run_pairwise_decisions()}}
 }
+\concept{saved comparative runs}

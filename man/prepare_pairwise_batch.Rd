@@ -257,6 +257,7 @@ preparation only.
 
 Call \code{stop_pairwise_batch()} in a second session to irreversibly
 stop local scheduling. Earlier accepted jobs can still finish.
+\code{data$cancel_pass} reports the selected targets, additional work and verified outcomes.
 \code{cancel_pairwise_batch()} explicitly requests provider cancellation for
 the verified jobs currently known to the original managed Batch run.
 Use the original credential. If the run is busy, stop locally and wait

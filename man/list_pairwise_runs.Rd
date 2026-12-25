@@ -54,3 +54,12 @@ preparation reference and result-cut files can be reopened explicitly.
 Moved or copied executable stores may fail original verification. Use
 \code{\link[=replay_pairwise_batch_results]{replay_pairwise_batch_results()}} for supported portable research exports.
 }
+\seealso{
+\code{\link[=recover_pairwise_decisions_preparation]{recover_pairwise_decisions_preparation()}}, \code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}}
+
+Other saved comparative runs:
+\code{\link[=make_pairwise_decisions_design]{make_pairwise_decisions_design()}},
+\code{\link[=retry_pairwise_decisions]{retry_pairwise_decisions()}},
+\code{\link[=run_pairwise_decisions]{run_pairwise_decisions()}}
+}
+\concept{saved comparative runs}

@@ -485,6 +485,7 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
 #' @rdname prepare_pairwise_batch
 #' @details Call `stop_pairwise_batch()` in a second session to irreversibly
 #'   stop local scheduling. Earlier accepted jobs can still finish.
+#'   `data$cancel_pass` reports the selected targets, additional work and verified outcomes.
 #'   `cancel_pairwise_batch()` explicitly requests provider cancellation for
 #'   the verified jobs currently known to the original managed Batch run.
 #'   Use the original credential. If the run is busy, stop locally and wait
