@@ -275,7 +275,8 @@ cancellation is unavailable.
 \item \code{selected} counts the jobs in the snapshot, up to 128.
 \code{additional_eligible} is true if another eligible job was detected beyond
 the snapshot. A false value still allows selected targets to be unfinished.
-\item \code{unattempted} counts selected jobs whose checks did not start.
+\item \code{unattempted} counts selected jobs for which no cancellation was sent
+before the budget ended, including jobs whose status was already checked.
 \code{read_failed} counts jobs whose provider status could not be verified.
 \code{refused_before_forward} counts jobs with a checked refusal before any
 cancellation send. \code{budget_exhausted} reports that the invocation reached
