@@ -84,7 +84,7 @@ jobs:
   managed-linux:
     name: Linux managed installed backend
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
