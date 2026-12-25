@@ -4,6 +4,7 @@
 \alias{prepare_pairwise_live}
 \alias{run_pairwise_live}
 \alias{pairwise_live_status}
+\alias{stop_pairwise_live_run}
 \alias{preview_pairwise_live}
 \alias{resume_pairwise_live_run}
 \alias{read_pairwise_live_run}
@@ -33,6 +34,8 @@ run_pairwise_live(
 )
 
 pairwise_live_status(reference, executable = NULL)
+
+stop_pairwise_live_run(reference, executable = NULL)
 
 preview_pairwise_live(reference, pair_uid, executable = NULL)
 
@@ -111,7 +114,14 @@ successful and unresolved submissions without sending them again.
 Inspect partial work with \code{pairwise_live_status()} before explicitly
 continuing. Result admission verifies each winner in its original essay
 orientation. Reversed or repeated presentations may yield different winners.
+
+Call \code{stop_pairwise_live_run()} in a second session to stop local
+live or bulk-live scheduling on the saved reference. The stop is permanent.
+Earlier requests can still settle. Ctrl+C interrupts the current call.
+Use \code{\link[=pairwise_live_status]{pairwise_live_status()}} and \code{\link[=read_pairwise_live_run]{read_pairwise_live_run()}} to inspect the
+original work and recover available judgments.
 }
 \seealso{
 \code{\link[=pairwise_request_usage]{pairwise_request_usage()}}, \code{\link[=pairwise_coverage]{pairwise_coverage()}}
 }
+\concept{saved generative comparisons}

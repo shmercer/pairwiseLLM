@@ -3,6 +3,8 @@
 \name{prepare_pairwise_batch}
 \alias{prepare_pairwise_batch}
 \alias{pairwise_batch_status}
+\alias{stop_pairwise_batch}
+\alias{cancel_pairwise_batch}
 \title{Prepare and inspect a native comparative Batch locally}
 \usage{
 prepare_pairwise_batch(
@@ -34,6 +36,15 @@ prepare_pairwise_batch(
 )
 
 pairwise_batch_status(reference, executable = NULL, original_job_offset = NULL)
+
+stop_pairwise_batch(reference, executable = NULL)
+
+cancel_pairwise_batch(
+  reference,
+  executable = NULL,
+  timeout = NULL,
+  progress = NULL
+)
 }
 \arguments{
 \item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for RunSpec V3 with mode \code{"batch_native"}.
@@ -171,6 +182,8 @@ ordinary managed native Batch run. Defaults to \code{FALSE}.}
 
 \item{original_job_offset}{Optional study Batch job ordinal for the next
 status page. Use the cursor from the previous response's capacity summary.}
+
+\item{timeout}{Optional elapsed cancellation deadline in seconds.}
 }
 \value{
 A list with the versioned \code{reference}, the backend's \code{run_status}
@@ -241,6 +254,16 @@ Pass the retained reference's run ID, store and manifest seal with the
 original R schedule to \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}. Preparation and
 status use offline public CLI commands and provide evidence of local
 preparation only.
+
+Call \code{stop_pairwise_batch()} in a second session to irreversibly
+stop local scheduling. Earlier accepted jobs can still finish.
+\code{cancel_pairwise_batch()} explicitly requests provider cancellation for
+the verified jobs currently known to the original managed Batch run.
+Use the original credential. If the run is busy, stop locally and wait
+for the executor to drain before requesting cancellation. If subsequent
+collection discovers another job, cancel again explicitly. Use
+\code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} to keep available results, including late
+successes. Gemini Developer Batch supports local stop and collection.
 }
 \seealso{
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}

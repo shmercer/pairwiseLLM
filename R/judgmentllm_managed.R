@@ -1,5 +1,6 @@
-pairwise_managed_backend_role <- "managed_study_backend_g3"
-pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_package_g")
+pairwise_managed_backend_role <- "managed_study_backend_h"
+pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_g3",
+                                    "managed_study_backend_package_g")
 pairwise_managed_backend_roles <- c(pairwise_current_managed_roles,
                                    "managed_study_backend_g4",
                                    "managed_study_backend",

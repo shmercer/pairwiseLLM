@@ -4,7 +4,7 @@
 \alias{prepare_pairwise_decisions_run}
 \alias{recover_pairwise_decisions_preparation}
 \alias{start_pairwise_decisions_run}
-\title{Prepare and start a bound grouped comparative Decisions run}
+\title{Prepare and start a bound comparative Decisions run}
 \usage{
 prepare_pairwise_decisions_run(
   config,
@@ -33,8 +33,8 @@ start_pairwise_decisions_run(
 a \code{\link[=make_pairwise_decisions_design]{make_pairwise_decisions_design()}}, or the original RunSpec V4 file
 for live or supported
 managed bulk-live Decisions comparisons with explicit \code{pair_presentations}. Use auto grouping
-for OpenAI, Gemini or Jev live. Use single grouping for independent
-Gemini or Jev live or managed bulk-live.}
+for grouped live. Use single grouping for independent OpenAI Luna,
+Gemini or Jev in live or managed bulk-live.}
 
 \item{run_id}{Caller-selected unused run ID. A typed specification can
 use an automatically assigned ID.}
@@ -69,8 +69,8 @@ finish events on POSIX.}
 \item{timeout}{Optional elapsed deadline in seconds, including backend
 discovery, local verification, and any wait for the start lock.}
 
-\item{recover}{Set to \code{TRUE} to recover the original Gemini or current bound
-Jev execution after a start was recorded. This can send eligible,
+\item{recover}{Set to \code{TRUE} to recover the original managed bound
+execution after a start was recorded. This can send eligible,
 previously untouched requests from the original schedule and incur charges.}
 }
 \value{
@@ -84,7 +84,7 @@ A typed preparation also returns \code{saved_reference}, which can be
 passed directly to start, status, continuation and publication.
 }
 \description{
-Prepare and start a bound grouped comparative Decisions run
+Prepare and start a bound comparative Decisions run
 }
 \details{
 Preparation saves a public JudgmentLLM identity before a single
@@ -137,7 +137,9 @@ Account continuity across Gemini and Jev processes is unverified. Use
 Jev outcomes for scientific import. Jev publication uses the original run
 reference. Historical Jev references still use their original exact
 \code{jev_comparative_decisions_live} build and single-use start policy.
-For OpenAI the start is single-use and
+Managed independent OpenAI Luna can also recover with the saved seal.
+A lost provider response without a retained receipt remains unresolved.
+Historical OpenAI start is single-use.
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}} imports recorded outcomes.
 }
 \seealso{

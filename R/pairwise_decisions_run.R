@@ -315,7 +315,9 @@ pairwise_decisions_run_target <- function(ref, backend,
 
   provider <- pairwise_decisions_run_provider(ref)
   m <- pairwise_decisions_source_manifest(manifest, backend$schemas, ref$run_id, ref$source_manifest_sha256,
-                                           provider = provider, bound_jev = identical(provider, "typesafe"))
+    provider = provider, bound_jev = identical(provider, "typesafe"),
+    bound_luna = !is.null(backend$managed) && identical(provider, "openai") &&
+      identical(ref$backend$bound_luna_choice_version, 1L))
   if (identical(provider, "typesafe")) pairwise_decisions_jev_reference_scope(ref, m)
   if (identical(provider, "gemini") &&
       (!((identical(m$execution[["mode"]], "live") &&

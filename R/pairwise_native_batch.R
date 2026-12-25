@@ -439,11 +439,21 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
         "Configured %s allowance: %s %s. Known local reservations: %s. Known local remaining: %s.",
         capacity$basis, capacity$amount, gsub("_", " ", capacity$unit),
         capacity$known_reserved %||% "unavailable", capacity$known_remaining %||% "unavailable"))
+      if (isTRUE(status$data$batch$local_stop) && isTRUE(status$data$executor_active)) {
+        message("The active executor is settling work admitted before local stop.")
+      }
+      cancel <- status$data$batch$managed_cancellation
+      if (!is.null(cancel)) {
+        message(sprintf("Provider cancel acknowledged for %d job(s). %d request(s) remain unresolved.",
+                        cancel$acknowledged, cancel$unresolved))
+      }
       if (length(status$data$provider_pressure)) {
         message("A rate-limit response was recorded for an unresolved provider operation. Acceptance remains uncertain.")
       }
       if (jobs$uncertain > 0L) {
         message("Keep this saved run and collect accepted jobs. Reconcile the uncertain operation before submitting replacement work.")
+      } else if (isTRUE(status$data$batch$local_stop)) {
+        message("Local scheduling stopped. Collect the original jobs to recover available results.")
       } else if (jobs$unsubmitted > 0L) {
         message("Use collect_pairwise_batch() with wait_seconds and advance_waves = TRUE on this saved run to advance when capacity is available.")
       }
@@ -470,6 +480,28 @@ pairwise_batch_status <- function(reference, executable = NULL, original_job_off
   target <- pairwise_native_batch_target(ref, backend)
   if (timed_backend) pairwise_require_registered_large_retry(target, "reference")
   target$status
+}
+
+#' @rdname prepare_pairwise_batch
+#' @details Call `stop_pairwise_batch()` in a second session to irreversibly
+#'   stop local scheduling. Earlier accepted jobs can still finish.
+#'   `cancel_pairwise_batch()` explicitly requests provider cancellation for
+#'   the verified jobs currently known to the original managed Batch run.
+#'   Use the original credential. If the run is busy, stop locally and wait
+#'   for the executor to drain before requesting cancellation. If subsequent
+#'   collection discovers another job, cancel again explicitly. Use
+#'   [collect_pairwise_batch()] to keep available results, including late
+#'   successes. Gemini Developer Batch supports local stop and collection.
+#' @export
+stop_pairwise_batch <- function(reference, executable = NULL) {
+  pairwise_batch_execution_control(reference, executable, "stop")
+}
+
+#' @rdname prepare_pairwise_batch
+#' @param timeout Optional elapsed cancellation deadline in seconds.
+#' @export
+cancel_pairwise_batch <- function(reference, executable = NULL, timeout = NULL, progress = NULL) {
+  pairwise_batch_execution_control(reference, executable, "cancel", timeout, progress)
 }
 
 pairwise_verify_native_batch_reference <- function(reference) {
@@ -787,6 +819,15 @@ pairwise_verify_native_batch_status <- function(report, manifest) {
       status$jobs < manifest[["batch_shard_count"]] ||
       status$accepted_jobs > status$jobs || status$missing_members > manifest[["batch_member_count"]]) {
     pairwise_native_batch_error("the local Batch status")
+  }
+  cancel <- status$managed_cancellation
+  cancel_counts <- c("requested", "acknowledged", "unresolved", "observed_terminal_jobs")
+  if ((!is.null(status$stopped_before_forward) && !pairwise_batch_count(status$stopped_before_forward)) ||
+      (!is.null(cancel) &&
+       (!backend_json_object(cancel) || !identical(cancel$schema_version, 1L) ||
+        !all(vapply(cancel[cancel_counts], pairwise_batch_count, logical(1L))) ||
+        cancel$requested != cancel$acknowledged + cancel$unresolved))) {
+    pairwise_native_batch_error("the checked Batch cancellation status")
   }
   if (!is.null(cache) && !pairwise_valid_gemini_cache_usage(cache, manifest$generation$provider)) {
     pairwise_native_batch_error("Gemini cache resource usage")

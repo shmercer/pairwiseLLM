@@ -231,3 +231,20 @@ eligible[eligible$dispatch_ready %in% TRUE, ]
 # After selecting eligible IDs, pass them explicitly.
 # retry_pairwise_batch(batch$reference, cut, pair_uids = c("002"))
 ```
+
+### Stop and collect
+
+Call `stop_pairwise_live_run(reference)` or `stop_pairwise_batch(reference)`
+in a second R session to stop new local scheduling on that saved run.
+The stop is permanent. Ctrl+C interrupts the current call. Earlier requests
+can still settle and remain attributable to their original presentations.
+
+On managed OpenAI Responses and Anthropic Messages Batch,
+`cancel_pairwise_batch(reference)` uses the original credential to request
+cancellation of already verified jobs. If an executor is busy, stop locally
+and wait for it to drain before requesting provider cancellation. A job
+discovered later requires a fresh explicit cancel request. Use
+`collect_pairwise_batch(reference)` to retain available results, then
+`import_pairwise_batch_results()` with the returned cut. A stopped run with
+zero accepted jobs can still publish a named cut. Gemini Developer supports
+local stop and original collection.

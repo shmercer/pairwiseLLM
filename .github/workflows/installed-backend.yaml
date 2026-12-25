@@ -110,12 +110,12 @@ jobs:
           install-quarto: false
           cache: false
       # Preserve this tooling commit and the wheel producer in JudgmentLLM's merged history.
-      - uses: shmercer/judgmentLLM/ci/managed-r@317d7caae6c6d1d3dc4503d66da06c582ec1ddb2
+      - uses: shmercer/judgmentLLM/ci/managed-r@eb405dcccf53ceb5a70c3b14a1aa43429b884965
         with:
           package: pairwiseLLM
           checkout: pairwisellm
           pin: pairwisellm/inst/judgmentllm-compatibility.json
-          pin-role: managed_study_backend_g3
+          pin-role: managed_study_backend_h
           driver: pairwisellm/.github/scripts/check-managed-installed.R
           socket-filter: pairwisellm/.github/scripts/check-installed-backend.py
           sdk-set: study-batch

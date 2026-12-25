@@ -92,7 +92,8 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
     schedule$saved_bytes <- bytes
     m <- pairwise_decisions_source_manifest(paste0(opened$cut$directory, "/",
       pairwise_decisions_object_path(ref$source_manifest_sha256)), backend$schemas,
-      ref$run_id, ref$source_manifest_sha256, provider, bound_jev = identical(provider, "typesafe"))
+      ref$run_id, ref$source_manifest_sha256, provider, bound_jev = identical(provider, "typesafe"),
+      bound_luna = identical(provider, "openai") && identical(pin$bound_luna_choice_version, 1L))
     if (!identical(m$preparation_identity, ref$preparation_identity)) {
       pairwise_decisions_error("original managed preparation identity")
     }

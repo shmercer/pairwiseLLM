@@ -1,11 +1,11 @@
-#' Prepare and start a bound grouped comparative Decisions run
+#' Prepare and start a bound comparative Decisions run
 #'
 #' @param config A [pairwise_spec()] with data-frame responses, criteria and
 #'   a [make_pairwise_decisions_design()], or the original RunSpec V4 file
 #'   for live or supported
 #'   managed bulk-live Decisions comparisons with explicit `pair_presentations`. Use auto grouping
-#'   for OpenAI, Gemini or Jev live. Use single grouping for independent
-#'   Gemini or Jev live or managed bulk-live.
+#'   for grouped live. Use single grouping for independent OpenAI Luna,
+#'   Gemini or Jev in live or managed bulk-live.
 #' @param run_id Caller-selected unused run ID. A typed specification can
 #'   use an automatically assigned ID.
 #' @param store Existing local JudgmentLLM store. Omit with a typed
@@ -27,8 +27,8 @@
 #'   its `typesafe` extra. Grouped managed bulk-live fails before reservation.
 #' @param timeout Optional elapsed deadline in seconds, including backend
 #'   discovery, local verification, and any wait for the start lock.
-#' @param recover Set to `TRUE` to recover the original Gemini or current bound
-#'   Jev execution after a start was recorded. This can send eligible,
+#' @param recover Set to `TRUE` to recover the original managed bound
+#'   execution after a start was recorded. This can send eligible,
 #'   previously untouched requests from the original schedule and incur charges.
 #' @param progress With the reviewed managed backend, `TRUE` shows advisory
 #'   local progress and `FALSE` suppresses it. The default `NULL` requests
@@ -92,7 +92,9 @@
 #'   Jev outcomes for scientific import. Jev publication uses the original run
 #'   reference. Historical Jev references still use their original exact
 #'   `jev_comparative_decisions_live` build and single-use start policy.
-#'   For OpenAI the start is single-use and
+#'   Managed independent OpenAI Luna can also recover with the saved seal.
+#'   A lost provider response without a retained receipt remains unresolved.
+#'   Historical OpenAI start is single-use.
 #'   [import_pairwise_decisions_results()] imports recorded outcomes.
 #' @seealso [pairwisellm_backend()], [write_pairwise_decisions_schedule()],
 #'   [write_pairwise_decisions_run_ref()]
@@ -123,7 +125,8 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
   provider <- pairwise_value(provider, c("choice", "openai", "gemini", "typesafe"), "provider")
   config <- pairwise_path(config, "config")
   config <- pairwise_path_utf8(normalizePath(pairwise_os_path(config), winslash = "/", mustWork = TRUE))
-  config_sha256 <- pairwise_decisions_prepare_config(config, provider)
+  checked_config <- pairwise_decisions_prepare_config(config, provider)
+  config_sha256 <- checked_config$sha256
   pin <- read_backend_pin()
   jev <- identical(provider, "typesafe")
   if (!pairwise_backend_explicit(executable)) {
@@ -137,17 +140,16 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
   }, logical(1L))
   managed_pin <- if (any(matches)) managed_pins[[which(matches)[[1L]]]]
   managed <- !is.null(managed_pin)
+  luna_choice <- identical(provider, "openai") && checked_config$single
+  if (luna_choice && !identical(managed_pin$bound_luna_choice_version, 1L)) {
+    pairwise_config_error("executable", "independent OpenAI Luna Choice requires the reviewed Package H backend")
+  }
   if (jev && !managed && is.null(pin[["jev_comparative_decisions_bound"]])) {
     pairwise_config_error("provider", "bound Jev requires a reviewed installed backend in the compatibility record")
   }
   if (jev && !managed) pairwise_decisions_cut_linux("provider")
   gemini_role <- if (identical(provider, "gemini")) {
-    document <- if (tolower(tools::file_ext(config)) == "json") {
-      jsonlite::parse_json(rawToChar(pairwise_decisions_file_bytes(config)))
-    } else {
-      yaml::yaml.load(rawToChar(pairwise_decisions_file_bytes(config)), eval.expr = FALSE)
-    }
-    if (identical(document$execution$request_grouping$mode, "single")) {
+    if (checked_config$single) {
       "gemini_comparative_decisions_independent"
     } else "gemini_comparative_decisions_live"
   }
@@ -193,7 +195,7 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
     pairwise_backend_command_error("runs prepare", launch$exit_status, launch$report$error$category)
   }
   seal <- pairwise_decisions_preparation_seal(launch$report, intent, backend)
-  if (!identical(provider, "openai") &&
+  if ((!identical(provider, "openai") || luna_choice) &&
       !identical(seal, pairwise_decisions_original_preparation_seal(intent, backend, deadline))) {
     pairwise_decisions_run_error("the original preparation proof")
   }
@@ -300,11 +302,13 @@ pairwise_decisions_prepare_config <- function(config, provider) {
   }
   execution <- document[["execution"]]
   grouping <- if (backend_json_object(execution)) execution[["request_grouping"]]
-  if (identical(provider, "typesafe") && backend_json_object(grouping) &&
-      identical(grouping[["mode"]], "auto") && identical(execution[["mode"]], "bulk_live")) {
-    pairwise_config_error("config", "grouped Jev requires live mode. Use single grouping for managed bulk-live")
+  single <- backend_json_object(grouping) && identical(grouping[["mode"]], "single")
+  if (identical(execution[["mode"]], "bulk_live") && !single) {
+    label <- switch(provider, openai = "Luna", gemini = "Gemini", typesafe = "Jev")
+    pairwise_config_error("config",
+      sprintf("grouped %s requires live mode. Use single grouping for managed bulk-live", label))
   }
-  paste0(openssl::sha256(bytes))
+  list(sha256 = paste0(openssl::sha256(bytes)), single = single)
 }
 
 pairwise_decisions_prepare_binding_args <- function(backend, intent, provider, execution_deadline = NULL) {
@@ -472,6 +476,11 @@ pairwise_start_bound_decisions <- function(reference, executable, recover, progr
   pairwise_check_execution_deadline(deadline)
   target <- pairwise_decisions_run_target(ref, backend, execution_deadline = deadline)
   status <- target$status
+  if (managed && identical(provider, "openai") && isTRUE(target$source$independent) &&
+      !identical(ref$source_manifest_sha256,
+        pairwise_decisions_original_preparation_seal(ref, backend, deadline))) {
+    pairwise_decisions_run_error("the original preparation proof")
+  }
   if (recover) {
     start_path <- pairwise_decisions_start_path(ref)
     if (!pairwise_decisions_record_exists(start_path) ||
@@ -743,7 +752,8 @@ pairwise_decisions_verify_unstarted_preparation <- function(intent, target) {
       !pairwise_decisions_original_path_matches(config[[1L]][["original_location"]], intent$config) ||
       !identical(target$source$schedule_sha256, intent$schedule_sha256) ||
       !(target$settings$execution$request_grouping[["mode"]] %in%
-        if (pairwise_decisions_run_provider(intent) %in% c("typesafe", "gemini"))
+        if (pairwise_decisions_run_provider(intent) %in% c("typesafe", "gemini") ||
+            identical(intent$backend$bound_luna_choice_version, 1L))
           c("auto", "single") else "auto")) {
     pairwise_decisions_run_error("the original preparation configuration and schedule")
   }
