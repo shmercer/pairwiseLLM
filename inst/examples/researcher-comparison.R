@@ -57,20 +57,39 @@ if (lesson %in% c("local", "synthetic")) {
   dir.create(study_path, mode = "0700", showWarnings = FALSE)
   inputs <- file.path(study_path, paste0(prompt_ids, "-responses.jsonl"))
   schedules <- file.path(study_path, paste0(prompt_ids, "-pairs.jsonl"))
-  if (!file.exists(inputs[1])) pairwiseLLM::write_pairwise_responses(responses, inputs[1])
-  if (!file.exists(inputs[2])) pairwiseLLM::write_pairwise_responses(maintenance, inputs[2])
-  if (!file.exists(schedules[1])) pairwiseLLM::write_pairwise_pairs(schedule, schedules[1])
-  if (!file.exists(schedules[2])) pairwiseLLM::write_pairwise_pairs(maintenance_schedule, schedules[2])
+  # Use the same public writer to compare this draft with the original bytes.
+  # A repeat can reuse identical inputs. An edit needs a different study folder.
+  retain_input <- function(write, authored, path) {
+    draft <- tempfile(".draft-", tmpdir = dirname(path))
+    on.exit(unlink(draft), add = TRUE)
+    write(authored, draft)
+    if (isTRUE(suppressWarnings(file.link(draft, path)))) return(invisible(path))
+    saved <- fs::file_info(path, follow = FALSE, fail = FALSE)
+    if (!isTRUE(saved$type == "file")) {
+      stop("Could not save a regular study input: ", basename(path), call. = FALSE)
+    }
+    if (!identical(digest::digest(draft, file = TRUE, algo = "sha256"),
+                   digest::digest(path, file = TRUE, algo = "sha256"))) {
+      stop("Authored input changed: ", basename(path),
+           ". Choose a new study_path for these edits and keep the previous originals.", call. = FALSE)
+    }
+    invisible(path)
+  }
+  retain_input(pairwiseLLM::write_pairwise_responses, responses, inputs[1])
+  retain_input(pairwiseLLM::write_pairwise_responses, maintenance, inputs[2])
+  retain_input(pairwiseLLM::write_pairwise_pairs, schedule, schedules[1])
+  retain_input(pairwiseLLM::write_pairwise_pairs, maintenance_schedule, schedules[2])
 }
 if (lesson == "local") {
   exemplars <- file.path(study_path, "bridge-reference.json")
   # A separate reference response and criterion-specific rationale. It is
   # illustrative context and is never a scheduled response.
-  if (!file.exists(exemplars)) jsonlite::write_json(list(schema_version = 1L,
+  reference_example <- list(schema_version = 1L,
     exemplars = list(list(schema_version = 1L, exemplar_id = "bridge-reference",
       text = "Keep the bridge so patients can walk to the town clinic.",
-      rationales = list(reason = "Names a concrete use and a destination.")))),
-    exemplars, auto_unbox = TRUE)
+      rationales = list(reason = "Names a concrete use and a destination."))))
+  retain_input(function(value, path) jsonlite::write_json(value, path, auto_unbox = TRUE),
+               reference_example, exemplars)
   spec <- pairwiseLLM::pairwise_spec(
     "anthropic", "messages", "claude-haiku-5-5", inputs[1], criteria, pairs = schedules[1],
     exemplars = exemplars, prompt = pairwiseLLM::pairwise_prompt(structured_output = "native"),

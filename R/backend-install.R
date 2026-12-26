@@ -205,16 +205,100 @@ judgment_console <- function(generation) {
   else file.path(generation, "env", "bin", "judgmentllm")
 }
 
-judgment_managed_launch_trusted <- function(console, generation) {
-  if (.Platform$OS.type == "windows") {
-    return(judgment_windows_access(console, generation, final_file = TRUE, chain = TRUE))
+# Resolve a link component by component within the inspected inventory. A
+# target that leaves the generation and later comes back still fails.
+judgment_posix_link_target <- function(target, generation, paths, types, links,
+                                       parent = character(), followed = character()) {
+  prefix <- paste0(generation, "/")
+  if (startsWith(target, "/")) {
+    if (!startsWith(target, prefix)) return(NULL)
+    target <- substring(target, nchar(prefix) + 1L)
+    parent <- character()
   }
-  interpreter <- file.path(generation, "env", "bin", "python")
+  for (part in strsplit(target, "/", fixed = TRUE)[[1L]]) {
+    if (length(parent)) {
+      current <- match(paste(parent, collapse = "/"), paths)
+      if (is.na(current) || types[[current]] != "directory") return(NULL)
+    }
+    if (part %in% c("", ".")) next
+    if (part == "..") {
+      if (!length(parent)) return(NULL)
+      parent <- parent[-length(parent)]
+      next
+    }
+    path <- paste(c(parent, part), collapse = "/")
+    index <- match(path, paths)
+    if (is.na(index)) return(NULL)
+    if (types[[index]] == "symlink") {
+      if (path %in% followed) return(NULL)
+      parent <- judgment_posix_link_target(links[[path]], generation, paths, types, links,
+                                           parent, c(followed, path))
+      if (is.null(parent)) return(NULL)
+    } else parent <- c(parent, part)
+  }
+  parent
+}
+
+judgment_posix_launch_cache <- new.env(parent = emptyenv())
+
+judgment_posix_launch_hash <- function(console, generation) {
+  generation <- as.character(fs::path_abs(generation))
+  roots <- file.path(generation, c("env", "python"))
   config <- file.path(generation, "env", "pyvenv.cfg")
-  if (!file.exists(interpreter) || !judgment_private_path(config, generation, final_file = TRUE)) return(FALSE)
-  target <- normalizePath(interpreter, mustWork = FALSE)
-  startsWith(target, paste0(generation, "/")) &&
-    judgment_private_path(target, generation, final_file = TRUE)
+  if (!all(vapply(roots, judgment_private_path, logical(1L), private = generation)) ||
+      !judgment_private_path(config, generation, final_file = TRUE) ||
+      !judgment_private_path(console, generation, final_file = TRUE)) return(NULL)
+
+  tree <- rbind(fs::file_info(roots, follow = FALSE), fs::dir_info(roots, recurse = TRUE, all = TRUE))
+  paths <- substring(as.character(tree$path), nchar(generation) + 2L)
+  tree <- tree[order(paths, method = "radix"), ]
+  paths <- sort(paths, method = "radix")
+  types <- as.character(tree$type)
+  if (anyNA(tree$permissions) || anyNA(tree$user) || anyNA(types) ||
+      !all(types %in% c("directory", "file", "symlink")) ||
+      !all(tree$user == unname(Sys.info()[["effective_user"]])) ||
+      any(bitwAnd(as.integer(tree$permissions[types != "symlink"]), 18L) != 0L)) return(NULL)
+
+  link <- types == "symlink"
+  links <- stats::setNames(Sys.readlink(as.character(tree$path[link])), paths[link])
+  if (anyNA(links) || any(!nzchar(links))) return(NULL)
+  resolve <- function(target) {
+    parts <- judgment_posix_link_target(target, generation, paths, types, links)
+    if (is.null(parts)) return(NULL)
+    paste(parts, collapse = "/")
+  }
+  if (!all(vapply(names(links), function(path) !is.null(resolve(path)), logical(1L)))) return(NULL)
+
+  read_setting <- function(key, lines) {
+    matches <- grep(paste0("^", key, "[[:space:]]*="), lines, value = TRUE)
+    if (length(matches) == 1L) trimws(sub("^[^=]*=", "", matches))
+  }
+  if (file.info(config)$size > 8192L) return(NULL)
+  config_lines <- trimws(readLines(config, warn = FALSE))
+  home <- read_setting("home", config_lines)
+  if (is.null(home) || !startsWith(home, paste0(generation, "/"))) return(NULL)
+  resolved_home <- resolve(home)
+  interpreter <- resolve("env/bin/python")
+  if (is.null(resolved_home) || !startsWith(resolved_home, "python/") ||
+      !identical(types[match(resolved_home, paths)], "directory") ||
+      is.null(interpreter) || !startsWith(interpreter, "python/") ||
+      !identical(types[match(interpreter, paths)], "file") ||
+      !identical(read_setting("include-system-site-packages", config_lines), "false")) return(NULL)
+
+  # Keep one generation's verified digest per R session. Scan metadata and
+  # links every time, including inode and ctime for replacements or edits.
+  stamp <- list(paths = paths, types = types, links = links,
+                stat = tree[c("size", "device_id", "inode", "change_time", "modification_time")])
+  cache <- judgment_posix_launch_cache
+  if (identical(cache$generation, generation) && identical(cache$stamp, stamp)) return(cache$hash)
+  hashes <- rep("", length(paths))
+  hashes[link] <- unname(links)
+  hashes[types == "file"] <- vapply(as.character(tree$path[types == "file"]), judgment_hash, "")
+  hash <- digest::digest(list(paths, types, hashes), algo = "sha256")
+  cache$generation <- generation
+  cache$stamp <- stamp
+  cache$hash <- hash
+  hash
 }
 
 judgment_native_output_default <- function(provider, endpoint, mode) {
@@ -228,7 +312,16 @@ judgment_backend_candidates <- function(legacy) {
 }
 
 judgment_trusted_console <- function(path, candidates) {
-  path %in% attr(candidates, "registered", exact = TRUE) || judgment_trusted_legacy(path)
+  if (path %in% attr(candidates, "registered", exact = TRUE)) return(TRUE)
+  if (!judgment_trusted_legacy(path)) return(FALSE)
+  if (.Platform$OS.type != "windows") {
+    # A managed installation must pass its completion and launch-tree checks
+    # even when its bin directory also appears on PATH.
+    root <- normalizePath(judgment_install_root(), mustWork = FALSE)
+    target <- normalizePath(path.expand(path), mustWork = TRUE)
+    if (startsWith(target, paste0(root, "/"))) return(FALSE)
+  }
+  TRUE
 }
 
 judgment_windows_launch_hash <- function(generation) {
@@ -239,6 +332,15 @@ judgment_windows_launch_hash <- function(generation) {
   relative <- substring(files, nchar(generation) + 2L)
   digest::digest(paste(relative, hashes, sep = "/", collapse = "\n"), algo = "sha256",
                  serialize = FALSE)
+}
+
+judgment_managed_launch_hash <- function(console, generation) {
+  tryCatch({
+    if (.Platform$OS.type != "windows") return(judgment_posix_launch_hash(console, generation))
+    if (judgment_windows_access(console, generation, final_file = TRUE, chain = TRUE)) {
+      judgment_windows_launch_hash(generation)
+    }
+  }, error = function(e) NULL, warning = function(w) NULL)
 }
 
 judgment_registered_consoles <- function(root = judgment_install_root()) {
@@ -255,12 +357,12 @@ judgment_registered_consoles <- function(root = judgment_install_root()) {
     evidence <- tryCatch(jsonlite::fromJSON(record), error = function(e) NULL)
     if (!isTRUE(evidence$schema_version %in% c(1L, 2L)) ||
         !identical(evidence$generation, basename(generation)) ||
-        !identical(evidence$console_sha256, judgment_hash(console)) ||
-        !judgment_managed_launch_trusted(console, generation)) return(NULL)
-    if (.Platform$OS.type == "windows" && identical(evidence$schema_version, 2L)) {
-      observed <- tryCatch(judgment_windows_launch_hash(generation), error = function(e) NULL)
+        !identical(evidence$console_sha256, judgment_hash(console))) return(NULL)
+    if (identical(evidence$schema_version, 2L)) {
+      observed <- judgment_managed_launch_hash(console, generation)
       if (is.null(observed) || !identical(observed, evidence$launch_sha256)) return(NULL)
-    }
+    } else if (.Platform$OS.type != "windows" ||
+               !judgment_windows_access(console, generation, final_file = TRUE, chain = TRUE)) return(NULL)
     list(console = console, preferred = identical(evidence$payload_sha256, preferred))
   })
   verified <- Filter(Negate(is.null), verified)
@@ -380,6 +482,7 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
   }
   if (!windows) {
     Sys.chmod(list.files(generation, recursive = TRUE, full.names = TRUE, all.files = TRUE), "0600")
+    Sys.chmod(fs::dir_ls(generation, recurse = TRUE, all = TRUE, type = "directory"), "0700")
     Sys.chmod(interpreter, "0700")
   }
   installer <- switch(platform$target,
@@ -395,20 +498,17 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
     Sys.chmod(fs::dir_ls(file.path(generation, "env"), recurse = TRUE, type = "directory"), "0700")
     Sys.chmod(console, "0700")
   }
-  if (!judgment_managed_launch_trusted(console, generation)) {
+  launch_sha256 <- judgment_managed_launch_hash(console, generation)
+  if (is.null(launch_sha256)) {
     stop("The installed backend launch chain could not be verified.", call. = FALSE)
   }
   identity <- judgment_installed_identity(console, release, kit)
   if (is.null(identity)) stop("Installed runtime or backend identity failed verification.", call. = FALSE)
   unlink(c(archive, file.path(generation, "wheels")), recursive = TRUE)
   temporary <- file.path(generation, "complete.tmp")
-  evidence <- list(schema_version = if (windows) 2L else 1L, generation = basename(generation),
-    console_sha256 = judgment_hash(console), payload_sha256 = release$payload_sha256,
-    asset_sha256 = kit$sha256, identity = identity)
-  if (windows) {
-    evidence$launch_sha256 <- judgment_windows_launch_hash(generation)
-    if (is.null(evidence$launch_sha256)) stop("Could not seal the Windows backend launch files.", call. = FALSE)
-  }
+  evidence <- list(schema_version = 2L, generation = basename(generation),
+    console_sha256 = judgment_hash(console), launch_sha256 = launch_sha256,
+    payload_sha256 = release$payload_sha256, asset_sha256 = kit$sha256, identity = identity)
   jsonlite::write_json(evidence, temporary, auto_unbox = TRUE)
   if (.Platform$OS.type != "windows") Sys.chmod(temporary, "0600")
   if (!file.rename(temporary, file.path(generation, "complete.json"))) {

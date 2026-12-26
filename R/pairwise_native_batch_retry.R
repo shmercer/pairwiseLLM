@@ -130,7 +130,7 @@ retry_pairwise_batch <- function(reference, result_cut = NULL, pair_uids = NULL,
   if (!pairwise_string(action) || !action %in% c("retry", "new", "resume", "outcome")) {
     pairwise_config_error("action", "choose a supported Batch retry action")
   }
-  elapsed_limit <- timeout
+  execution_deadline <- pairwise_execution_deadline(timeout, reference)
   report_progress <- pairwise_operation_progress(progress, "Batch retry")
   if (!is.null(report_progress)) report_progress("Verifying the original cut and retry eligibility")
   inspect <- pairwise_value(inspect, "logical", "inspect")
@@ -159,12 +159,11 @@ retry_pairwise_batch <- function(reference, result_cut = NULL, pair_uids = NULL,
   if (!pairwise_number(timeout) || timeout <= 0) {
     pairwise_config_error("timeout", "supply a positive number of seconds")
   }
-  ref <- pairwise_verify_native_batch_reference(reference, executable, pairwise_execution_deadline(elapsed_limit, reference))
+  ref <- pairwise_verify_native_batch_reference(reference, executable, execution_deadline)
   pin <- read_backend_pin()
   study <- pairwise_is_study_batch(ref, pin)
   gemini <- study && identical(ref$kind, pairwise_native_batch_routes$gemini$kind)
   if (study && is.null(result_cut)) {
-    execution_deadline <- pairwise_execution_deadline(elapsed_limit)
     checked <- pairwise_study_batch_backend(executable, pin, ref = ref,
                                             execution_deadline = execution_deadline)
     backend <- checked$backend
