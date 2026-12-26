@@ -7,6 +7,8 @@
   through their saved references. The researcher comparison guide uses a
   named native Choice original and checks the full planned roster before fitting.
   Batch exports show verified execution outcomes alongside scientific judgments.
+- Use `import_pairwise_batch_results(publish_current = TRUE)` to save an exact
+  cut of local evidence after a terminal Batch job error.
 - Explicit Batch caching uses the capability reported by a verified managed
   backend, preserving preparation on compatible earlier study builds.
 - Verify the Windows launch chain when private Python directories carry an

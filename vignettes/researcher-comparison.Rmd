@@ -63,6 +63,13 @@ can return no new cut. For native Choice, publish a local cut after
 checking the original. The study index carries the exact selection across
 restarts and keeps the earlier selection when preparation is repeated.
 
+If Batch collection reports a terminal job error, check the same original
+with `pairwise_batch_status()`. Then use
+`import_pairwise_batch_results(reference = selected$reference, publish_current = TRUE)`
+to publish and inspect its local evidence. Keep the returned
+`result_cut$bundle_id` in the study index. A cut with a verified failed job
+can contain zero judgments. Publishing and reopening this cut are local.
+
 The coverage export retains scheduled, unsuccessful and missing occurrences,
 along with actual order, attempt identity, winner and reported probabilities.
 For Batch, the same cut supplies a separate execution outcome. A terminal

@@ -27,7 +27,8 @@ import_pairwise_batch_results(
     "openai_comparative_retry_wait", "openai_comparative_expanded_waves"),
   reference = NULL,
   result_cut = NULL,
-  progress = NULL
+  progress = NULL,
+  publish_current = FALSE
 )
 
 verify_pairwise_batch_result_cut(
@@ -110,6 +111,11 @@ with the original reference and schedule.}
 progress by default in interactive R. Use \code{FALSE} for quiet reading or
 \code{TRUE} to show progress in a script.}
 
+\item{publish_current}{Set \code{TRUE} with an original managed Batch
+\code{reference}, omitting \code{result_cut}, to publish and import the available
+local evidence. Use this after a terminal collection error when the original
+has no selected cut. Publication does not contact the provider.}
+
 \item{bundle_id}{The ID from an already published native Batch audit
 manifest. An earlier and a later cut of the same run have separate IDs.}
 
@@ -139,9 +145,13 @@ Import a sealed JudgmentLLM comparative Batch result cut
 }
 \details{
 Study imports can reopen original, partial or cumulative cuts using
-their saved references offline. With just a study reference, the function
-publishes a current cut from local evidence. For retry diagnostics, use
-\code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}} separately.
+their saved references offline. With the coordinated managed backend,
+omitting \code{result_cut} reopens a single verified saved cut or asks you to
+select one. Set \code{publish_current = TRUE} to publish the current local
+evidence, which can include a verified failed job and no judgments. The
+returned \code{result_cut} identifies the new immutable selection. Historical
+study readers retain their existing current-cut behavior. For retry
+diagnostics, use \code{\link[=inspect_pairwise_batch]{inspect_pairwise_batch()}} separately.
 
 With \code{reference} and \code{result_cut}, import reopens that exact audit
 and its existing crosswalk using the reviewed result reader. Both verification

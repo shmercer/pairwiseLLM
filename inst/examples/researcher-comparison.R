@@ -205,6 +205,14 @@ if (lesson == "local" && mode == "native_choice") {
 # chosen <- batch$result_cut$bundle_id
 # destination <- NULL
 #
+# If collection reports a terminal job error, inspect the same original and
+# publish the evidence already saved locally. These calls use no API key.
+# pairwiseLLM::pairwise_batch_status(selected$reference)
+# local_cut <- pairwiseLLM::import_pairwise_batch_results(
+#   reference = selected$reference, publish_current = TRUE)
+# chosen <- local_cut$result_cut$bundle_id
+# destination <- NULL
+#
 # For native Choice, choose mode == "native_choice" above. Check the original
 # before continuing after an interruption. Resume can send eligible requests.
 # pairwiseLLM::pairwise_decisions_status(selected$reference)     # Local

@@ -60,6 +60,10 @@
 #' @param progress Logical or `NULL`. Show local verification and R assembly
 #'   progress by default in interactive R. Use `FALSE` for quiet reading or
 #'   `TRUE` to show progress in a script.
+#' @param publish_current Set `TRUE` with an original managed Batch
+#'   `reference`, omitting `result_cut`, to publish and import the available
+#'   local evidence. Use this after a terminal collection error when the original
+#'   has no selected cut. Publication does not contact the provider.
 #' @param bundle_id The ID from an already published native Batch audit
 #'   manifest. An earlier and a later cut of the same run have separate IDs.
 #' @param include_retries For named verification of a run prepared with
@@ -80,9 +84,13 @@
 #'   `verify_pairwise_batch_result_cut()` returns a versioned reference with the
 #'   bundle ID, exact audit manifest digest and reviewed installed reader identity.
 #' @details Study imports can reopen original, partial or cumulative cuts using
-#'   their saved references offline. With just a study reference, the function
-#'   publishes a current cut from local evidence. For retry diagnostics, use
-#'   [inspect_pairwise_batch()] separately.
+#'   their saved references offline. With the coordinated managed backend,
+#'   omitting `result_cut` reopens a single verified saved cut or asks you to
+#'   select one. Set `publish_current = TRUE` to publish the current local
+#'   evidence, which can include a verified failed job and no judgments. The
+#'   returned `result_cut` identifies the new immutable selection. Historical
+#'   study readers retain their existing current-cut behavior. For retry
+#'   diagnostics, use [inspect_pairwise_batch()] separately.
 #'
 #'   With `reference` and `result_cut`, import reopens that exact audit
 #'   and its existing crosswalk using the reviewed result reader. Both verification
@@ -148,7 +156,9 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
                                                           "openai_comparative_portable_retry",
                                                           "openai_comparative_retry_wait",
                                                           "openai_comparative_expanded_waves"),
-                                          reference = NULL, result_cut = NULL, progress = NULL) {
+                                          reference = NULL, result_cut = NULL, progress = NULL,
+                                          publish_current = FALSE) {
+  publish_current <- pairwise_value(publish_current, "logical", "publish_current")
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   report_progress <- pairwise_batch_read_progress(progress)
   with_reference <- !is.null(reference)
@@ -192,6 +202,9 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
     if (!is.null(result_cut)) pairwise_config_error("result_cut", "supply the saved preparation reference")
     backend_pin <- match.arg(backend_pin)
   }
+  if (publish_current && (!study || saved)) {
+    pairwise_config_error("publish_current", "supply the original managed Batch reference and omit result_cut")
+  }
   if (!is.null(report_progress)) report_progress("Checking the saved comparison schedule")
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
@@ -202,7 +215,8 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
   }
   if (study && !saved) {
     backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
-    if (identical(ref$backend$package_payload_sha256, judgment_release()$payload_sha256)) {
+    if (!publish_current &&
+        identical(ref$backend$package_payload_sha256, judgment_release()$payload_sha256)) {
       directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
       ids <- sub("[.]json$", "", list.files(file.path(directory, "batch", "audits"),
                                              pattern = "^[0-9a-f]{64}[.]json$"))
@@ -215,7 +229,11 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
       }
       result_cut <- if (length(verified)) verified[[1L]]
       else pairwise_config_error("result_cut", "collect the original Batch before selecting a verified result cut")
-    } else result_cut <- pairwise_publish_study_cut(ref, backend)
+    } else {
+      if (!is.null(report_progress)) report_progress("Publishing the saved local evidence")
+      result_cut <- pairwise_publish_study_cut(ref, backend,
+        wait_callback = if (!is.null(report_progress)) function() report_progress())
+    }
     saved <- TRUE
   }
   if (saved) {
