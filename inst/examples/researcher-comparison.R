@@ -50,8 +50,42 @@ maintenance_schedule <- pairwiseLLM::make_pairwise_batch_schedule(
 )
 prompt_ids <- c("bridge", "maintenance")
 
+## ---- saved-study
+# Keep the selected cut for each prompt and mode even when preparing again.
+index_path <- file.path(study_path, "prepared-runs.csv")
+read_comparison_index <- function() {
+  if (file.exists(index_path)) {
+    index <- utils::read.csv(index_path, colClasses = "character")
+    if (!"destination" %in% names(index)) index$destination <- rep(NA_character_, nrow(index))
+    return(index)
+  }
+  data.frame(prompt_id = character(), mode = character(), run_id = character(),
+             reference = character(), cut_id = character(), destination = character())
+}
+remember_comparison_run <- function(prompt_id, mode, run_id, reference,
+                                     cut_id = NULL, destination = NULL) {
+  index <- read_comparison_index()
+  i <- which(index$prompt_id == prompt_id & index$mode == mode)
+  if (length(i)) {
+    stopifnot(length(i) == 1L, identical(index$run_id[i], run_id),
+              identical(index$reference[i], reference))
+    if (is.null(cut_id)) return(invisible(index[i, ]))
+    index$cut_id[i] <- cut_id
+    index$destination[i] <- if (is.null(destination)) NA_character_ else destination
+  } else {
+    index <- rbind(index, data.frame(prompt_id, mode, run_id, reference,
+      cut_id = if (is.null(cut_id)) NA_character_ else cut_id,
+      destination = if (is.null(destination)) NA_character_ else destination))
+  }
+  draft <- tempfile(".prepared-runs-", tmpdir = study_path)
+  on.exit(unlink(draft), add = TRUE)
+  utils::write.csv(index, draft, row.names = FALSE)
+  fs::file_move(draft, index_path)
+  invisible(index)
+}
+
 ## ---- generative
-mode <- intersect(commandArgs(trailingOnly = TRUE), c("live", "bulk_live", "batch_native"))
+mode <- intersect(commandArgs(trailingOnly = TRUE), c("live", "bulk_live", "batch_native", "native_choice"))
 if (!length(mode)) mode <- "live" # Or use "bulk_live" or "batch_native" in separate originals.
 if (lesson %in% c("local", "synthetic")) {
   dir.create(study_path, mode = "0700", showWarnings = FALSE)
@@ -80,7 +114,7 @@ if (lesson %in% c("local", "synthetic")) {
   retain_input(pairwiseLLM::write_pairwise_pairs, schedule, schedules[1])
   retain_input(pairwiseLLM::write_pairwise_pairs, maintenance_schedule, schedules[2])
 }
-if (lesson == "local") {
+if (lesson == "local" && mode != "native_choice") {
   exemplars <- file.path(study_path, "bridge-reference.json")
   # A separate reference response and criterion-specific rationale. It is
   # illustrative context and is never a scheduled response.
@@ -121,29 +155,15 @@ if (lesson == "local") {
   }
   stopifnot(preview$availability == "exact")
   print(preview$requests[[1]]$payload_text)
-  mapping <- data.frame(prompt_id = prompt_ids, mode = mode, run_id = ids,
-                        reference = references, cut_id = NA_character_)
-  utils::write.csv(mapping, file.path(study_path, "prepared-runs.csv"), row.names = FALSE)
+  for (i in seq_along(prompt_ids)) {
+    remember_comparison_run(prompt_ids[i], mode, ids[i], references[i])
+  }
 }
 
 ## ---- execute
-# Run a paid command only after inspecting the exact request and actual order.
-# pairwiseLLM::resume_pairwise_live_run(run$saved_reference)
-# pairwiseLLM::submit_pairwise_batch(run$reference)
-#
-# In fresh R, reload prepared-runs.csv, select a prompt, and inspect its original.
-# prepared_runs <- utils::read.csv(file.path(study_path, "prepared-runs.csv"), colClasses = "character")
-# reference <- prepared_runs$reference[prepared_runs$prompt_id == "bridge"]
-# pairwiseLLM::pairwise_live_status(reference)
-# pairwiseLLM::pairwise_batch_status(reference)
-# batch <- pairwiseLLM::collect_pairwise_batch(reference, wait_seconds = 30)
-# pairwiseLLM::retry_pairwise_batch(reference, inspect = TRUE)
-# cut <- pairwiseLLM::import_pairwise_batch_results(reference = reference, result_cut = batch$result_cut)
-# cut <- pairwiseLLM::read_pairwise_live_run(reference)
-# live_cut_id <- cut$provenance$manifest$bundle_id
-# cut <- pairwiseLLM::read_pairwise_live_run(reference, bundle_id = live_cut_id)
-# Keep the chosen cut ID with its original reference. Find current Gemini cache
-# resources through pairwise_live_status() separately from cut-scoped usage.
+# Execute only the original whose exact request you reviewed.
+# pairwiseLLM::resume_pairwise_live_run(run$saved_reference) # Paid live/bulk-live
+# pairwiseLLM::submit_pairwise_batch(run$reference)          # Paid native Batch
 
 ## ---- decisions
 design <- pairwiseLLM::make_pairwise_decisions_design(pairs, include_reversals = TRUE)
@@ -152,11 +172,53 @@ choice <- pairwiseLLM::pairwise_spec(
   pair_presentations = design, capture = "full",
   execution = pairwiseLLM::pairwise_execution("live", request_grouping = list(mode = "single"))
 )
-# For a paid native Choice study:
-# prepared <- pairwiseLLM::prepare_pairwise_decisions_run(choice)
-# pairwiseLLM::preview_pairwise(choice, prepared$pairs$backend_pair_uid[1], prepared = TRUE)
-# pairwiseLLM::start_pairwise_decisions_run(prepared$saved_reference) # Paid
-# pairwiseLLM::publish_pairwise_decisions_result_cut(reference = prepared$saved_reference)
+choice_store <- file.path(study_path, "bridge-native-choice")
+if (lesson == "local" && mode == "native_choice") {
+  # Repeating identical preparation at this named location returns the same original.
+  prepared <- pairwiseLLM::prepare_pairwise_decisions_run(choice, store = choice_store)
+  remember_comparison_run("bridge", "native_choice", prepared$status$reference$run_id,
+                          prepared$saved_reference)
+  print(pairwiseLLM::preview_pairwise(choice, prepared$pairs$backend_pair_uid[1], prepared = TRUE)$data)
+}
+# pairwiseLLM::start_pairwise_decisions_run(prepared$saved_reference) # Paid native Choice
+
+## ---- select-cut
+# After restart, open the same project folder and select one prompt and mode.
+# Use an absolute study_path at the top when working from elsewhere.
+# pairwiseLLM::list_pairwise_runs(path = study_path)
+# selected <- subset(read_comparison_index(), prompt_id == "bridge" & mode == "live")
+# stopifnot(nrow(selected) == 1L)
+#
+# The following are alternatives for the selected mode.
+# For live or bulk-live, inspect local status and the latest cumulative cut.
+# pairwiseLLM::pairwise_live_status(selected$reference)
+# current <- pairwiseLLM::read_pairwise_live_run(selected$reference, view = "cumulative")
+# chosen <- current$provenance$manifest$bundle_id
+# destination <- NULL
+#
+# For native Batch, choose mode == "batch_native" above. Collection of accepted
+# jobs may contact the provider. Explicit advancement or retries can send work.
+# pairwiseLLM::pairwise_batch_status(selected$reference)
+# batch <- pairwiseLLM::collect_pairwise_batch(selected$reference, wait_seconds = 30,
+#                                              advance_waves = FALSE)
+# pairwiseLLM::retry_pairwise_batch(selected$reference, inspect = TRUE)
+# chosen <- batch$result_cut$bundle_id
+# destination <- NULL
+#
+# For native Choice, choose mode == "native_choice" above. Check the original
+# before continuing after an interruption. Resume can send eligible requests.
+# pairwiseLLM::pairwise_decisions_status(selected$reference)     # Local
+# pairwiseLLM::resume_pairwise_decisions_run(selected$reference) # May incur charges
+# published <- pairwiseLLM::publish_pairwise_decisions_result_cut(reference = selected$reference)
+# chosen <- published$provenance$handoff_sha256
+# destination <- published$provenance$destination
+#
+# Save your selection only when the cut is available and you intend to analyze
+# it. No available cut leaves any earlier cut selection in place.
+# if (length(chosen) == 1L && !is.na(chosen) && nzchar(chosen)) {
+#   remember_comparison_run(selected$prompt_id, selected$mode, selected$run_id,
+#                           selected$reference, chosen, destination)
+# } else message("No new cut is available. Keep the original and check its status later.")
 
 ## ---- synthetic-rehearsal
 if (lesson == "synthetic") {
@@ -164,56 +226,117 @@ if (lesson == "synthetic") {
   stores <- file.path(study_path, paste0(prompt_ids, "-synthetic"))
   destinations <- file.path(study_path, paste0(prompt_ids, "-synthetic-cut"))
   criteria_by_prompt <- list(criteria, maintenance_criteria)
-  cuts <- character(length(prompt_ids))
   for (i in seq_along(prompt_ids)) {
     mock <- pairwiseLLM::pairwise_spec("mock", "synthetic", "offline-decisions",
       input = inputs[i], criteria = criteria_by_prompt[[i]], pairs = schedules[i],
       schema_version = 4L, execution = pairwiseLLM::pairwise_execution("live",
         request_grouping = list(mode = "single")))
     dir.create(stores[i], mode = "0700", showWarnings = FALSE)
-    pairwiseLLM::run_pairwise_decisions(mock, paste0(prompt_ids[i], "-synthetic"),
-                                       stores[i], original_refs[i], progress = FALSE)
-    cut <- pairwiseLLM::publish_pairwise_decisions_result_cut(reference = original_refs[i],
-                                                               destination = destinations[i])
-    cuts[i] <- cut$provenance$handoff_sha256
-  }
-  mapping <- data.frame(prompt_id = prompt_ids, run_id = paste0(prompt_ids, "-synthetic"),
-                        reference = original_refs, destination = destinations, cut_id = cuts)
-  utils::write.csv(mapping, file.path(study_path, "synthetic-runs.csv"), row.names = FALSE)
-}
-if (lesson %in% c("synthetic", "reopen")) {
-  mapping <- utils::read.csv(file.path(study_path, "synthetic-runs.csv"), colClasses = "character")
-  for (i in seq_len(nrow(mapping))) {
-    cut <- pairwiseLLM::import_pairwise_decisions_result_cut(mapping$reference[i], mapping$cut_id[i],
-                                                             destination = mapping$destination[i])
-    stopifnot(identical(cut$provenance$handoff_sha256, mapping$cut_id[i]))
-    print(table(cut$scientific$status, useNA = "ifany"))
-    print(pairwiseLLM::pairwise_request_usage_summary(pairwiseLLM::pairwise_request_usage(cut)))
-    model_rows <- subset(cut$model, trait_id == "reason" & !is.na(better_id))
-    bt_rows <- pairwiseLLM::build_bt_data(model_rows)
-    utils::write.csv(bt_rows, file.path(study_path, paste0(mapping$prompt_id[i], "-judgments.csv")),
-                     row.names = FALSE)
+    run_id <- paste0(prompt_ids[i], "-synthetic")
+    if (!file.exists(original_refs[i])) {
+      pairwiseLLM::run_pairwise_decisions(mock, run_id, stores[i], original_refs[i], progress = FALSE)
+    }
+    remember_comparison_run(prompt_ids[i], "synthetic_choice", run_id, original_refs[i])
+    selected <- subset(read_comparison_index(),
+                       prompt_id == prompt_ids[i] & mode == "synthetic_choice")
+    if (is.na(selected$cut_id)) {
+      cut <- pairwiseLLM::publish_pairwise_decisions_result_cut(reference = original_refs[i],
+                                                                 destination = destinations[i])
+      remember_comparison_run(prompt_ids[i], "synthetic_choice", run_id, original_refs[i],
+                              cut$provenance$handoff_sha256, destinations[i])
+    }
   }
 }
 
+## ---- reopen
+open_comparison_cut <- function(selected) {
+  stopifnot(nrow(selected) == 1L, !is.na(selected$cut_id))
+  if (selected$mode == "batch_native") {
+    return(pairwiseLLM::import_pairwise_batch_results(reference = selected$reference,
+                                                        result_cut = selected$cut_id))
+  }
+  if (selected$mode %in% c("native_choice", "synthetic_choice")) {
+    cut <- pairwiseLLM::import_pairwise_decisions_result_cut(selected$reference,
+      handoff_sha256 = selected$cut_id, destination = selected$destination)
+    stopifnot(identical(cut$provenance$handoff_sha256, selected$cut_id))
+    return(cut)
+  }
+  cut <- pairwiseLLM::read_pairwise_live_run(selected$reference, bundle_id = selected$cut_id)
+  stopifnot(identical(cut$provenance$manifest$bundle_id, selected$cut_id))
+  cut
+}
+
 ## ---- estimate
-# Offline analysis on a connected illustrative set. The last row failed.
-illustrative <- data.frame(
-  A_id = c("010", "001", "010", "002", "001", "002", "010"),
-  B_id = c("001", "010", "002", "010", "002", "001", "002"),
-  better_id = c("010", "010", "010", "002", "002", "001", NA),
-  status = c(rep("accepted", 6L), "failed")
-)
-table(illustrative$status)
-model_rows <- subset(illustrative, status == "accepted")
-bt_data <- pairwiseLLM::build_bt_data(model_rows)
-bt_data
-# If needed, install the optional analysis engine:
+# Install the optional analysis engine once to fit Bradley–Terry scores.
 # install.packages("brglm2")
-if (requireNamespace("brglm2", quietly = TRUE)) {
+# You can still inspect or export the judgments and usage without that engine.
+export_comparison_cut <- function(cut, selected, trait = "reason", estimate = TRUE) {
+  scientific <- subset(cut$scientific, trait_id == trait)
+  if (!nrow(scientific)) stop("No planned comparisons for the selected trait.")
+  model_rows <- subset(cut$model, trait_id == trait)
+  model_rows <- model_rows[!is.na(model_rows$better_id) &
+    (model_rows$better_id == model_rows$A_id | model_rows$better_id == model_rows$B_id), ]
+  print(table(scientific$status, useNA = "ifany"))
+  print(scientific[scientific$status != "accepted", c("pair_uid", "status")])
+  usage <- pairwiseLLM::pairwise_request_usage(cut)
+  print(pairwiseLLM::pairwise_request_usage_summary(usage))
+  print(c(physical_rows = nrow(usage), unknown_total_tokens = sum(is.na(usage$total_tokens)),
+          reported_zero = sum(usage$total_tokens == 0, na.rm = TRUE)))
+
+  # Compare the full planned roster for this trait with the IDs in valid,
+  # admitted outcomes. A connected subset is insufficient for a study ranking.
+  bt_data <- pairwiseLLM::build_bt_data(model_rows)
+  planned_ids <- unique(c(scientific$left_item_id, scientific$right_item_id))
+  represented <- unique(c(bt_data$object1, bt_data$object2))
+  missing_ids <- setdiff(planned_ids, represented)
+
+  label <- function(x) {
+    x$prompt_id <- rep(selected$prompt_id, nrow(x))
+    x$cut_id <- rep(selected$cut_id, nrow(x))
+    x
+  }
+  prefix <- file.path(study_path, paste(selected$prompt_id, selected$mode, trait,
+                                         selected$cut_id, sep = "-"))
+  out <- scientific[c("pair_uid", "trait_id", "left_item_id", "right_item_id",
+                       "status", "attempt_id", "winner_id", "winner_pos", "confidence",
+                       "p_left", "p_right", "p_first", "p_second")]
+  out$presented_A <- vapply(scientific$presented_order, `[[`, "", 1L)
+  out$presented_B <- vapply(scientific$presented_order, `[[`, "", 2L)
+  print(out)
+  utils::write.csv(label(out), paste0(prefix, "-coverage.csv"), row.names = FALSE)
+  utils::write.csv(label(model_rows), paste0(prefix, "-admitted.csv"), row.names = FALSE)
+  counters <- intersect(c("request_uid", "attempt_id", "submission_id", "input_tokens",
+                          "output_tokens", "total_tokens"), names(usage))
+  utils::write.csv(label(usage[counters]), paste0(prefix, "-usage.csv"), row.names = FALSE)
+  utils::write.csv(label(data.frame(item_id = planned_ids, represented = planned_ids %in% represented)),
+                   paste0(prefix, "-roster.csv"), row.names = FALSE)
+
+  if (length(missing_ids)) {
+    message("No valid admitted comparisons for: ", paste(missing_ids, collapse = ", "),
+            ". A whole-study ranking is unavailable for this cut.")
+    return(invisible(NULL))
+  }
+  if (!estimate) return(invisible(NULL))
+  if (!requireNamespace("brglm2", quietly = TRUE)) {
+    message('Judgments exported. Run install.packages("brglm2") and reopen to fit the model.')
+    return(invisible(NULL))
+  }
+  # The estimator checks that the admitted comparisons connect the whole roster.
   fit <- pairwiseLLM::fit_bt_model(bt_data, engine = "brglm2", verbose = FALSE)
   estimates <- pairwiseLLM::summarize_bt_fit(fit)[, c("ID", "theta", "se", "reliability")]
   print(estimates)
-  # utils::write.csv(estimates, "bridge-estimates.csv", row.names = FALSE)
+  utils::write.csv(label(estimates), paste0(prefix, "-estimates.csv"), row.names = FALSE)
+  invisible(estimates)
 }
-# utils::write.csv(model_rows, "bridge-judgments.csv", row.names = FALSE)
+
+if (lesson %in% c("synthetic", "reopen")) {
+  if (dir.exists(study_path)) print(pairwiseLLM::list_pairwise_runs(path = study_path))
+  saved <- read_comparison_index()
+  if (lesson == "synthetic") saved <- subset(saved, mode == "synthetic_choice")
+  for (i in seq_len(nrow(saved))) {
+    selected <- saved[i, , drop = FALSE]
+    if (is.na(selected$cut_id)) {
+      message(selected$prompt_id, " / ", selected$mode, ": no cut selected. Inspect the status of its original.")
+    } else export_comparison_cut(open_comparison_cut(selected), selected)
+  }
+}

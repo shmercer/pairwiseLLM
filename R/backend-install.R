@@ -87,7 +87,9 @@ judgment_windows_access <- function(path, private = path, final_file = FALSE, st
     "  $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)",
     "  if ($null -eq $raw.DiscretionaryAcl) { throw 'Missing DACL' }",
     "  foreach ($ace in $acl.GetAccessRules($true, $true, $sid)) {",
-    "    if ($ace.AccessControlType -ne 'Allow' -or $ace.IdentityReference.Value -in $allowed -or",
+    # Owner Rights applies to the owner already verified above. CPython uses
+    # this ACE when creating a Windows directory with mode 0700.
+    "    if ($ace.AccessControlType -ne 'Allow' -or $ace.IdentityReference.Value -in ($allowed + 'S-1-3-4') -or",
     "        ($ace.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }",
     "    $rights = if ($subtree -or !$directory -or $inside) { $write } else { $replace }",
     "    if (($inside -and $strict) -or ($ace.FileSystemRights -band $rights)) { throw 'Untrusted DACL' }",
@@ -530,7 +532,10 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
       return(invisible(list(status = "reused", version = release$backend_version, identity = identity)))
     }
   }
-  generation <- tempfile(paste0("backend-", substr(release$payload_sha256, 1L, 12L), "-"), tmpdir = root)
+  # Completion metadata carries the payload identity. Leave room for long
+  # dependency filenames under the Windows per-user installation path.
+  prefix <- if (windows) "j-" else paste0("backend-", substr(release$payload_sha256, 1L, 12L), "-")
+  generation <- tempfile(prefix, tmpdir = root)
   dir.create(generation, mode = "0700")
   if (!judgment_private_path(generation, root)) stop("Could not create a private installation folder.", call. = FALSE)
   archive <- file.path(generation, "bundle.zip")
@@ -570,7 +575,15 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
   result <- processx::run(interpreter, c("-I", file.path(generation, installer),
     file.path(generation, "wheels", "manifest.json"), file.path(generation, "env")),
     env = judgment_bootstrap_env(), error_on_status = FALSE, timeout = 600)
-  if (result$status != 0L) stop("Backend installation failed. ", trimws(result$stderr), call. = FALSE)
+  if (result$status != 0L) {
+    if (windows && grepl("Windows Long Path support|WinError 206|filename or extension is too long",
+                         result$stderr, ignore.case = TRUE)) {
+      stop("Windows could not unpack a dependency at this path. Use a shorter private local ",
+           "R user-data directory with R_USER_DATA_DIR and retry install_backend(). ",
+           "Keep existing installations and saved studies at their original locations.", call. = FALSE)
+    }
+    stop("Backend installation failed. ", trimws(result$stderr), call. = FALSE)
+  }
   console <- judgment_console(generation)
   if (.Platform$OS.type != "windows") {
     Sys.chmod(fs::dir_ls(file.path(generation, "env"), recurse = TRUE, type = "directory"), "0700")

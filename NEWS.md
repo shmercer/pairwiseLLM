@@ -4,7 +4,10 @@
 
 - Install and discover the shared JudgmentLLM backend with `install_backend()`.
 - Find original fixed-comparison runs in a fresh session and reopen exact cuts
-  through their saved references. See the researcher comparison guide.
+  through their saved references. The researcher comparison guide uses a
+  named native Choice original and checks the full planned roster before fitting.
+- Verify the Windows launch chain when private Python directories carry an
+  Owner Rights rule. Shorter new backend paths leave room for dependency files.
 
 
 - Managed OpenAI Luna Choice supports independent live and independent bulk-live. Add saved-run stop for managed generative live and native Batch, and explicit provider cancellation for verified OpenAI Responses and Anthropic Messages jobs.

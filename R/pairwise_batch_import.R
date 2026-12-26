@@ -159,7 +159,10 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
     if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) || !missing(backend_pin)) {
       pairwise_config_error("reference", "omit run_id, store, source_manifest_sha256 and backend_pin")
     }
-    ref <- pairwise_verify_native_batch_reference(reference, executable)
+    # Compare against the verified original later, including when the caller
+    # supplied a saved directory or reference filename rather than an R list.
+    reference <- pairwise_verify_native_batch_reference(reference, executable)
+    ref <- reference
     study <- pairwise_is_study_batch(ref, pin)
     if (is.null(pairs) && study) pairs <- pairwise_saved_batch_pairs(ref)
     if (pairwise_string(result_cut)) {

@@ -17,14 +17,12 @@ system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")
 ```
 
 Copy the installed file into a private study folder. Set `lesson` to
-`"local"` to prepare and inspect two task prompts through the saved originals.
-Use `"synthetic"` to score invented responses locally and record the original
-references and cut IDs in a CSV. After restarting R, run the same script with
-`lesson <- "reopen"` to verify those exact cuts and export. A lesson selected
-from the command line with `Rscript` is equivalent. The default runs the design
-and illustrative analysis only. For the local lesson, select `"live"`,
-`"bulk_live"`, or `"batch_native"` separately. The saved Batch preview checks
-the original seal and the retained request member.
+`"local"` to prepare and inspect two named generative originals. Choose
+`"live"`, `"bulk_live"` or `"batch_native"`. Choose `"native_choice"`
+to prepare the named native Choice original. Use `"synthetic"` for the
+offline mock or `"reopen"` in a fresh R session to reopen exact selected
+cuts and export. The default runs only the design. Set `study_path` to
+the same folder if you restart R from another directory.
 
 ### Plan a study
 
@@ -49,7 +47,9 @@ reported quantities. Generative routes may supply explanations or only a
 winner. Do not impute missing probability or usage fields.
 
 The script labels each command that can transmit data. After a restart,
-find the original with `list_pairwise_runs()` or supply its named location.
+find the original with `list_pairwise_runs(path = study_path)`, or open
+the saved reference from the prompt-and-mode index. Repeating preparation
+keeps the same named native Choice original and its chosen cut.
 Check local status first when acceptance is uncertain. Read accepted Batch
 jobs with collect-only. Explicit wave advancement or an eligible retry can
 send paid work. Keep the cut reference if you need to reproduce an analysis
@@ -57,17 +57,34 @@ after the original has advanced.
 
 ### Interpret and export
 
-Inspect scheduled, missing, failed, and accepted comparisons before fitting.
-The admitted `model` table retains the response IDs in actual presented order.
-Count usage rows before joining them to judgments. A physical request can
-contribute more than one scientific row. Use `build_bt_data()` and the
-existing Bradley–Terry estimator on admitted outcomes after checking that the
-design remains connected. Higher `theta` is relative to other responses on
-the same criterion. Review its standard error, the reliability summary, and
-the comparison design before drawing substantive conclusions. The offline
-example illustrates the calculation with six accepted comparisons. Its
-negative reliability estimate means the estimated error variance exceeds
-the observed spread. It gives no basis for claiming reliable separation.
+Select a cut only when one is available. For live comparisons you can
+inspect the current cumulative view before choosing a cut. Batch collection
+can return no new cut. For native Choice, publish a local cut after
+checking the original. The study index carries the exact selection across
+restarts and keeps the earlier selection when preparation is repeated.
+
+The coverage export retains scheduled, unsuccessful and missing occurrences,
+along with actual order, attempt identity, winner and reported probabilities.
+Count physical usage before joining it to judgments. One physical request can
+produce several scientific rows. Unknown usage stays missing and is distinct
+from a reported zero.
+
+For the selected trait, compare all scheduled response IDs with IDs in valid
+admitted outcomes. If a response has no such outcomes, report the missing ID
+and withhold a whole-study ranking. The remaining responses may form a
+connected subset. Install the optional analysis engine once:
+
+```{r bt-engine, eval=FALSE}
+install.packages("brglm2")
+```
+
+The script passes the admitted comparisons to `build_bt_data()` and
+`fit_bt_model(engine = "brglm2")`, which checks that the admitted graph
+connects the full roster. Higher `theta` is relative to responses assessed
+on the same criterion. Inspect standard errors, model reliability, and the
+design before interpreting the ranking. In the mock rehearsal the three responses
+can receive the same estimate, leaving reliability unavailable. Exports record
+the prompt and cut ID.
 
 ## Citation
 
