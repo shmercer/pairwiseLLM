@@ -1,5 +1,12 @@
 # pairwiseLLM (development version)
 
+## Coordinated researcher workflow
+
+- Install and discover the shared JudgmentLLM backend with `install_backend()`.
+- Find original fixed-comparison runs in a fresh session and reopen exact cuts
+  through their saved references. See the researcher comparison guide.
+
+
 - Managed OpenAI Luna Choice supports independent live and independent bulk-live. Add saved-run stop for managed generative live and native Batch, and explicit provider cancellation for verified OpenAI Responses and Anthropic Messages jobs.
 
 * Inspect saved native Decisions eligibility and reopen retry outcomes offline.

@@ -7,7 +7,7 @@
 \title{Import a sealed JudgmentLLM comparative Batch result cut}
 \usage{
 import_pairwise_batch_results(
-  pairs,
+  pairs = NULL,
   run_id,
   store,
   source_manifest_sha256,

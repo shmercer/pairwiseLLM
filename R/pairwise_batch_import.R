@@ -127,7 +127,7 @@
 #' @seealso [write_pairwise_pairs()], [build_bt_data()]
 #' @family installed backend
 #' @export
-import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_sha256,
+import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_manifest_sha256,
                                           executable = NULL, research_dir = NULL, include_audit = TRUE,
                                           backend_pin = c("default", "openai_comparative_ordinary",
                                                           "anthropic_comparative_ordinary",
@@ -161,6 +161,11 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     }
     ref <- pairwise_verify_native_batch_reference(reference)
     study <- pairwise_is_study_batch(ref, pin)
+    if (is.null(pairs) && study) pairs <- pairwise_saved_batch_pairs(ref)
+    if (pairwise_string(result_cut)) {
+      result_cut <- verify_pairwise_batch_result_cut(ref, result_cut, executable)
+      saved <- TRUE
+    }
     wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
     if (identical(pairwise_openai_batch_role(ref, pin), "openai_comparative_expanded_waves")) {
       wave_role <- "openai_comparative_expanded_waves"
@@ -193,9 +198,17 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
   }
   if (study && !saved) {
-    if (!is.null(report_progress)) report_progress("Publishing the current result cut from local evidence")
     backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
-    result_cut <- pairwise_publish_study_cut(ref, backend)
+    if (identical(ref$backend$package_payload_sha256, judgment_release()$payload_sha256)) {
+      directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
+      ids <- sub("[.]json$", "", list.files(file.path(directory, "batch", "audits"),
+                                             pattern = "^[0-9a-f]{64}[.]json$"))
+      if (length(ids) > 1L) {
+        pairwise_config_error("result_cut", paste("choose a saved cut:", paste(ids, collapse = ", ")))
+      }
+      result_cut <- if (length(ids)) verify_pairwise_batch_result_cut(ref, ids, executable)
+      else pairwise_config_error("result_cut", "collect the original Batch before selecting a result cut")
+    } else result_cut <- pairwise_publish_study_cut(ref, backend)
     saved <- TRUE
   }
   if (saved) {

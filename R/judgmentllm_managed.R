@@ -1,5 +1,5 @@
-pairwise_managed_backend_role <- "managed_study_backend_h"
-pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_g3",
+pairwise_managed_backend_role <- "managed_study_backend_h_release"
+pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_h", "managed_study_backend_g3",
                                     "managed_study_backend_package_g")
 pairwise_managed_backend_roles <- c(pairwise_current_managed_roles,
                                    "managed_study_backend_h_36989eb",
@@ -113,10 +113,11 @@ pairwise_managed_decisions_source <- function(source, manifest, provider) {
 
 pairwise_managed_decisions_publication <- function(ref, backend, destination, cut_id = NULL,
                                                    reference = ref, wait_callback = NULL,
-                                                   execution_deadline = NULL) {
+                                                   execution_deadline = NULL, recover_bound = FALSE) {
   args <- c(paste0("--run=", ref$run_id), paste0("--store=", ref$store),
             paste0("--destination=", destination),
-            if (is.null(cut_id)) "--snapshot" else paste0("--cut-id=", cut_id), "--json")
+            if (recover_bound) "--recover" else if (is.null(cut_id)) "--snapshot" else
+              paste0("--cut-id=", cut_id), "--json")
   on_error <- function(report, status) {
     if (!identical(status, 1L) || !identical(report$status, "error") ||
         !identical(report$error$category, "execution") || !identical(report$run_id, ref$run_id)) return()
@@ -124,10 +125,12 @@ pairwise_managed_decisions_publication <- function(ref, backend, destination, cu
     guidance <- pairwise_storage_guidance(failure)
     message <- report$error$message
     prefix <- "Decisions export publication did not complete. Recover cut "
-    tail <- " with --cut-id and use a new destination if it contains another cut."
+    tails <- c(" with --cut-id and use a new destination if it contains another cut.",
+               " with --recover at the original destination.")
+    tail <- if (pairwise_string(message)) tails[endsWith(message, tails)][1L] else NA_character_
     id <- if (!is.null(guidance) && pairwise_sha256(failure$cut_id)) {
       failure$cut_id
-    } else if (pairwise_string(message) && startsWith(message, prefix) && endsWith(message, tail)) {
+    } else if (pairwise_string(message) && startsWith(message, prefix) && !is.na(tail)) {
       substr(message, nchar(prefix) + 1L, nchar(message) - nchar(tail))
     }
     if (pairwise_sha256(id) && (is.null(cut_id) || identical(id, cut_id))) {

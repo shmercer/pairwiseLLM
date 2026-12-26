@@ -66,6 +66,24 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
   managed_ref <- if (saved_managed) decoded$run else decoded
   if (pairwise_managed_decisions_reference(managed_ref, read_backend_pin())) {
     ref <- pairwise_decisions_validate_run_ref(managed_ref)
+    if (!saved_managed && is.null(destination) && is.null(handoff_sha256) &&
+        identical(ref$backend$package_payload_sha256, judgment_release()$payload_sha256)) {
+      selected <- paste0(reference, ".result.json")
+      destination <- paste0(reference, ".result-cut")
+      if (isTRUE(backend_file_type(selected) == "file")) {
+        return(import_pairwise_decisions_result_cut(selected, executable = executable,
+                                                    progress = progress))
+      }
+      if (!file.exists(file.path(destination, "handoff.json"))) {
+        backend <- pairwise_decisions_run_backend(ref, executable)
+        reply <- pairwise_managed_decisions_publication(ref, backend, destination,
+                                                        recover_bound = TRUE)
+        handoff_sha256 <- reply$data$handoff_sha256
+      }
+      return(recover_pairwise_decisions_result_cut(destination = destination,
+        reference_out = selected, handoff_sha256 = handoff_sha256,
+        executable = executable, reference = reference))
+    }
     if (saved_managed) {
       if (!identical(decoded$schema_version, 1L) || !pairwise_sha256(decoded$bundle_id) ||
           (!is.null(handoff_sha256) && !identical(handoff_sha256, decoded$handoff_sha256)) ||

@@ -1,0 +1,39 @@
+{
+  "backend_version": "0.1.0a3",
+  "dependency_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+  "payload_sha256": "b87682a67a8b164cc82fdd2c00a2143bc9b45b0e075d7927424e31144f16a716",
+  "platforms": {
+    "linux-x86_64": {
+      "asset": "judgmentllm-0.1.0a3-linux-x86_64.zip",
+      "bytes": 135868006,
+      "interpreter": "python/bin/python3.12",
+      "runtime_archive": "cpython-3.12.16+20261211-x86_64-unknown-linux-gnu-install_only.tar.gz",
+      "runtime_profile": "677af50db0ccbf82930385b7ff095e283b2283b050e90587009c7d56dbb38655",
+      "runtime_sha256": "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7",
+      "sha256": "980a49a01b81c3d4186793411675390ff6a17f8b8409d264d6991613af95e143"
+    },
+    "macos-x86_64": {
+      "asset": "judgmentllm-0.1.0a3-macos-x86_64.zip",
+      "bytes": 50625736,
+      "interpreter": "python/bin/python3.12",
+      "runtime_archive": "cpython-3.12.16+20261211-x86_64-apple-darwin-install_only.tar.gz",
+      "runtime_profile": "c626038578da843e86810b054ec692e0eec98e4bc9f8197da3a6a1030a7a289c",
+      "runtime_sha256": "d642d077d284f2cb95c9ddef23f186257f3383ea6a8d249c54cb4129f6f0a88e",
+      "sha256": "31cadaafe8be9edf94efbdf22cfa2397c8c8baa5059ba1c1504631ae5ff2fd76"
+    },
+    "windows-x86_64": {
+      "asset": "judgmentllm-0.1.0a3-windows-x86_64.zip",
+      "bytes": 65385312,
+      "interpreter": "python/python.exe",
+      "runtime_archive": "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz",
+      "runtime_profile": "4e2aeddad0a8de89d50fc3aee82ae4055b69302f2fb158a4f40f2426e549b99c",
+      "runtime_sha256": "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82",
+      "sha256": "ab04cad92416b17cb80c217bc2eaab1524d8b830e0bddd89b6c1c1fc8da5931e"
+    }
+  },
+  "producer_commit": "5a8cf862801f2389d7c4cc43579e55933ecf6ea8",
+  "producer_tree": "f2a5ed1287e274b6d457f882b917a713c6f4766d",
+  "release_url": "https://github.com/shmercer/judgmentLLM/releases/download/package-h-study-1",
+  "schema_version": 1,
+  "wheel_sha256": "3cffb72343d3f85b0a7e885a9301ff2ffd0ee41884258965edf0e944569b974f"
+}

@@ -78,6 +78,7 @@ articles:
   - title: "Getting Started"
     contents:
       - getting-started
+      - researcher-comparison
 
   - title: "Provider and Batch Workflows"
     contents:

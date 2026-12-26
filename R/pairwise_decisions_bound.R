@@ -240,6 +240,28 @@ pairwise_decisions_data_spec <- function(spec, directory = NULL, store = NULL) {
 
 pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, executable,
                                             progress, deadline) {
+  if (!is.null(store)) {
+    store <- pairwise_path(store, "store")
+    if (is.null(reference)) reference <- paste0(sub("/$", "", store), ".decisions.json")
+  }
+  fingerprint <- pairwise_study_fingerprint(spec, options = run_id)
+  if (!is.null(reference)) {
+    reference <- pairwise_path(reference, "reference")
+    if (pairwise_decisions_record_exists(reference) ||
+        pairwise_decisions_record_exists(paste0(reference, ".prepare.json"))) {
+      pairwise_match_study(paste0(reference, ".study.json"), fingerprint)
+      intent <- if (pairwise_decisions_record_exists(reference)) pairwise_decisions_read_run_ref(reference)
+      else pairwise_decisions_read_preparation_intent(paste0(reference, ".prepare.json"))
+      if (!is.null(store) && !identical(pairwise_base_dir(store), intent$store)) {
+        pairwise_config_error("store", "use the saved original directory")
+      }
+      prepared <- recover_pairwise_decisions_preparation(reference, executable)
+      prepared$pairs$backend_pair_uid <- vapply(prepared$occurrences, function(row) row$pair$pair_uid, "")
+      prepared$saved_reference <- reference
+      prepared$reused <- TRUE
+      return(prepared)
+    }
+  }
   executable <- pairwise_current_managed_backend(executable, execution_deadline = deadline)$executable
   pairwise_check_execution_deadline(deadline)
   if (is.null(reference)) {
@@ -258,7 +280,10 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
   if (is.null(store)) {
     store <- file.path(directory, "store")
     if (!dir.create(store, mode = "0700")) pairwise_config_error("store", "choose a new local directory")
+  } else if (!dir.exists(store) && !dir.create(store, mode = "0700")) {
+    pairwise_config_error("store", "choose a private local directory with an existing parent")
   }
+  write_pairwise_wire(list(fingerprint = fingerprint), paste0(reference, ".study.json"))
   run_id <- run_id %||% basename(directory)
   if (pairwise_progress_enabled(progress)) message("Decisions | Preparing responses and fixed presentation design.")
   material <- pairwise_decisions_data_spec(spec, directory, pairwise_base_dir(store))
@@ -273,6 +298,9 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
   prepared$pairs$backend_pair_uid <- vapply(prepared$occurrences, function(row) row$pair$pair_uid, "")
   pairwise_check_execution_deadline(deadline)
   prepared$saved_reference <- reference
+  if (pairwise_progress_enabled(progress)) {
+    message("Saved run: ", reference, " (", nrow(prepared$pairs), " planned comparisons)")
+  }
   prepared
 }
 

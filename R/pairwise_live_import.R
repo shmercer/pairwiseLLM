@@ -61,7 +61,8 @@ import_pairwise_live_results <- function(pairs, run_id, store, source_manifest_s
 
 pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_sha256,
                                          backend, include_audit, on_chunk, chunk_size,
-                                         progress, deadline, view = NULL, saved_route = NULL) {
+                                         progress, deadline, view = NULL, saved_route = NULL,
+                                         bundle_id = NULL) {
   progress_report <- pairwise_operation_progress(progress, "Comparisons")
   heartbeat <- if (!is.null(progress_report)) function() progress_report()
   on_rows <- function(done, total) {
@@ -78,6 +79,9 @@ pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_s
     pairwise_config_error("chunk_size", "supply a positive integer")
   }
   keep_records <- include_audit && is.null(on_chunk)
+  if (!is.null(bundle_id) && !pairwise_sha256(bundle_id)) {
+    pairwise_config_error("bundle_id", "supply the exact saved live result bundle ID")
+  }
   schedule <- pairwise_batch_schedule(pairs)
   run_id <- pairwise_value(run_id, "id", "run_id")
   store <- pairwise_base_dir(store)
@@ -89,12 +93,18 @@ pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_s
   pairwise_check_execution_deadline(deadline)
   if (!is.null(progress_report)) progress_report("Reading verified run provenance")
   reply <- pairwise_batch_query(backend, c("results", "provenance"),
-    c(args, if (!is.null(view)) paste0("--view=", view)), run_id,
+    c(args, if (!is.null(bundle_id)) paste0("--bundle-id=", bundle_id) else
+      if (!is.null(view)) paste0("--view=", view)), run_id,
     pairwise_live_import_error, timeout = Inf, wait_callback = heartbeat,
     execution_deadline = deadline)
   bundle <- pairwise_live_bundle(reply, backend$schemas, store, source_manifest_sha256)
   manifest <- bundle$manifest
-  if (!is.null(view) && !identical(manifest$view, view)) pairwise_live_import_error("requested result view")
+  if (!is.null(bundle_id) && !identical(manifest$bundle_id, bundle_id)) {
+    pairwise_live_import_error("requested saved result cut")
+  }
+  if (is.null(bundle_id) && !is.null(view) && !identical(manifest$view, view)) {
+    pairwise_live_import_error("requested result view")
+  }
   mode <- bundle$mode
   preparation <- pairwise_batch_source_manifest(bundle$run_directory, run_id,
                                                 source_manifest_sha256, mode)$manifest

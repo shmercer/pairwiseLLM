@@ -55,7 +55,7 @@
 #' @family native comparative Batch
 #' @seealso [collect_pairwise_batch()], [pairwise_batch_coverage()]
 #' @export
-inspect_pairwise_batch <- function(pairs, reference, result_cut = NULL, original_cut = NULL,
+inspect_pairwise_batch <- function(pairs = NULL, reference, result_cut = NULL, original_cut = NULL,
                                    executable = NULL, quiet = !interactive()) {
   quiet <- pairwise_value(quiet, "logical", "quiet")
   ref <- pairwise_verify_native_batch_reference(reference)

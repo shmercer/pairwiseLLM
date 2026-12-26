@@ -189,7 +189,7 @@
 #' @seealso [write_pairwise_pairs()], [import_pairwise_batch_results()]
 #' @family installed backend
 #' @export
-prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL,
+prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, executable = NULL,
                                    backend_pin = c("default", "openai_comparative_ordinary",
                                                    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
                                                    "openai_comparative_original_waves", "openai_comparative_wave_wait",
@@ -221,6 +221,22 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   gemini_stream <- identical(role, pairwise_gemini_stream_role)
   gemini <- gemini_stream || identical(role, "gemini_comparative_batch_ordinary")
   wire <- pairwise_spec_wire(spec)
+  location <- pairwise_study_location(store, NULL, run_id, mode = "batch")
+  run_id <- location$run_id
+  store <- location$store
+  options <- list(pairwise_batch_schedule(pairs), role, max_job_requests, max_job_input_bytes,
+                  queue_input_tokens, queue_utilization_percent, batch_capacity, automatic_retry)
+  fingerprint <- pairwise_study_fingerprint(wire, options)
+  proof <- file.path(store, "pairwise-batch-study.json")
+  if (dir.exists(store)) {
+    pairwise_match_study(proof, fingerprint)
+    ref <- pairwise_verify_native_batch_reference(store)
+    if (!is.null(location$explicit_id) && !identical(ref$run_id, location$explicit_id)) {
+      pairwise_config_error("run_id", "use the saved original run identifier")
+    }
+    status <- pairwise_batch_status(ref, executable = executable)
+    return(list(reference = ref, run_status = status$run_status, data = status$data))
+  }
   pin <- read_backend_pin()
   study <- identical(role, pairwise_study_batch_role)
   if (automatic || study) {
@@ -340,6 +356,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   store <- pairwise_base_dir(store)
   if (!is.null(backend$managed)) pairwise_initialize_managed_store(backend, store)
+  retained <- file.path(store, "pairwise-batch-pairs.jsonl")
+  if (!file.copy(wire$pairs, retained)) pairwise_native_batch_error("the saved authored schedule")
   if (wire$provider == "openai" || anthropic || gemini || study) {
     config <- file.path(store, "pairwise-batch-config.json")
   } else {
@@ -348,6 +366,13 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     config <- file.path(config_dir, "batch.json")
   }
   write_pairwise_wire(wire, config)
+  receipt <- list(fingerprint = fingerprint)
+  if (study && !is.null(backend$managed)) {
+    receipt <- c(receipt, list(run_id = run_id, store = store, kind = route$kind,
+      backend_payload_sha256 = backend$managed$package_payload_sha256,
+      configuration_sha256 = judgment_hash(config)))
+  }
+  write_pairwise_wire(receipt, file.path(store, "pairwise-batch-study.json"))
   if (waves || study) materials$configuration <- pairwise_native_batch_file_commitment(config, "configuration")
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
   prepare_args <- c(args, paste0("--config=", config))
@@ -533,6 +558,16 @@ cancel_pairwise_batch <- function(reference, executable = NULL, timeout = NULL, 
 }
 
 pairwise_verify_native_batch_reference <- function(reference) {
+  if (pairwise_string(reference)) {
+    path <- pairwise_path(reference, "reference")
+    if (basename(path) == "pairwise-batch.json") path <- dirname(path)
+    store <- pairwise_base_dir(path)
+    if (!file.exists(file.path(store, "pairwise-batch.json")) &&
+        file.exists(file.path(store, "pairwise-batch-study.json"))) {
+      return(pairwise_recover_study_batch(store))
+    }
+    return(pairwise_read_native_batch_ref(store))
+  }
   ref <- reference
   if (!is.list(ref) || !backend_json_object(ref) || !pairwise_string(ref[["store"]])) {
     pairwise_native_batch_error("the original preparation reference")

@@ -12,9 +12,9 @@
 \usage{
 prepare_pairwise_live(
   spec,
-  run_id,
-  store,
-  reference,
+  run_id = NULL,
+  store = NULL,
+  reference = NULL,
   executable = NULL,
   timeout = NULL,
   progress = NULL,
@@ -23,9 +23,9 @@ prepare_pairwise_live(
 
 run_pairwise_live(
   spec,
-  run_id,
-  store,
-  reference,
+  run_id = NULL,
+  store = NULL,
+  reference = NULL,
   executable = NULL,
   progress = NULL,
   timeout = NULL,
@@ -49,14 +49,15 @@ resume_pairwise_live_run(
 
 read_pairwise_live_run(
   reference,
-  pairs,
+  pairs = NULL,
   executable = NULL,
   include_audit = TRUE,
   on_chunk = NULL,
   chunk_size = 1024L,
   timeout = NULL,
   progress = NULL,
-  view = c("cumulative", "original")
+  view = c("cumulative", "original"),
+  bundle_id = NULL
 )
 }
 \arguments{
@@ -93,6 +94,8 @@ new original physical requests during this invocation.}
 usage pages in original schedule order.}
 
 \item{view}{Read the original or cumulative verified cut for a managed run.}
+
+\item{bundle_id}{Optional exact bundle ID from a previously read managed live cut.}
 }
 \value{
 Preparation, execution and status return the verified backend

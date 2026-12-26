@@ -395,6 +395,12 @@ pairwise_spec_wire <- function(spec) {
     if (length(section)) wire[[key]] <- section
   }
   if (!is.null(wire$prompt$file)) wire$prompt$file <- pairwise_path(wire$prompt$file, "prompt.file", base_dir)
+  if (wire$schema_version == 3L && identical(wire$prompt$structured_output, "native") &&
+      is.null(wire$prompt$native_mechanism)) {
+    wire$prompt$native_mechanism <- switch(paste(wire$provider, wire$endpoint, sep = "/"),
+      "openai/responses" = "openai.responses.text.format",
+      "anthropic/messages" = "anthropic.messages.output_config.format")
+  }
   pairwise_check_version(wire)
   wire
 }

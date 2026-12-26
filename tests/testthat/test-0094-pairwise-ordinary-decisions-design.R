@@ -105,7 +105,7 @@ test_that("managed PATH discovery skips an incompatible console without changing
   withr::local_options(list(pairwisellm.backend = NULL))
   withr::local_envvar(c(PAIRWISELLM_BACKEND = NA_character_))
   local_mocked_bindings(pairwise_backend_path_candidates = function() c("older", "compatible"),
-                        resolve_backend_file = identity)
+                        resolve_backend_file = identity, judgment_trusted_legacy = function(path) TRUE)
   probed <- character()
   check <- function(path) {
     probed <<- c(probed, path)
@@ -130,6 +130,7 @@ test_that("managed discovery prefers the current build and reopens with the exac
   candidates <- c("exact", "current")
   local_mocked_bindings(read_backend_pin = function() pin,
     pairwise_backend_path_candidates = function() candidates, resolve_backend_file = identity,
+    judgment_trusted_legacy = function(path) TRUE,
     pairwise_check_backend_identity = function(executable, pin, role, purpose, error_class, ...) {
       available <- vapply(pin[role], `[[`, "", "package_payload_sha256")
       if (!executable %in% available) {
@@ -213,4 +214,16 @@ test_that("the bound Decisions lock waits only for the remaining caller budget",
   now <- 101.5
   expect_error(pairwise_decisions_acquire_start_lock(ref, deadline), class = "pairwisellm_backend_timeout")
   expect_identical(wait_ms, 500L)
+})
+
+test_that("implicit discovery refuses a writable legacy launcher", {
+  skip_on_os("windows")
+  directory <- withr::local_tempdir()
+  Sys.chmod(directory, "0700")
+  launcher <- file.path(directory, "judgmentllm")
+  writeLines("#!/bin/sh", launcher)
+  Sys.chmod(launcher, "0700", use_umask = FALSE)
+  expect_true(judgment_trusted_legacy(launcher))
+  Sys.chmod(launcher, "0777", use_umask = FALSE)
+  expect_false(judgment_trusted_legacy(launcher))
 })

@@ -1,0 +1,63 @@
+---
+title: "Compare your own responses"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Compare your own responses}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Install the coordinated R packages with the
+[shared setup guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+The installed editable script starts with
+invented responses. Open a copy in ordinary RStudio and run one section at a time.
+
+```{r comparison-script}
+system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")
+```
+
+### Plan a study
+
+Choose a criterion and a set of pairs. The example compares each pair in
+both orders. Each occurrence has its own `pair_uid`. A first-position choice
+belongs to whichever response was shown first in that occurrence. Keep
+original and presented IDs, because reversals can change the winner. Change
+the criteria and select pairs before preparing a study. Use a separate saved
+run for each task prompt, and keep a CSV mapping prompt IDs to original run
+references so exported estimates and judgments can be joined later.
+
+### Preview, execute, and recover
+
+Inspect the exact request and the presentation order locally. Use ordinary
+live for a short pilot, bulk-live for controlled local concurrency, and
+native Batch for supported asynchronous provider jobs. The generative and
+native Choices sections use different specifications. Native Decisions has no
+Batch option. Retained probabilities and confidence describe different
+reported quantities. Generative routes may supply explanations or only a
+winner. Do not impute missing probability or usage fields.
+
+The script labels each command that can transmit data. After a restart,
+find the original with `list_pairwise_runs()` or supply its named location.
+Check local status first when acceptance is uncertain. Read accepted Batch
+jobs with collect-only. Explicit wave advancement or an eligible retry can
+send paid work. Keep the cut reference if you need to reproduce an analysis
+after the original has advanced.
+
+### Interpret and export
+
+Inspect scheduled, missing, failed, and accepted comparisons before fitting.
+The admitted `model` table retains the response IDs in actual presented order.
+Count usage rows before joining them to judgments. A physical request can
+contribute more than one scientific row. Use `build_bt_data()` and the
+existing Bradley–Terry estimator on admitted outcomes after checking that the
+design remains connected. Higher `theta` is relative to other responses on
+the same criterion. Review its standard error, the reliability summary, and
+the comparison design before drawing substantive conclusions. The offline
+example illustrates the calculation with six accepted comparisons. Its
+negative reliability estimate means the estimated error variance exceeds
+the observed spread. It gives no basis for claiming reliable separation.
+
+## Citation
+
+> Mercer, S. H. (2026). *Compare your own responses* [R package vignette]. Comprehensive R
+> Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM

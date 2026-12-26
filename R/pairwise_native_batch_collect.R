@@ -197,6 +197,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   original_only <- pairwise_value(original_only, "logical", "original_only")
   pin <- read_backend_pin()
+  if (pairwise_string(reference)) reference <- pairwise_verify_native_batch_reference(reference)
   if (is.list(reference) && pairwise_is_study_batch(reference, pin)) {
     ref <- pairwise_verify_native_batch_reference(reference)
     if ((credential_supplied && credential == "keyring") || !is.null(create_proof) || gemini_retry_download) {

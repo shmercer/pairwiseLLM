@@ -40,6 +40,10 @@
 #' @export
 list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backend = NULL,
                                progress = NULL) {
+  if (missing(path) && !dir.exists(path)) {
+    row <- pairwise_saved_run_row()
+    return(row[FALSE, names(row) != ".store", drop = FALSE])
+  }
   report <- pairwise_operation_progress(progress, "Comparisons")
   require_backend_package("fs")
   root <- pairwise_saved_run_real_path(pairwise_path(path, "path"))
@@ -94,6 +98,9 @@ pairwise_saved_run_locations <- function(root, progress = NULL) {
       return(invisible(NULL))
     }
     batch <- file.path(directory, "pairwise-batch.json")
+    if (!file.exists(batch) && file.exists(file.path(directory, "pairwise-batch-study.json"))) {
+      batch <- file.path(directory, "pairwise-batch-study.json")
+    }
     if (!is.na(backend_file_type(batch))) {
       candidates <<- c(candidates, batch)
       return(invisible(NULL))
@@ -104,8 +111,8 @@ pairwise_saved_run_locations <- function(root, progress = NULL) {
       candidates <<- c(candidates, directory)
       return(invisible(NULL))
     }
-    live_references <- intersect(sub("[.]seal[.]json$", "", entries[endsWith(entries, ".seal.json")]),
-                                 sub("[.]config[.]json$", "", entries[endsWith(entries, ".config.json")]))
+    live_references <- intersect(entries,
+      sub("[.]config[.]json$", "", entries[endsWith(entries, ".config.json")]))
     intents <- endsWith(entries, ".prepare.json") | pairwise_is_ordinary_decisions_reference(entries) |
       entries %in% live_references
     remaining <- 128L - length(candidates)
@@ -138,6 +145,14 @@ pairwise_saved_run_row <- function(location = NA_character_, verification = "unv
 }
 
 pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FALSE) {
+  if (identical(basename(candidate), "pairwise-batch-study.json")) {
+    intent <- tryCatch(pairwise_decisions_read_manifest(candidate, limit = 8192L),
+                       error = function(e) NULL)
+    found <- pairwise_saved_run_row(dirname(candidate), "pending",
+      "Check the original directory with pairwise_batch_status() to recover a sealed preparation.")
+    if (pairwise_id(intent$run_id)) found$run_id <- intent$run_id
+    return(found)
+  }
   batch <- identical(basename(candidate), "pairwise-batch.json")
   ordinary <- pairwise_is_ordinary_decisions_reference(candidate)
   grouped <- endsWith(candidate, ".prepare.json")
@@ -149,9 +164,7 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
     if (!isTRUE(backend_file_type(path) == "file")) return(NULL)
     tryCatch(pairwise_decisions_read_manifest(path, limit = limit), error = function(e) NULL)
   }
-  live_companions <- !batch &&
-    isTRUE(backend_file_type(paste0(candidate, ".config.json")) == "file") &&
-    isTRUE(backend_file_type(paste0(candidate, ".seal.json")) == "file")
+  live_companions <- !batch && isTRUE(backend_file_type(paste0(candidate, ".config.json")) == "file")
   record <- read_record(candidate, if (live_companions) 16384L else 8192L)
   object <- is.list(record) && backend_json_object(record)
   live <- live_companions && object && isTRUE(record[["managed_live_retry"]])
@@ -192,11 +205,12 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
     } else if (live) {
       intent <- pairwise_read_original_live(candidate)
       seal <- pairwise_original_live_seal(intent)
-      if (is.null(seal)) pairwise_original_live_error("saved preparation seal")
       checked <- pairwise_original_live_backend(console, intent)
       report <- pairwise_original_live_status(intent, checked)
       list(report = report, reference = c(intent, list(source_manifest_sha256 = seal)),
-           mode = intent$mode)
+           mode = intent$mode, detail = if (is.null(seal)) {
+             "Original preparation found. Reopen or explicitly continue this saved run."
+           })
     } else if (ordinary) {
       intent <- pairwise_read_ordinary_decisions(candidate)
       seal <- pairwise_saved_ordinary_decisions_seal(intent)

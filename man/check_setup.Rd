@@ -27,7 +27,7 @@ pairwiseLLM API-key variable \code{VERTEX_API_KEY}. Ollama has no key variable.}
 fingerprint and matching compatibility record names when available.}
 }
 \value{
-Invisibly, a list of three diagnostics. Each includes a \code{status}
+Invisibly, a list of diagnostics. Each includes a \code{status}
 and a \code{message} (\code{NULL} for a skipped check).
 \describe{
 \item{\code{backend}}{\code{available}, \code{missing}, \code{unusable} or \code{incompatible}.
@@ -84,6 +84,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},

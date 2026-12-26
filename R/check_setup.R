@@ -15,7 +15,7 @@
 #' @param quiet Suppress messages. Defaults to `TRUE` in noninteractive R.
 #' @param details Include the resolved console path, reported package payload
 #'   fingerprint and matching compatibility record names when available.
-#' @return Invisibly, a list of three diagnostics. Each includes a `status`
+#' @return Invisibly, a list of diagnostics. Each includes a `status`
 #'   and a `message` (`NULL` for a skipped check).
 #'   \describe{
 #'     \item{`backend`}{`available`, `missing`, `unusable` or `incompatible`.
@@ -87,13 +87,27 @@ check_setup <- function(provider = NULL, executable = NULL,
      pairwisellm_unsupported_backend_version = identity)
 
   backend <- setup_backend_status(version)
+  if (backend$status == "missing" && dir.exists(judgment_install_root()) &&
+      length(list.dirs(judgment_install_root(), recursive = FALSE))) {
+    backend$status <- "unusable"
+    backend$message <- paste("The per-user JudgmentLLM installation is incomplete or unusable.",
+                             "Run pairwiseLLM::install_backend() to repair it.")
+  }
   if (details && !is.null(resolved)) backend$executable <- resolved
   build <- if (identical(backend$status, "available")) {
     setup_build_status(resolved, version, pin, details)
   } else {
     list(status = "not_checked", message = NULL)
   }
-  report <- list(backend = backend, build = build, credentials = setup_credential_status(provider))
+  platform <- judgment_platform()
+  report <- list(
+    package = list(status = "available", version = as.character(utils::packageVersion("pairwiseLLM")),
+                   message = paste("pairwiseLLM", utils::packageVersion("pairwiseLLM"))),
+    platform = list(status = if (platform$supported) "supported" else "unsupported",
+                    target = platform$target, r_architecture = platform$r,
+                    message = if (!platform$supported) "Use a supported native R installation."),
+    backend = backend, build = build, credentials = setup_credential_status(provider))
+
   if (!quiet) {
     for (diagnostic in report) {
       if (!is.null(diagnostic$message)) message(diagnostic$message)
@@ -117,8 +131,7 @@ setup_backend_status <- function(version) {
     return(list(
       status = if (missing) "missing" else "unusable",
       message = paste(description,
-                      "Follow Install JudgmentLLM for R in the README to install it once,",
-                      "then run check_setup() again."),
+                      "Run pairwiseLLM::install_backend() once, then check_setup() again. See the README for offline setup."),
       version = NULL
     ))
   }
