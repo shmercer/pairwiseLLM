@@ -115,7 +115,7 @@ jobs:
           package: pairwiseLLM
           checkout: pairwisellm
           pin: pairwisellm/inst/judgmentllm-compatibility.json
-          pin-role: managed_study_backend_h
+          pin-role: managed_study_backend_h_release
           driver: pairwisellm/.github/scripts/check-managed-installed.R
           socket-filter: pairwisellm/.github/scripts/check-installed-backend.py
           sdk-set: study-batch

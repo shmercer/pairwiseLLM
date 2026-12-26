@@ -6,6 +6,9 @@
 - Find original fixed-comparison runs in a fresh session and reopen exact cuts
   through their saved references. The researcher comparison guide uses a
   named native Choice original and checks the full planned roster before fitting.
+  Batch exports show verified execution outcomes alongside scientific judgments.
+- Explicit Batch caching uses the capability reported by a verified managed
+  backend, preserving preparation on compatible earlier study builds.
 - Verify the Windows launch chain when private Python directories carry an
   Owner Rights rule. Shorter new backend paths leave room for dependency files.
 

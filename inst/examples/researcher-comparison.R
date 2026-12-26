@@ -276,8 +276,20 @@ export_comparison_cut <- function(cut, selected, trait = "reason", estimate = TR
   model_rows <- subset(cut$model, trait_id == trait)
   model_rows <- model_rows[!is.na(model_rows$better_id) &
     (model_rows$better_id == model_rows$A_id | model_rows$better_id == model_rows$B_id), ]
+  fields <- c("pair_uid", "status")
+  if (selected$mode == "batch_native") {
+    # A failed Batch job can leave no scientific judgment for its comparisons.
+    # Read execution evidence for the exact selected cut alongside that status.
+    verified <- pairwiseLLM::inspect_pairwise_batch(reference = selected$reference,
+      result_cut = selected$cut_id, quiet = TRUE)
+    position <- match(scientific$pair_uid, verified$comparisons$pair_uid)
+    stopifnot(identical(verified$result_cut$bundle_id, selected$cut_id), !anyNA(position))
+    scientific$execution_outcome <- verified$comparisons$execution_outcome[position]
+    print(table(scientific$execution_outcome, useNA = "ifany"))
+    fields <- c(fields, "execution_outcome")
+  }
   print(table(scientific$status, useNA = "ifany"))
-  print(scientific[scientific$status != "accepted", c("pair_uid", "status")])
+  print(scientific[scientific$status != "accepted", fields])
   usage <- pairwiseLLM::pairwise_request_usage(cut)
   print(pairwiseLLM::pairwise_request_usage_summary(usage))
   print(c(physical_rows = nrow(usage), unknown_total_tokens = sum(is.na(usage$total_tokens)),
@@ -300,6 +312,7 @@ export_comparison_cut <- function(cut, selected, trait = "reason", estimate = TR
   out <- scientific[c("pair_uid", "trait_id", "left_item_id", "right_item_id",
                        "status", "attempt_id", "winner_id", "winner_pos", "confidence",
                        "p_left", "p_right", "p_first", "p_second")]
+  if (selected$mode == "batch_native") out$execution_outcome <- scientific$execution_outcome
   out$presented_A <- vapply(scientific$presented_order, `[[`, "", 1L)
   out$presented_B <- vapply(scientific$presented_order, `[[`, "", 2L)
   print(out)

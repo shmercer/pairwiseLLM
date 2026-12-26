@@ -65,7 +65,9 @@ restarts and keeps the earlier selection when preparation is repeated.
 
 The coverage export retains scheduled, unsuccessful and missing occurrences,
 along with actual order, attempt identity, winner and reported probabilities.
-Count physical usage before joining it to judgments. One physical request can
+For Batch, the same cut supplies a separate execution outcome. A terminal
+job can fail without returning a scientific judgment. Count physical
+usage before joining it to judgments. One physical request can
 produce several scientific rows. Unknown usage stays missing and is distinct
 from a reported zero.
 

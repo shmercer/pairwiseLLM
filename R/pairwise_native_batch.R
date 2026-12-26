@@ -278,9 +278,10 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   anthropic <- anthropic_waves || anthropic_retry ||
     identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   explicit <- identical(wire$execution$cache_policy, "explicit")
+  ordinary_cache <- ordinary && pairwise_ordinary_cache_feature(wire$provider, "batch") %in% features
   if (!is.null(batch_capacity)) {
     if (!study || is.null(study_backend$backend$managed) ||
-        (explicit && !pairwise_ordinary_cache_feature(wire$provider, "batch") %in% features) ||
+        (explicit && !ordinary_cache) ||
         !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
       pairwise_config_error("batch_capacity", "use a supported managed native Batch route and omit the separate queue options")
     }
@@ -294,11 +295,11 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
     }
     wire$execution$batch_capacity <- batch_capacity
   }
-  if (explicit && (!study ||
+  if (explicit && !ordinary_cache && (!study ||
       !identical(study_backend$pin, pin[[pairwise_managed_backend_role]]))) {
     pairwise_config_error("spec", "explicit caching requires the verified managed Batch backend for offline preparation")
   }
-  if (explicit && ordinary && !pairwise_ordinary_cache_feature(wire$provider, "batch") %in% features) {
+  if (explicit && ordinary && !ordinary_cache) {
     pairwise_config_error("spec", "the installed backend does not support explicit caching on this native Batch route")
   }
   route <- pairwise_native_batch_check_spec(wire, anthropic || (study && wire$provider == "anthropic"),

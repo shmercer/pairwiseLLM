@@ -75,10 +75,10 @@ switch(phase,
     pins <- jsonlite::read_json(system.file("judgmentllm-compatibility.json", package = "pairwiseLLM",
                                            mustWork = TRUE))
     setup <- check_setup(details = TRUE, quiet = TRUE)$build
-    role <- if ("managed_study_backend_h" %in% setup$roles) {
-      "managed_study_backend_h"
-    } else if ("managed_study_backend_g3" %in% setup$roles) "managed_study_backend_g3" else
-      "managed_study_backend"
+    reviewed_roles <- c("managed_study_backend_h_release", "managed_study_backend_h",
+                        "managed_study_backend_g3", "managed_study_backend")
+    role <- intersect(reviewed_roles, setup$roles)[1L]
+    stopifnot(!is.na(role))
     pin <- pins[[role]]
     stopifnot(identical(pairwisellm_backend(managed = TRUE)$executable, console),
               setup$status == "verified", role %in% setup$roles,
@@ -91,7 +91,8 @@ switch(phase,
     prepare <- example("native-batch.R")$prepare_native_comparisons
     prepare_batch_case(prepare, "openai", "openai-comparative")
     gemini <- prepare_batch_case(prepare, "gemini", "gemini-comparative")
-    if (role %in% c("managed_study_backend_h", "managed_study_backend_g3")) {
+    if (role %in% c("managed_study_backend_h_release", "managed_study_backend_h",
+                    "managed_study_backend_g3")) {
       pending <- retry_pairwise_batch(gemini$reference, inspect = TRUE)
       stopifnot(pending$dispatch_qualified, pending$eligible_explicit$physical_requests == 0L)
       err <- tryCatch(retry_pairwise_batch(gemini$reference, pair_uids = gemini$pairs$pair_uid[[1L]]),
