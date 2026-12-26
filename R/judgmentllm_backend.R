@@ -203,8 +203,7 @@ find_backend_executable <- function(executable = NULL) {
     source <- "`PATH`"
     candidates <- pairwise_backend_path_candidates()
     for (candidate in candidates) {
-      if (!judgment_trusted_console(candidate, candidates)) next
-      resolved <- resolve_backend_file(candidate)
+      resolved <- judgment_automatic_console(candidate, candidates)
       if (!is.null(resolved)) return(resolved)
     }
   } else {
@@ -240,8 +239,7 @@ pairwise_discover_managed_backend <- function(executable, check, preferred = NUL
   first_failure <- fallback <- NULL
   candidates <- pairwise_backend_path_candidates()
   for (candidate in candidates) {
-    if (!judgment_trusted_console(candidate, candidates)) next
-    path <- resolve_backend_file(candidate)
+    path <- judgment_automatic_console(candidate, candidates)
     if (is.null(path)) next
     result <- tryCatch(check(path), error = function(e) {
       if (inherits(e, "pairwisellm_execution_deadline")) stop(e)

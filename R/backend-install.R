@@ -190,14 +190,16 @@ judgment_private_path <- function(path, private = path, final_file = FALSE,
   }
 }
 
-judgment_trusted_legacy <- function(console) {
+judgment_trusted_legacy <- function(console, resolved = NULL) {
   if (.Platform$OS.type == "windows") {
     return(judgment_windows_access(console, final_file = TRUE, strict = FALSE, chain = TRUE))
   }
   path <- path.expand(console)
   if (!judgment_private_path(dirname(path), require_private = FALSE)) return(FALSE)
-  resolved <- tryCatch(normalizePath(path, mustWork = TRUE), error = function(e) NULL)
-  !is.null(resolved) && judgment_private_path(resolved, final_file = TRUE, require_private = FALSE)
+  target <- tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
+                     error = function(e) NULL, warning = function(w) NULL)
+  !is.null(target) && (is.null(resolved) || identical(target, resolved)) &&
+    judgment_private_path(target, final_file = TRUE, require_private = FALSE)
 }
 
 judgment_console <- function(generation) {
@@ -311,17 +313,93 @@ judgment_backend_candidates <- function(legacy) {
   structure(unique(c(registered, legacy)), registered = registered)
 }
 
-judgment_trusted_console <- function(path, candidates) {
-  if (path %in% attr(candidates, "registered", exact = TRUE)) return(TRUE)
-  if (!judgment_trusted_legacy(path)) return(FALSE)
-  if (.Platform$OS.type != "windows") {
-    # A managed installation must pass its completion and launch-tree checks
-    # even when its bin directory also appears on PATH.
-    root <- normalizePath(judgment_install_root(), mustWork = FALSE)
-    target <- normalizePath(path.expand(path), mustWork = TRUE)
-    if (startsWith(target, paste0(root, "/"))) return(FALSE)
+judgment_path_below <- function(path, roots, windows) {
+  if (windows) {
+    path <- tolower(chartr("\\", "/", path))
+    roots <- tolower(chartr("\\", "/", roots))
   }
-  TRUE
+  roots <- sub("/+$", "", roots)
+  path <- sub("/+$", "", path)
+  any(path == roots | startsWith(path, paste0(roots, "/")))
+}
+
+# Automatic legacy selection must stay outside managed storage for the entire
+# path walk. A managed path can only enter discovery through registration.
+judgment_external_console_path <- function(path, root = judgment_install_root()) {
+  windows <- .Platform$OS.type == "windows"
+  root <- as.character(fs::path_abs(root))
+  root_info <- fs::file_info(root, follow = TRUE, fail = FALSE)
+  managed_directory <- isTRUE(root_info$type == "directory")
+  has_identity <- managed_directory && isTRUE(root_info$inode > 0) && !is.na(root_info$device_id)
+  if (managed_directory && !has_identity) return(NULL)
+  roots <- c(root, if (managed_directory) normalizePath(root, winslash = "/", mustWork = TRUE))
+
+  in_managed_storage <- function(path) judgment_path_below(path, roots, windows)
+  same_managed_directory <- function(info) {
+    has_identity && isTRUE(info$type == "directory") &&
+      isTRUE(info$device_id == root_info$device_id && info$inode == root_info$inode)
+  }
+
+  path <- path.expand(path)
+  if (windows) {
+    path <- judgment_windows_location(path)
+    if (is.null(path)) return(NULL)
+    path <- chartr("\\", "/", path)
+  }
+
+  walk <- function(spelling, current, followed = character()) {
+    if (windows) {
+      current <- substr(spelling, 1L, 3L)
+      spelling <- substring(spelling, 4L)
+    } else if (startsWith(spelling, "/")) {
+      current <- "/"
+      spelling <- sub("^/+", "", spelling)
+    }
+    absolute <- file.path(current, spelling)
+    if (in_managed_storage(current) ||
+        in_managed_storage(as.character(fs::path_norm(absolute))) ||
+        same_managed_directory(fs::file_info(current, fail = FALSE, follow = FALSE))) return(NULL)
+
+    kind <- "directory"
+    for (component in strsplit(spelling, "/", fixed = TRUE)[[1L]]) {
+      if (kind != "directory") return(NULL)
+      if (component %in% c("", ".")) next
+      if (component == "..") {
+        current <- dirname(current)
+        next
+      }
+      next_path <- file.path(current, component)
+      if (in_managed_storage(next_path)) return(NULL)
+      info <- fs::file_info(next_path, follow = FALSE, fail = FALSE)
+      kind <- as.character(info$type)
+      if (is.na(kind) || same_managed_directory(info)) return(NULL)
+      if (kind == "symlink") {
+        # Windows legacy discovery independently refuses every reparse point.
+        if (windows || next_path %in% followed) return(NULL)
+        target <- Sys.readlink(next_path)
+        if (is.na(target) || !nzchar(target)) return(NULL)
+        resolved <- walk(target, current, c(followed, next_path))
+        if (is.null(resolved)) return(NULL)
+        current <- resolved$path
+        kind <- resolved$kind
+      } else current <- next_path
+    }
+    list(path = current, kind = kind)
+  }
+
+  selected <- walk(path, getwd())
+  if (is.null(selected) || selected$kind != "file") return(NULL)
+  canonical <- normalizePath(selected$path, winslash = "/", mustWork = TRUE)
+  if (!in_managed_storage(canonical)) canonical
+}
+
+judgment_automatic_console <- function(path, candidates) {
+  if (path %in% attr(candidates, "registered", exact = TRUE)) return(resolve_backend_file(path))
+  external <- tryCatch(judgment_external_console_path(path),
+                       error = function(e) NULL, warning = function(w) NULL)
+  if (is.null(external) || !judgment_trusted_legacy(path, external)) return(NULL)
+  resolved <- resolve_backend_file(external)
+  if (identical(resolved, external)) resolved
 }
 
 judgment_windows_launch_hash <- function(generation) {

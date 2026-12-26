@@ -105,7 +105,7 @@ test_that("managed PATH discovery skips an incompatible console without changing
   withr::local_options(list(pairwisellm.backend = NULL))
   withr::local_envvar(c(PAIRWISELLM_BACKEND = NA_character_))
   local_mocked_bindings(pairwise_backend_path_candidates = function() c("older", "compatible"),
-                        resolve_backend_file = identity, judgment_trusted_legacy = function(path) TRUE)
+                        resolve_backend_file = identity, judgment_automatic_console = function(path, candidates) path)
   probed <- character()
   check <- function(path) {
     probed <<- c(probed, path)
@@ -130,7 +130,7 @@ test_that("managed discovery prefers the current build and reopens with the exac
   candidates <- c("exact", "current")
   local_mocked_bindings(read_backend_pin = function() pin,
     pairwise_backend_path_candidates = function() candidates, resolve_backend_file = identity,
-    judgment_trusted_legacy = function(path) TRUE,
+    judgment_automatic_console = function(path, candidates) path,
     pairwise_check_backend_identity = function(executable, pin, role, purpose, error_class, ...) {
       available <- vapply(pin[role], `[[`, "", "package_payload_sha256")
       if (!executable %in% available) {
