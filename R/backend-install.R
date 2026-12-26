@@ -155,20 +155,23 @@ judgment_console <- function(generation) {
 judgment_registered_consoles <- function(root = judgment_install_root()) {
   if (!dir.exists(root) || !judgment_private_path(root)) return(character())
   candidates <- list.dirs(root, full.names = TRUE, recursive = FALSE)
-  consoles <- vapply(candidates, function(generation) {
+  preferred <- judgment_release()$payload_sha256
+  verified <- lapply(candidates, function(generation) {
     record <- file.path(generation, "complete.json")
     console <- judgment_console(generation)
     if (!file.exists(record) || !file.exists(console) ||
         !judgment_private_path(record, root, final_file = TRUE) ||
         !judgment_private_path(console, root, final_file = TRUE) ||
-        file.info(record)$size > 8192) return(NA_character_)
+        file.info(record)$size > 8192) return(NULL)
     evidence <- tryCatch(jsonlite::fromJSON(record), error = function(e) NULL)
     if (!identical(evidence$schema_version, 1L) ||
         !identical(evidence$generation, basename(generation)) ||
-        !identical(evidence$console_sha256, judgment_hash(console))) return(NA_character_)
-    console
-  }, "")
-  unname(consoles[!is.na(consoles)])
+        !identical(evidence$console_sha256, judgment_hash(console))) return(NULL)
+    list(console = console, preferred = identical(evidence$payload_sha256, preferred))
+  })
+  verified <- Filter(Negate(is.null), verified)
+  ordered <- order(vapply(verified, `[[`, logical(1L), "preferred"), decreasing = TRUE)
+  vapply(verified[ordered], `[[`, "", "console")
 }
 
 judgment_download <- function(url, destination, size) {
