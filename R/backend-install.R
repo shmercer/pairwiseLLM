@@ -496,6 +496,7 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
   console <- judgment_console(generation)
   if (.Platform$OS.type != "windows") {
     Sys.chmod(fs::dir_ls(file.path(generation, "env"), recurse = TRUE, type = "directory"), "0700")
+    Sys.chmod(file.path(generation, "env", "pyvenv.cfg"), "0600")
     Sys.chmod(console, "0700")
   }
   launch_sha256 <- judgment_managed_launch_hash(console, generation)
