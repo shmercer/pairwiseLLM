@@ -16,39 +16,39 @@
       "live": "openai.responses.text.format"
     }
   },
-  "payload_sha256": "af26b2f0ba38f0ab18e875f47417e45ea237a714b54f3bf748575b219c7b878b",
+  "payload_sha256": "aa7ac9f4e1423d0a387e84daed4eca4ada64e50f6d9fe037e73fff9cdc02b8c6",
   "platforms": {
     "linux-x86_64": {
       "asset": "judgmentllm-0.1.0a3-linux-x86_64.zip",
-      "bytes": 135866360,
+      "bytes": 135866478,
       "interpreter": "python/bin/python3.12",
       "runtime_archive": "cpython-3.12.16+20261211-x86_64-unknown-linux-gnu-install_only.tar.gz",
       "runtime_profile": "677af50db0ccbf82930385b7ff095e283b2283b050e90587009c7d56dbb38655",
       "runtime_sha256": "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7",
-      "sha256": "dac676ea6e42d6259f43de702514f5bd4b93fa31efecc6c5ff76554a32ab1174"
+      "sha256": "aeff67cfae921b5e362c5cbe7645017a3184526707a8b8202d569e543f6e2757"
     },
     "macos-x86_64": {
       "asset": "judgmentllm-0.1.0a3-macos-x86_64.zip",
-      "bytes": 50624303,
+      "bytes": 50624419,
       "interpreter": "python/bin/python3.12",
       "runtime_archive": "cpython-3.12.16+20261211-x86_64-apple-darwin-install_only.tar.gz",
       "runtime_profile": "c626038578da843e86810b054ec692e0eec98e4bc9f8197da3a6a1030a7a289c",
       "runtime_sha256": "d642d077d284f2cb95c9ddef23f186257f3383ea6a8d249c54cb4129f6f0a88e",
-      "sha256": "1e081d7ea8ed67a78ac3b9a692fa994e6457c19b884533a89574df8e152c03e5"
+      "sha256": "5a56f2fd771302b7f0bee39e36221287512e22ad7a91554b1dbc4be22cbee38c"
     },
     "windows-x86_64": {
       "asset": "judgmentllm-0.1.0a3-windows-x86_64.zip",
-      "bytes": 65383883,
+      "bytes": 65383998,
       "interpreter": "python/python.exe",
       "runtime_archive": "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz",
       "runtime_profile": "4e2aeddad0a8de89d50fc3aee82ae4055b69302f2fb158a4f40f2426e549b99c",
       "runtime_sha256": "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82",
-      "sha256": "38a33d7bac65fd4bdf3a05973b4660352d66627cb5eb03fa4d2b2b8e1e0f6fc8"
+      "sha256": "5454518865293a60f5dd34ce10a412c678616b4b61e829f5e30d46ac455ca118"
     }
   },
-  "producer_commit": "ce08eef494b730f3ba2664598c7f5adf81814d88",
-  "producer_tree": "6cfe081e75d8b03ada0f1245752bf3ada5d94d5a",
+  "producer_commit": "0fccae8d96cd28c59f7fa31c9378afd0b6f4edcc",
+  "producer_tree": "d4713ded1c821fcd2380b32c5fcfffc33bd5429a",
   "release_url": "https://github.com/shmercer/judgmentLLM/releases/download/package-h-study-1",
   "schema_version": 1,
-  "wheel_sha256": "30103b0c8670fe57d7290f8dca7ffc440a2e8d29864a52875c0e02caa37ec62f"
+  "wheel_sha256": "7438bfa51bb64ffd2d6d4bcc3b1fe2857111a93a040db9c66e1dec1169307380"
 }
