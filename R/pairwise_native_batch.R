@@ -221,21 +221,25 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   gemini_stream <- identical(role, pairwise_gemini_stream_role)
   gemini <- gemini_stream || identical(role, "gemini_comparative_batch_ordinary")
   wire <- pairwise_spec_wire(spec)
+  named <- !is.null(store)
   location <- pairwise_study_location(store, NULL, run_id, mode = "batch")
   run_id <- location$run_id
   store <- location$store
+  if (named) {
+    lock <- pairwise_preparation_lock(store)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
   options <- list(pairwise_batch_schedule(pairs), role, max_job_requests, max_job_input_bytes,
                   queue_input_tokens, queue_utilization_percent, batch_capacity, automatic_retry)
   fingerprint <- pairwise_study_fingerprint(wire, options)
   proof <- file.path(store, "pairwise-batch-study.json")
   if (dir.exists(store)) {
     pairwise_match_study(proof, fingerprint)
-    ref <- pairwise_verify_native_batch_reference(store)
+    ref <- pairwise_verify_native_batch_reference(store, executable)
     if (!is.null(location$explicit_id) && !identical(ref$run_id, location$explicit_id)) {
       pairwise_config_error("run_id", "use the saved original run identifier")
     }
-    status <- pairwise_batch_status(ref, executable = executable)
-    return(list(reference = ref, run_status = status$run_status, data = status$data))
+    return(pairwise_batch_status(ref, executable = executable))
   }
   pin <- read_backend_pin()
   study <- identical(role, pairwise_study_batch_role)
@@ -439,7 +443,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
 #' @rdname prepare_pairwise_batch
 #' @export
 pairwise_batch_status <- function(reference, executable = NULL, original_job_offset = NULL) {
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable)
   pin <- read_backend_pin()
   if (pairwise_is_study_batch(ref, pin)) {
     status <- pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin, ref = ref)$backend,
@@ -557,14 +561,14 @@ cancel_pairwise_batch <- function(reference, executable = NULL, timeout = NULL, 
   pairwise_batch_execution_control(reference, executable, "cancel", timeout, progress)
 }
 
-pairwise_verify_native_batch_reference <- function(reference) {
+pairwise_verify_native_batch_reference <- function(reference, executable = NULL, deadline = NULL) {
   if (pairwise_string(reference)) {
     path <- pairwise_path(reference, "reference")
     if (basename(path) == "pairwise-batch.json") path <- dirname(path)
     store <- pairwise_base_dir(path)
     if (!file.exists(file.path(store, "pairwise-batch.json")) &&
         file.exists(file.path(store, "pairwise-batch-study.json"))) {
-      return(pairwise_recover_study_batch(store))
+      return(pairwise_recover_study_batch(store, executable, deadline))
     }
     return(pairwise_read_native_batch_ref(store))
   }
@@ -573,7 +577,7 @@ pairwise_verify_native_batch_reference <- function(reference) {
     pairwise_native_batch_error("the original preparation reference")
   }
   store <- pairwise_base_dir(ref$store)
-  if (!identical(ref, pairwise_read_native_batch_ref(store))) {
+  if (!identical(ref, pairwise_verify_native_batch_reference(store, executable, deadline))) {
     pairwise_native_batch_error("the store receipt against the original preparation reference")
   }
   ref

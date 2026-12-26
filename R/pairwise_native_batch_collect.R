@@ -197,9 +197,10 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   }
   original_only <- pairwise_value(original_only, "logical", "original_only")
   pin <- read_backend_pin()
-  if (pairwise_string(reference)) reference <- pairwise_verify_native_batch_reference(reference)
+  recovery_deadline <- if (deadline_supplied) pairwise_execution_deadline(deadline_seconds, reference)
+  if (pairwise_string(reference)) reference <- pairwise_verify_native_batch_reference(reference, executable, recovery_deadline)
   if (is.list(reference) && pairwise_is_study_batch(reference, pin)) {
-    ref <- pairwise_verify_native_batch_reference(reference)
+    ref <- pairwise_verify_native_batch_reference(reference, executable, recovery_deadline)
     if ((credential_supplied && credential == "keyring") || !is.null(create_proof) || gemini_retry_download) {
       pairwise_config_error("reference", "use configured credentials and the saved study Batch reference")
     }
@@ -222,7 +223,7 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
   if (!openai_expanded_pin && !anthropic_expanded_pin && max_result_rows > 128L) {
     pairwise_config_error("max_result_rows", "supply at most 128 result rows per pass")
   }
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable, recovery_deadline)
   gemini_stream <- pairwise_is_streamed_gemini_batch(ref, pin)
   if (gemini_retry_download && !gemini_stream) {
     pairwise_config_error("gemini_retry_download", "use the original configured Gemini V19 Batch reference")

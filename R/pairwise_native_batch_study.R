@@ -184,7 +184,7 @@ pairwise_batch_execution_control <- function(reference, executable, action,
   deadline <- pairwise_execution_deadline(timeout, reference)
   reporter <- pairwise_operation_progress(progress, "Batch")
   if (!is.null(reporter)) reporter("Checking the original saved run")
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable)
   checked <- pairwise_study_batch_backend(executable, read_backend_pin(), ref = ref,
                                           execution_deadline = deadline)
   backend <- checked$backend

@@ -22,8 +22,9 @@
 #'   envelope. Reopening returns the verified scientific and physical
 #'   evidence from [import_pairwise_live_results()].
 #'   Supported Gemini Developer runs may report `data$gemini_cache_usage`
-#'   in status. The saved-run reader returns the resource ledger in
-#'   `provenance$gemini_cache_usage`. It is separate from physical member
+#'   in status. Use [pairwise_live_status()] for current cache resources on
+#'   managed runs. The saved cut keeps frozen physical member evidence.
+#'   Cache resource accounting is separate from physical member
 #'   token usage. An unresolved create may have an unknown charge.
 #' @details Preparation and status are credential-free. Execution uses the
 #'   configured credential for the original route and account. Resume requires
@@ -59,10 +60,15 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     pairwise_config_error("spec", "the installed backend cannot execute this explicit-cache live route")
   }
   if (!is.null(report)) report("Preparing the original comparison run")
+  named <- !is.null(store) || !is.null(reference)
   location <- pairwise_study_location(store, reference, run_id, mode = "live")
   run_id <- location$run_id
   store <- location$store
   reference <- location$reference
+  if (named) {
+    lock <- pairwise_preparation_lock(reference, deadline)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
   proof <- paste0(reference, ".study.json")
   fingerprint <- pairwise_study_fingerprint(wire, automatic_retry)
   if (pairwise_decisions_record_exists(reference)) {
@@ -74,6 +80,7 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     }
     backend <- pairwise_original_live_backend(executable, intent, deadline)
     status <- pairwise_original_live_status(intent, backend, deadline, report)
+    if (is.null(pairwise_original_live_seal(intent))) pairwise_original_live_save_seal(intent, status)
     return(c(status, list(saved_reference = reference, reused = TRUE)))
   }
   if (pairwise_decisions_record_exists(paste0(reference, ".seal.json"))) {
@@ -289,7 +296,9 @@ read_pairwise_live_run <- function(reference, pairs = NULL, executable = NULL, i
                                           view = if (isTRUE(intent$managed_live_retry)) view else NULL,
                                           saved_route = intent[c("provider", "endpoint", "model")], bundle_id = bundle_id)
   if (!is.null(report)) report("Saved results verified")
-  cache <- status$data$gemini_cache_usage
+  # Managed snapshots keep only cut-scoped evidence. The current resource
+  # accounting remains available from pairwise_live_status().
+  cache <- if (!isTRUE(intent$managed_live_retry)) status$data$gemini_cache_usage
   if (!is.null(on_chunk)) {
     if (!is.null(cache)) result$gemini_cache_usage <- cache
     return(invisible(result))

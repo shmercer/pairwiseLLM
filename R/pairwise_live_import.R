@@ -131,14 +131,17 @@ pairwise_import_live_results <- function(pairs, run_id, store, source_manifest_s
   raw <- pairwise_live_results(export, bundle, membership, backend$schemas$normalized_result,
                                keep_records, result_cache, on_rows)
   route <- pairwise_live_prepared_route(preparation, bundle$run_directory) %||% saved_route
+  managed <- !is.null(manifest$view)
+  export_data <- export$data
+  if (managed) export_data$incomplete_source <- NULL
   provenance <- list(
     backend_version = backend$version, compatibility_pin = read_backend_pin()$backend,
     store = store, run_id = run_id, mode = mode, schedule_sha256 = schedule_sha,
     provider = route[["provider"]], endpoint = route[["endpoint"]], model = route[["model"]],
     crosswalk_version = backend$schemas$live_occurrences,
     manifest_path = bundle$manifest_path, manifest_sha256 = bundle$manifest_sha256,
-    manifest = manifest, export = export$data, run_status = export$run_status,
-    incomplete_source = export$data$incomplete_source || export$run_status != "completed"
+    manifest = manifest, export = export_data, run_status = if (!managed) export$run_status,
+    incomplete_source = if (managed) FALSE else export$data$incomplete_source || export$run_status != "completed"
   )
   if (!is.null(on_chunk)) {
     if (!is.null(progress_report)) progress_report("Assembling verified result pages")

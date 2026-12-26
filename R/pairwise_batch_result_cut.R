@@ -3,7 +3,7 @@
 verify_pairwise_batch_result_cut <- function(reference, bundle_id, executable = NULL,
                                              crosswalk_store = NULL, include_retries = FALSE) {
   include_retries <- pairwise_value(include_retries, "logical", "include_retries")
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable)
   pairwise_open_batch_result_cut(ref, bundle_id, executable, crosswalk_store,
     allow_partitioned_reader = TRUE, include_retries = include_retries)$reference
 }

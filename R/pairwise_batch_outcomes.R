@@ -58,7 +58,7 @@
 inspect_pairwise_batch <- function(pairs = NULL, reference, result_cut = NULL, original_cut = NULL,
                                    executable = NULL, quiet = !interactive()) {
   quiet <- pairwise_value(quiet, "logical", "quiet")
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable)
   pin <- read_backend_pin()
   if (!pairwise_is_study_batch(ref, pin)) {
     pairwise_config_error("reference", "use a study Batch preparation reference")

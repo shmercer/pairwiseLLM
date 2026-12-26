@@ -16,6 +16,16 @@ invented responses. Open a copy in ordinary RStudio and run one section at a tim
 system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")
 ```
 
+Copy the installed file into a private study folder. Set `lesson` to
+`"local"` to prepare and inspect two task prompts through the saved originals.
+Use `"synthetic"` to score invented responses locally and record the original
+references and cut IDs in a CSV. After restarting R, run the same script with
+`lesson <- "reopen"` to verify those exact cuts and export. A lesson selected
+from the command line with `Rscript` is equivalent. The default runs the design
+and illustrative analysis only. For the local lesson, select `"live"`,
+`"bulk_live"`, or `"batch_native"` separately. The saved Batch preview checks
+the original seal and the retained request member.
+
 ### Plan a study
 
 Choose a criterion and a set of pairs. The example compares each pair in

@@ -159,7 +159,7 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
     if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) || !missing(backend_pin)) {
       pairwise_config_error("reference", "omit run_id, store, source_manifest_sha256 and backend_pin")
     }
-    ref <- pairwise_verify_native_batch_reference(reference)
+    ref <- pairwise_verify_native_batch_reference(reference, executable)
     study <- pairwise_is_study_batch(ref, pin)
     if (is.null(pairs) && study) pairs <- pairwise_saved_batch_pairs(ref)
     if (pairwise_string(result_cut)) {
@@ -203,11 +203,15 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
       directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
       ids <- sub("[.]json$", "", list.files(file.path(directory, "batch", "audits"),
                                              pattern = "^[0-9a-f]{64}[.]json$"))
-      if (length(ids) > 1L) {
-        pairwise_config_error("result_cut", paste("choose a saved cut:", paste(ids, collapse = ", ")))
+      verified <- Filter(Negate(is.null), lapply(ids, function(id) {
+        tryCatch(verify_pairwise_batch_result_cut(ref, id, executable), error = function(e) NULL)
+      }))
+      if (length(verified) > 1L) {
+        verified_ids <- vapply(verified, `[[`, "", "bundle_id")
+        pairwise_config_error("result_cut", paste("choose a saved cut:", paste(verified_ids, collapse = ", ")))
       }
-      result_cut <- if (length(ids)) verify_pairwise_batch_result_cut(ref, ids, executable)
-      else pairwise_config_error("result_cut", "collect the original Batch before selecting a result cut")
+      result_cut <- if (length(verified)) verified[[1L]]
+      else pairwise_config_error("result_cut", "collect the original Batch before selecting a verified result cut")
     } else result_cut <- pairwise_publish_study_cut(ref, backend)
     saved <- TRUE
   }

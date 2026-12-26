@@ -201,9 +201,11 @@ find_backend_executable <- function(executable = NULL) {
 
   if (is.null(executable)) {
     source <- "`PATH`"
-    for (candidate in pairwise_backend_path_candidates()) {
+    candidates <- pairwise_backend_path_candidates()
+    for (candidate in candidates) {
+      if (!judgment_trusted_console(candidate, candidates)) next
       resolved <- resolve_backend_file(candidate)
-      if (!is.null(resolved) && judgment_trusted_legacy(resolved)) return(resolved)
+      if (!is.null(resolved)) return(resolved)
     }
   } else {
     resolved <- resolve_backend_file(executable)
@@ -229,17 +231,18 @@ pairwise_backend_path_candidates <- function() {
   command <- if (windows) "judgmentllm.exe" else "judgmentllm"
   user_install <- file.path(tools::R_user_dir("judgmentllm", "data"), "local-backend",
                             if (windows) "Scripts" else "bin")
-  unique(c(judgment_registered_consoles(),
-           file.path(c(user_install, directories[nzchar(directories)]), command)))
+  judgment_backend_candidates(file.path(c(user_install, directories[nzchar(directories)]), command))
 }
 
 pairwise_discover_managed_backend <- function(executable, check, preferred = NULL) {
   if (pairwise_backend_explicit(executable)) return(check(executable))
   require_backend_package("fs")
   first_failure <- fallback <- NULL
-  for (candidate in pairwise_backend_path_candidates()) {
+  candidates <- pairwise_backend_path_candidates()
+  for (candidate in candidates) {
+    if (!judgment_trusted_console(candidate, candidates)) next
     path <- resolve_backend_file(candidate)
-    if (is.null(path) || !judgment_trusted_legacy(path)) next
+    if (is.null(path)) next
     result <- tryCatch(check(path), error = function(e) {
       if (inherits(e, "pairwisellm_execution_deadline")) stop(e)
       if (!inherits(e, c("pairwisellm_backend_process_error", "pairwisellm_backend_version_failed",

@@ -102,8 +102,9 @@ Preparation, execution and status return the verified backend
 envelope. Reopening returns the verified scientific and physical
 evidence from \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}}.
 Supported Gemini Developer runs may report \code{data$gemini_cache_usage}
-in status. The saved-run reader returns the resource ledger in
-\code{provenance$gemini_cache_usage}. It is separate from physical member
+in status. Use \code{\link[=pairwise_live_status]{pairwise_live_status()}} for current cache resources on
+managed runs. The saved cut keeps frozen physical member evidence.
+Cache resource accounting is separate from physical member
 token usage. An unresolved create may have an unknown charge.
 }
 \description{

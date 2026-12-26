@@ -159,7 +159,7 @@ retry_pairwise_batch <- function(reference, result_cut = NULL, pair_uids = NULL,
   if (!pairwise_number(timeout) || timeout <= 0) {
     pairwise_config_error("timeout", "supply a positive number of seconds")
   }
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable, pairwise_execution_deadline(elapsed_limit, reference))
   pin <- read_backend_pin()
   study <- pairwise_is_study_batch(ref, pin)
   gemini <- study && identical(ref$kind, pairwise_native_batch_routes$gemini$kind)

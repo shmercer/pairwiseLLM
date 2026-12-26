@@ -55,7 +55,7 @@
 #' @export
 resume_pairwise_batch <- function(reference, executable = NULL, pairs = NULL,
                                   original_only = FALSE, progress = NULL) {
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable)
   pin <- read_backend_pin()
   original_only <- pairwise_value(original_only, "logical", "original_only")
   if (pairwise_is_study_batch(ref, pin)) {

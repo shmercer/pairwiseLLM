@@ -38,90 +38,140 @@ judgment_platform <- function() {
     if (!glibc) target <- "unsupported"
   }
   target <- paste(target, native, sep = "-")
-  list(target = target, native = native, r = r_arch,
-       supported = identical(native, r_arch) &&
-         target %in% c("linux-x86_64", "windows-x86_64", "macos-x86_64", "macos-arm64"))
+  recognized <- identical(native, r_arch) &&
+    target %in% c("linux-x86_64", "windows-x86_64", "macos-x86_64", "macos-arm64")
+  list(target = target, native = native, r = r_arch, recognized = recognized,
+       asset_available = recognized && !is.null(judgment_release()$platforms[[target]]))
 }
 
 judgment_install_root <- function() {
   file.path(tools::R_user_dir("judgmentllm", "data"), "installations")
 }
 
-judgment_windows_protect <- function(path) {
+judgment_windows_location <- function(path) {
+  path <- chartr("/", "\\", path.expand(path))
+  if (!grepl("^[A-Za-z]:\\\\", path) ||
+      grepl("(^|\\\\)\\.{1,2}(\\\\|$)|(^|\\\\)[^\\\\]*[. ](\\\\|$)", path) ||
+      grepl(":", substring(path, 3L), fixed = TRUE)) return(NULL)
+  path
+}
+
+judgment_windows_access <- function(path, private = path, final_file = FALSE, strict = TRUE,
+                                    operation = "check", chain = FALSE) {
+  path <- judgment_windows_location(path)
+  private <- judgment_windows_location(private)
+  if (is.null(path) || is.null(private)) return(FALSE)
   powershell <- file.path(Sys.getenv("SystemRoot"), "System32", "WindowsPowerShell",
                           "v1.0", "powershell.exe")
+  if (!file.exists(powershell)) return(FALSE)
   command <- paste(
     "$ErrorActionPreference = 'Stop'",
-    "$path = $env:JUDGMENT_INSTALL_ROOT",
-    "$item = Get-Item -Force -LiteralPath $path",
-    "for ($part = $item; $null -ne $part; $part = $part.Parent) {",
-    "  if ($part.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 2 }",
-    "}",
     "$me = [Security.Principal.WindowsIdentity]::GetCurrent().User",
-    "$acl = Get-Acl -LiteralPath $path",
-    "if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $me) { exit 2 }",
-    "$acl.SetAccessRuleProtection($true, $false)",
-    "foreach ($ace in $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) {",
-    "  $acl.RemoveAccessRuleSpecific($ace)",
+    "$sid = [Security.Principal.SecurityIdentifier]",
+    "$allowed = @($me.Value, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')",
+    "$strict = $env:JUDGMENT_CHECK_STRICT -eq 'yes'",
+    "$private = [IO.Path]::GetFullPath($env:JUDGMENT_CHECK_PRIVATE).TrimEnd('\\')",
+    "$path = [IO.Path]::GetFullPath($env:JUDGMENT_CHECK_PATH)",
+    "$operation = $env:JUDGMENT_CHECK_OPERATION",
+    "$replace = [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership -bor [Security.AccessControl.FileSystemRights]::WriteAttributes -bor [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes",
+    "$write = $replace -bor [Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData",
+    "function Inspect($name, $directory, $subtree) {",
+    "  $attrs = [IO.File]::GetAttributes($name)",
+    "  if (($attrs -band [IO.FileAttributes]::ReparsePoint) -or",
+    "      [bool]($attrs -band [IO.FileAttributes]::Directory) -ne $directory) { throw 'Untrusted file type' }",
+    "  $acl = if ($directory) { [IO.Directory]::GetAccessControl($name) } else { [IO.File]::GetAccessControl($name) }",
+    "  $owner = $acl.GetOwner($sid).Value",
+    "  $inside = $name.TrimEnd('\\') -eq $private -or",
+    "    $name.StartsWith($private + '\\', [StringComparison]::OrdinalIgnoreCase)",
+    "  if ($owner -notin $allowed -or ($inside -and $strict -and $owner -ne $me.Value)) { throw 'Untrusted owner' }",
+    "  $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)",
+    "  if ($null -eq $raw.DiscretionaryAcl) { throw 'Missing DACL' }",
+    "  foreach ($ace in $acl.GetAccessRules($true, $true, $sid)) {",
+    "    if ($ace.AccessControlType -ne 'Allow' -or $ace.IdentityReference.Value -in $allowed -or",
+    "        ($ace.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }",
+    "    $rights = if ($subtree -or !$directory -or $inside) { $write } else { $replace }",
+    "    if (($inside -and $strict) -or ($ace.FileSystemRights -band $rights)) { throw 'Untrusted DACL' }",
+    "  }",
     "}",
-    "$rule = [Security.AccessControl.FileSystemAccessRule]::new(",
-    "  $me, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')",
-    "$acl.AddAccessRule($rule)",
-    "Set-Acl -LiteralPath $path -AclObject $acl",
+    "function VerifyPath($selected, $file, $create) {",
+    "  $parts = [Collections.Generic.Stack[string]]::new()",
+    "  for ($item = $selected; $item; $item = [IO.Path]::GetDirectoryName($item)) { $parts.Push($item) }",
+    "  while ($parts.Count) {",
+    "    $item = $parts.Pop()",
+    "    $directory = $parts.Count -gt 0 -or !$file",
+    "    if ($create -and ![IO.Directory]::Exists($item) -and ![IO.File]::Exists($item)) {",
+    "      $acl = [Security.AccessControl.DirectorySecurity]::new()",
+    "      $acl.SetAccessRuleProtection($true, $false)",
+    "      $acl.SetOwner($me)",
+    "      $rule = [Security.AccessControl.FileSystemAccessRule]::new(",
+    "        $me, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')",
+    "      $acl.AddAccessRule($rule)",
+    "      [void][IO.Directory]::CreateDirectory($item, $acl)",
+    "    }",
+    "    Inspect $item $directory $false",
+    "  }",
+    "}",
+    "function VerifyTree($root) {",
+    "  VerifyPath $root $false $false",
+    "  Inspect $root $true $true",
+    "  $dirs = [Collections.Generic.Stack[string]]::new()",
+    "  $dirs.Push($root)",
+    "  while ($dirs.Count) {",
+    "    foreach ($member in [IO.Directory]::EnumerateFileSystemEntries($dirs.Pop())) {",
+    "      $dir = [bool]([IO.File]::GetAttributes($member) -band [IO.FileAttributes]::Directory)",
+    "      Inspect $member $dir $true",
+    "      if ($dir) { $dirs.Push($member) }",
+    "    }",
+    "  }",
+    "}",
+    "if ($operation -eq 'root') { VerifyPath $path $false $true; exit 0 }",
+    "if ($operation -eq 'tree') { VerifyTree $path; exit 0 }",
+    "if ($operation -eq 'lock') {",
+    "  VerifyPath ([IO.Path]::GetDirectoryName($path)) $false $false",
+    "  try { [IO.File]::Open($path, 'CreateNew').Dispose() } catch [IO.IOException] {",
+    "    if (![IO.File]::Exists($path)) { throw }",
+    "  }",
+    "  VerifyPath $path $true $false; exit 0",
+    "}",
+    "VerifyPath $path ($env:JUDGMENT_CHECK_FILE -eq 'yes') $false",
+    "if ($env:JUDGMENT_CHECK_CHAIN -eq 'yes') {",
+    "  $scripts = [IO.Path]::GetDirectoryName($path)",
+    "  if ([IO.Path]::GetFileName($scripts) -ne 'Scripts') { throw 'Unknown console layout' }",
+    "  $envRoot = [IO.Path]::GetDirectoryName($scripts)",
+    "  if ($strict) { VerifyTree $private } else { VerifyTree $envRoot }",
+    "  $cfg = [IO.Path]::Combine($envRoot, 'pyvenv.cfg')",
+    "  $home = $envRoot",
+    "  if ([IO.File]::Exists($cfg)) {",
+    "    $homes = @([IO.File]::ReadLines($cfg) | Where-Object { $_ -match '^home\\s*=' })",
+    "    if ($homes.Count -ne 1) { throw 'Unknown interpreter home' }",
+    "    $home = ($homes[0] -split '=', 2)[1].Trim()",
+    "    if ($home -notmatch '^[A-Za-z]:\\\\' -or $home -match '(^|[\\\\/])\\.{1,2}([\\\\/]|$)') { throw 'Untrusted interpreter home' }",
+    "    $home = [IO.Path]::GetFullPath($home)",
+    "  }",
+    "  if ($strict -and !$home.StartsWith($private + '\\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Interpreter outside install' }",
+    "  if (!$strict -and $home -ne $envRoot) { VerifyTree $home }",
+    "  VerifyPath ([IO.Path]::Combine($home, 'python.exe')) $true $false",
+    "}",
     sep = "\n"
   )
-  result <- processx::run(powershell, c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command),
-                          env = c(SystemRoot = Sys.getenv("SystemRoot"),
-                                  JUDGMENT_INSTALL_ROOT = as.character(fs::path_abs(path))),
-                          timeout = 15, error_on_status = FALSE)
-  if (result$status != 0L) stop("Could not secure the private JudgmentLLM folder.", call. = FALSE)
+  result <- tryCatch(processx::run(
+    powershell, c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command),
+    env = c(SystemRoot = Sys.getenv("SystemRoot"), JUDGMENT_CHECK_PATH = path,
+            JUDGMENT_CHECK_PRIVATE = private, JUDGMENT_CHECK_STRICT = if (strict) "yes" else "no",
+            JUDGMENT_CHECK_FILE = if (final_file) "yes" else "no",
+            JUDGMENT_CHECK_OPERATION = operation, JUDGMENT_CHECK_CHAIN = if (chain) "yes" else "no"),
+    timeout = if (chain || operation == "tree") 120 else 15, error_on_status = FALSE
+  ), error = function(e) NULL)
+  identical(result$status, 0L)
 }
 
 judgment_private_path <- function(path, private = path, final_file = FALSE,
                                   require_private = TRUE) {
+  if (.Platform$OS.type == "windows") {
+    return(judgment_windows_access(path, private, final_file, require_private))
+  }
   path <- as.character(fs::path_abs(path))
   private <- as.character(fs::path_abs(private))
-  if (.Platform$OS.type == "windows") {
-    powershell <- file.path(Sys.getenv("SystemRoot"), "System32", "WindowsPowerShell",
-                            "v1.0", "powershell.exe")
-    if (!file.exists(powershell)) return(FALSE)
-    command <- paste(
-      "$ErrorActionPreference = 'Stop'",
-      "$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
-      "$allowed = @($me, 'S-1-5-18', 'S-1-5-32-544')",
-      "$path = $env:JUDGMENT_CHECK_PATH",
-      "$private = $env:JUDGMENT_CHECK_PRIVATE",
-      "$leaf = $true",
-      "while ($path) {",
-      "  $item = Get-Item -Force -LiteralPath $path",
-      "  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 2 }",
-      "  if ((!$leaf -or $env:JUDGMENT_CHECK_FILE -eq 'no') -and !$item.PSIsContainer) { exit 2 }",
-      "  if ($leaf -and $env:JUDGMENT_CHECK_FILE -eq 'yes' -and $item.PSIsContainer) { exit 2 }",
-      "  if ($path.TrimEnd('\\').StartsWith($private.TrimEnd('\\') + '\\',",
-      "      [StringComparison]::OrdinalIgnoreCase) -or $path -eq $private) {",
-      "    $acl = Get-Acl -LiteralPath $path",
-      "    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value",
-      "    if ($owner -notin $allowed -or ($env:JUDGMENT_CHECK_STRICT -eq 'yes' -and $owner -ne $me)) { exit 2 }",
-      "    foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {",
-      "      if ($ace.AccessControlType -eq 'Allow' -and $ace.IdentityReference.Value -notin $allowed -and",
-      "          ($env:JUDGMENT_CHECK_STRICT -eq 'yes' -or ($ace.FileSystemRights -band [Security.AccessControl.FileSystemRights]'WriteData,AppendData,WriteExtendedAttributes,WriteAttributes,Delete,ChangePermissions,TakeOwnership'))) { exit 2 }",
-      "    }",
-      "  }",
-      "  $leaf = $false",
-      "  $path = [IO.Path]::GetDirectoryName($path)",
-      "}",
-      sep = "\n"
-    )
-    result <- processx::run(
-      powershell, c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command),
-      env = c(SystemRoot = Sys.getenv("SystemRoot"), JUDGMENT_CHECK_PATH = as.character(path),
-              JUDGMENT_CHECK_PRIVATE = as.character(private),
-              JUDGMENT_CHECK_STRICT = if (require_private) "yes" else "no",
-              JUDGMENT_CHECK_FILE = if (final_file) "yes" else "no"),
-      timeout = 15, error_on_status = FALSE
-    )
-    return(identical(result$status, 0L))
-  }
   user <- unname(Sys.info()[["effective_user"]])
   expected <- if (final_file) "file" else "directory"
   is_private <- require_private
@@ -142,14 +192,53 @@ judgment_private_path <- function(path, private = path, final_file = FALSE,
 
 judgment_trusted_legacy <- function(console) {
   if (.Platform$OS.type == "windows") {
-    return(judgment_private_path(console, console, final_file = TRUE, require_private = FALSE))
+    return(judgment_windows_access(console, final_file = TRUE, strict = FALSE, chain = TRUE))
   }
-  judgment_private_path(console, final_file = TRUE, require_private = FALSE)
+  path <- path.expand(console)
+  if (!judgment_private_path(dirname(path), require_private = FALSE)) return(FALSE)
+  resolved <- tryCatch(normalizePath(path, mustWork = TRUE), error = function(e) NULL)
+  !is.null(resolved) && judgment_private_path(resolved, final_file = TRUE, require_private = FALSE)
 }
 
 judgment_console <- function(generation) {
   if (.Platform$OS.type == "windows") file.path(generation, "env", "Scripts", "judgmentllm.exe")
   else file.path(generation, "env", "bin", "judgmentllm")
+}
+
+judgment_managed_launch_trusted <- function(console, generation) {
+  if (.Platform$OS.type == "windows") {
+    return(judgment_windows_access(console, generation, final_file = TRUE, chain = TRUE))
+  }
+  interpreter <- file.path(generation, "env", "bin", "python")
+  config <- file.path(generation, "env", "pyvenv.cfg")
+  if (!file.exists(interpreter) || !judgment_private_path(config, generation, final_file = TRUE)) return(FALSE)
+  target <- normalizePath(interpreter, mustWork = FALSE)
+  startsWith(target, paste0(generation, "/")) &&
+    judgment_private_path(target, generation, final_file = TRUE)
+}
+
+judgment_native_output_default <- function(provider, endpoint, mode) {
+  if (is.null(mode)) return(NULL)
+  judgment_release()$native_output_defaults[[paste(provider, endpoint, sep = "/")]][[mode]]
+}
+
+judgment_backend_candidates <- function(legacy) {
+  registered <- judgment_registered_consoles()
+  structure(unique(c(registered, legacy)), registered = registered)
+}
+
+judgment_trusted_console <- function(path, candidates) {
+  path %in% attr(candidates, "registered", exact = TRUE) || judgment_trusted_legacy(path)
+}
+
+judgment_windows_launch_hash <- function(generation) {
+  files <- sort(list.files(file.path(generation, c("env", "python")), all.files = TRUE,
+                           recursive = TRUE, full.names = TRUE), method = "radix")
+  if (!length(files)) return(NULL)
+  hashes <- vapply(files, judgment_hash, "")
+  relative <- substring(files, nchar(generation) + 2L)
+  digest::digest(paste(relative, hashes, sep = "/", collapse = "\n"), algo = "sha256",
+                 serialize = FALSE)
 }
 
 judgment_registered_consoles <- function(root = judgment_install_root()) {
@@ -164,9 +253,14 @@ judgment_registered_consoles <- function(root = judgment_install_root()) {
         !judgment_private_path(console, root, final_file = TRUE) ||
         file.info(record)$size > 8192) return(NULL)
     evidence <- tryCatch(jsonlite::fromJSON(record), error = function(e) NULL)
-    if (!identical(evidence$schema_version, 1L) ||
+    if (!isTRUE(evidence$schema_version %in% c(1L, 2L)) ||
         !identical(evidence$generation, basename(generation)) ||
-        !identical(evidence$console_sha256, judgment_hash(console))) return(NULL)
+        !identical(evidence$console_sha256, judgment_hash(console)) ||
+        !judgment_managed_launch_trusted(console, generation)) return(NULL)
+    if (.Platform$OS.type == "windows" && identical(evidence$schema_version, 2L)) {
+      observed <- tryCatch(judgment_windows_launch_hash(generation), error = function(e) NULL)
+      if (is.null(observed) || !identical(observed, evidence$launch_sha256)) return(NULL)
+    }
     list(console = console, preferred = identical(evidence$payload_sha256, preferred))
   })
   verified <- Filter(Negate(is.null), verified)
@@ -228,17 +322,24 @@ judgment_installed_identity <- function(console, release, kit) {
 #' @export
 install_backend <- function(bundle = NULL, release_url = NULL) {
   platform <- judgment_platform()
-  if (!platform$supported) stop("Use native R on a supported JudgmentLLM platform.", call. = FALSE)
+  if (!platform$recognized) stop("Use native R on a supported JudgmentLLM platform.", call. = FALSE)
   release <- judgment_release()
   kit <- release$platforms[[platform$target]]
   if (is.null(kit)) stop("This R build has no pinned backend asset for your platform.", call. = FALSE)
   if (!is.null(bundle) && !is.null(release_url)) stop("Supply a bundle or an HTTPS origin.", call. = FALSE)
   root <- judgment_install_root()
-  created <- dir.create(root, recursive = TRUE, mode = "0700", showWarnings = FALSE)
-  if (created && .Platform$OS.type == "windows") judgment_windows_protect(root)
+  windows <- .Platform$OS.type == "windows"
+  if (windows) {
+    if (!judgment_windows_access(root, operation = "root")) {
+      stop("Could not securely create the private JudgmentLLM installation folder.", call. = FALSE)
+    }
+  } else dir.create(root, recursive = TRUE, mode = "0700", showWarnings = FALSE)
   if (!judgment_private_path(root)) stop("The per-user JudgmentLLM folder must be private.", call. = FALSE)
   lock_path <- file.path(root, ".install.lock")
-  if (fs::is_link(lock_path)) stop("The installation lock is redirected.", call. = FALSE)
+  safe_lock <- if (windows) judgment_windows_access(lock_path, root, final_file = TRUE, operation = "lock")
+    else if (file.exists(lock_path) || fs::is_link(lock_path)) judgment_private_path(lock_path, root, final_file = TRUE)
+    else TRUE
+  if (!safe_lock) stop("The installation lock is not a trusted regular file.", call. = FALSE)
   lock <- filelock::lock(lock_path, timeout = 600000)
   if (is.null(lock)) stop("Another backend installation is still running. Try again later.", call. = FALSE)
   on.exit(filelock::unlock(lock), add = TRUE)
@@ -274,7 +375,10 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
       !kit$interpreter %in% names) stop("The backend archive has invalid contents.", call. = FALSE)
   utils::unzip(archive, exdir = generation)
   interpreter <- file.path(generation, kit$interpreter)
-  if (.Platform$OS.type != "windows") {
+  if (windows && !judgment_windows_access(generation, operation = "tree")) {
+    stop("The verified backend archive did not extract to a trusted Windows directory.", call. = FALSE)
+  }
+  if (!windows) {
     Sys.chmod(list.files(generation, recursive = TRUE, full.names = TRUE, all.files = TRUE), "0600")
     Sys.chmod(interpreter, "0700")
   }
@@ -291,13 +395,21 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
     Sys.chmod(fs::dir_ls(file.path(generation, "env"), recurse = TRUE, type = "directory"), "0700")
     Sys.chmod(console, "0700")
   }
+  if (!judgment_managed_launch_trusted(console, generation)) {
+    stop("The installed backend launch chain could not be verified.", call. = FALSE)
+  }
   identity <- judgment_installed_identity(console, release, kit)
   if (is.null(identity)) stop("Installed runtime or backend identity failed verification.", call. = FALSE)
   unlink(c(archive, file.path(generation, "wheels")), recursive = TRUE)
   temporary <- file.path(generation, "complete.tmp")
-  jsonlite::write_json(list(schema_version = 1L, generation = basename(generation),
+  evidence <- list(schema_version = if (windows) 2L else 1L, generation = basename(generation),
     console_sha256 = judgment_hash(console), payload_sha256 = release$payload_sha256,
-    asset_sha256 = kit$sha256, identity = identity), temporary, auto_unbox = TRUE)
+    asset_sha256 = kit$sha256, identity = identity)
+  if (windows) {
+    evidence$launch_sha256 <- judgment_windows_launch_hash(generation)
+    if (is.null(evidence$launch_sha256)) stop("Could not seal the Windows backend launch files.", call. = FALSE)
+  }
+  jsonlite::write_json(evidence, temporary, auto_unbox = TRUE)
   if (.Platform$OS.type != "windows") Sys.chmod(temporary, "0600")
   if (!file.rename(temporary, file.path(generation, "complete.json"))) {
     stop("Could not activate the verified backend. Run install_backend() again.", call. = FALSE)

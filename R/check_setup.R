@@ -103,9 +103,11 @@ check_setup <- function(provider = NULL, executable = NULL,
   report <- list(
     package = list(status = "available", version = as.character(utils::packageVersion("pairwiseLLM")),
                    message = paste("pairwiseLLM", utils::packageVersion("pairwiseLLM"))),
-    platform = list(status = if (platform$supported) "supported" else "unsupported",
+    platform = list(status = if (!platform$recognized) "unsupported" else if (platform$asset_available) "supported" else "asset_unavailable",
                     target = platform$target, r_architecture = platform$r,
-                    message = if (!platform$supported) "Use a supported native R installation."),
+                    native_architecture = platform$native, asset_available = platform$asset_available,
+                    message = if (!platform$recognized) "Use a supported native R installation."
+                      else if (!platform$asset_available) "This R build has no pinned backend asset for your platform."),
     backend = backend, build = build, credentials = setup_credential_status(provider))
 
   if (!quiet) {

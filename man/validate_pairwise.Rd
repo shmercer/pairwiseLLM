@@ -26,7 +26,7 @@ preview_pairwise(
 )
 }
 \arguments{
-\item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} configuration.}
+\item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} configuration. With \code{prepared = TRUE}, the preview also accepts the saved managed Batch reference returned by preparation.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 

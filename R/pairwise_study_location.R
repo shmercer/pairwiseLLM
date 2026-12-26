@@ -1,5 +1,11 @@
 pairwise_study_location <- function(store, reference, run_id, mode) {
   supplied <- run_id
+  if (mode == "live" && is.null(store) && !is.null(reference)) {
+    reference <- pairwise_path(reference, "reference")
+    store <- if (pairwise_decisions_record_exists(reference)) {
+      pairwise_read_original_live(reference)$store
+    } else paste0(reference, ".store")
+  }
   if (is.null(store)) {
     root <- pairwise_decisions_data_directory()
     dir.create(root, recursive = TRUE, mode = "0700", showWarnings = FALSE)
@@ -7,7 +13,8 @@ pairwise_study_location <- function(store, reference, run_id, mode) {
   }
   store <- pairwise_path(store, "store")
   if (mode == "live") {
-    if (!dir.exists(store) && !dir.create(store, mode = "0700")) {
+    if (!dir.exists(store) && !dir.create(store, mode = "0700", showWarnings = FALSE) &&
+        !dir.exists(store)) {
       pairwise_config_error("store", "choose a private local directory with an existing parent")
     }
     store <- pairwise_base_dir(store)
@@ -75,7 +82,7 @@ pairwise_saved_batch_pairs <- function(ref) {
   pairs
 }
 
-pairwise_recover_study_batch <- function(store) {
+pairwise_recover_study_batch <- function(store, executable, deadline = NULL) {
   original <- pairwise_decisions_read_manifest(file.path(store, "pairwise-batch-study.json"),
                                                limit = 8192L)
   config <- file.path(store, "pairwise-batch-config.json")
@@ -85,11 +92,13 @@ pairwise_recover_study_batch <- function(store) {
       !identical(judgment_hash(config), original$configuration_sha256)) {
     pairwise_native_batch_error("the saved preparation identity")
   }
-  backend <- pairwise_current_managed_backend(NULL, payload = original$backend_payload_sha256)
-  checked <- pairwise_study_batch_backend(backend$executable, read_backend_pin())
+  backend <- pairwise_current_managed_backend(executable, payload = original$backend_payload_sha256,
+                                           execution_deadline = deadline)
+  checked <- pairwise_study_batch_backend(backend$executable, read_backend_pin(),
+                                          execution_deadline = deadline)
   args <- pairwise_native_batch_args(original)
   status <- pairwise_batch_query(backend, c("batch", "status"), args, original$run_id,
-                                  pairwise_native_batch_error, timeout = Inf)
+                                  pairwise_native_batch_error, timeout = Inf, execution_deadline = deadline)
   local <- status$data$batch
   if (!identical(status$run_status, "submitted") ||
       !identical(local$accepted_jobs, 0L) || !identical(local$unresolved_operations, 0L)) {
@@ -110,7 +119,7 @@ pairwise_recover_study_batch <- function(store) {
   schedule <- pairwise_batch_schedule(pairwise_saved_pairs(file.path(store, "pairwise-batch-pairs.jsonl")))
   schedule_sha <- pairwise_batch_verify_schedule(manifest, schedule)
   crosswalk <- pairwise_batch_file_crosswalk(backend, args, original$run_id, directory,
-    source$sha256, error = pairwise_native_batch_error, timeout = Inf)
+    source$sha256, error = pairwise_native_batch_error, timeout = Inf, execution_deadline = deadline)
   links <- pairwise_batch_links(crosswalk, schedule, backend$schemas$batch_crosswalk, source$sha256)
   pairwise_verify_study_jobs(status, manifest, links)
   ref <- list(kind = original$kind, schema_version = 1L, backend = checked$pin,
@@ -129,4 +138,15 @@ pairwise_recover_study_batch <- function(store) {
     pairwise_native_batch_error("the recovered original Batch reference")
   }
   ref
+}
+
+pairwise_preparation_lock <- function(reference, deadline = NULL) {
+  parent <- pairwise_base_dir(dirname(reference))
+  lock_path <- file.path(parent, paste0(".", basename(reference), ".pairwise-prepare.lock"))
+  type <- backend_file_type(lock_path)
+  if (!is.na(type) && type != "file") pairwise_config_error("reference", "choose a local study path with a regular preparation lock")
+  remaining <- pairwise_check_execution_deadline(deadline)
+  lock <- filelock::lock(lock_path, timeout = if (is.null(remaining)) Inf else floor(1000 * remaining))
+  if (is.null(lock)) pairwise_config_error("reference", "the original is being prepared; reopen its saved reference shortly")
+  lock
 }
