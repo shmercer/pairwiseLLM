@@ -210,6 +210,7 @@ Collate:
     'pairwise_decisions_run.R'
     'pairwise_decisions_schedule.R'
     'pairwise_files.R'
+    'windows-retained-path.R'
     'pairwise_live_import.R'
     'pairwise_live_retry.R'
     'pairwise_project_storage.R'
