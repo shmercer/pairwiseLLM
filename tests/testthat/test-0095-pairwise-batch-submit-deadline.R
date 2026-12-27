@@ -11,7 +11,8 @@ test_that("Gemini study Batch submit uses one elapsed deadline through the recei
                    execution = list(cache_policy = "explicit"))
   local_mocked_bindings(read_backend_pin = function() pin,
     pairwise_elapsed_clock = function() now,
-    pairwise_verify_native_batch_reference = function(ref) {
+    pairwise_verify_native_batch_reference = function(ref, executable, deadline) {
+      expect_equal(deadline$at, 105)
       now <<- 101
       ref
     },
@@ -110,7 +111,7 @@ test_that("the public submit deadline rejects out-of-scope routes and invalid bu
   pin <- list(comparative_study_batch = list(package_payload_sha256 = "historical"))
   reference <- list(kind = pairwise_native_batch_routes$gemini$kind, backend = pin$comparative_study_batch)
   local_mocked_bindings(read_backend_pin = function() pin,
-    pairwise_verify_native_batch_reference = identity,
+    pairwise_verify_native_batch_reference = function(reference, executable, deadline) reference,
     pairwise_study_batch_control = function(...) stop("Unexpected Batch operation"))
   for (seconds in list(0, -1, 86401, Inf, "30")) {
     expect_error(submit_pairwise_batch(reference, deadline_seconds = seconds),

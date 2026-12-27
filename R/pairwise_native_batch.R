@@ -566,6 +566,13 @@ pairwise_verify_native_batch_reference <- function(reference, executable = NULL,
   if (pairwise_string(reference)) {
     path <- pairwise_path(reference, "reference")
     if (basename(path) == "pairwise-batch.json") path <- dirname(path)
+    if (!dir.exists(pairwise_os_path(path))) {
+      stop(errorCondition(
+        paste("Could not open the original preparation reference at this location.",
+              "Reopen the Batch preparation in its original local directory."),
+        class = "pairwisellm_unverified_native_batch"
+      ))
+    }
     store <- pairwise_base_dir(path)
     if (!file.exists(file.path(store, "pairwise-batch.json")) &&
         file.exists(file.path(store, "pairwise-batch-study.json"))) {
@@ -577,8 +584,7 @@ pairwise_verify_native_batch_reference <- function(reference, executable = NULL,
   if (!is.list(ref) || !backend_json_object(ref) || !pairwise_string(ref[["store"]])) {
     pairwise_native_batch_error("the original preparation reference")
   }
-  store <- pairwise_base_dir(ref$store)
-  if (!identical(ref, pairwise_verify_native_batch_reference(store, executable, deadline))) {
+  if (!identical(ref, pairwise_verify_native_batch_reference(ref$store, executable, deadline))) {
     pairwise_native_batch_error("the store receipt against the original preparation reference")
   }
   ref

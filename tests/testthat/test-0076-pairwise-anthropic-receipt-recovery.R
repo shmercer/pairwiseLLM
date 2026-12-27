@@ -26,7 +26,7 @@ test_that("the #239 reader is scoped to read-only Haiku cuts originally prepared
       list(executable = executable, version = reader$version)
     },
     probe_backend_identity = function(...) list(status = "ok", data = identity),
-    pairwise_verify_native_batch_reference = function(reference) reference,
+    pairwise_verify_native_batch_reference = function(reference, executable = NULL, deadline = NULL) reference,
     pairwise_batch_source_manifest = function(...) list(manifest = list(
       generation = list(model = model), batch_shard_count = 1L, batch_member_count = nrow(pairs))),
     pairwise_verify_native_batch_manifest = function(...) NULL,

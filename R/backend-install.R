@@ -167,25 +167,42 @@ judgment_windows_access <- function(path, private = path, final_file = FALSE, st
   identical(result$status, 0L)
 }
 
+# Keep POSIX filesystem bytes intact even when the R locale is ASCII.
+# fs needs a bytes label. Base filesystem calls need an unmarked string.
+judgment_posix_path <- function(path, for_fs = FALSE) {
+  latin1 <- which(Encoding(path) == "latin1")
+  if (length(latin1)) {
+    native <- iconv(path[latin1], from = "latin1", to = "", mark = FALSE)
+    path[latin1] <- ifelse(is.na(native), enc2utf8(path[latin1]), native)
+  }
+  Encoding(path) <- if (for_fs) "bytes" else "unknown"
+  path
+}
+
+judgment_path_info <- function(path, follow = FALSE) {
+  if (.Platform$OS.type == "unix") path <- judgment_posix_path(path, for_fs = TRUE)
+  fs::file_info(path, fail = FALSE, follow = follow)
+}
+
 judgment_private_path <- function(path, private = path, final_file = FALSE,
                                   require_private = TRUE) {
   if (.Platform$OS.type == "windows") {
     return(judgment_windows_access(path, private, final_file, require_private))
   }
-  path <- as.character(fs::path_abs(path))
-  private <- as.character(fs::path_abs(private))
+  path <- judgment_posix_path(as.character(fs::path_abs(judgment_posix_path(path, for_fs = TRUE))))
+  private <- judgment_posix_path(as.character(fs::path_abs(judgment_posix_path(private, for_fs = TRUE))))
   user <- unname(Sys.info()[["effective_user"]])
   expected <- if (final_file) "file" else "directory"
   is_private <- require_private
   repeat {
-    info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+    info <- judgment_path_info(path)
     if (is.na(info$type) || info$type != expected || !info$user %in% c(user, "root")) return(FALSE)
     mode <- as.integer(info$permissions)
     sticky_root <- info$user == "root" && bitwAnd(mode, 512L) != 0L
     if (bitwAnd(mode, 18L) != 0L && !sticky_root) return(FALSE)
     if (is_private && (info$user != user || bitwAnd(mode, 63L) != 0L)) return(FALSE)
     if (identical(path, private)) is_private <- FALSE
-    parent <- as.character(fs::path_dir(path))
+    parent <- dirname(path)
     if (identical(path, parent)) return(!is_private)
     path <- parent
     expected <- "directory"
@@ -196,7 +213,7 @@ judgment_trusted_legacy <- function(console, resolved = NULL) {
   if (.Platform$OS.type == "windows") {
     return(judgment_windows_access(console, final_file = TRUE, strict = FALSE, chain = TRUE))
   }
-  path <- path.expand(console)
+  path <- path.expand(judgment_posix_path(console))
   if (!judgment_private_path(dirname(path), require_private = FALSE)) return(FALSE)
   target <- tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
                      error = function(e) NULL, warning = function(w) NULL)
@@ -320,8 +337,8 @@ judgment_path_below <- function(path, roots, windows) {
     path <- tolower(chartr("\\", "/", path))
     roots <- tolower(chartr("\\", "/", roots))
   }
-  roots <- sub("/+$", "", roots)
-  path <- sub("/+$", "", path)
+  roots <- sub("/+$", "", roots, useBytes = !windows)
+  path <- sub("/+$", "", path, useBytes = !windows)
   any(path == roots | startsWith(path, paste0(roots, "/")))
 }
 
@@ -329,8 +346,10 @@ judgment_path_below <- function(path, roots, windows) {
 # path walk. A managed path can only enter discovery through registration.
 judgment_external_console_path <- function(path, root = judgment_install_root()) {
   windows <- .Platform$OS.type == "windows"
+  if (!windows) root <- judgment_posix_path(root, for_fs = TRUE)
   root <- as.character(fs::path_abs(root))
-  root_info <- fs::file_info(root, follow = TRUE, fail = FALSE)
+  if (!windows) root <- judgment_posix_path(root)
+  root_info <- judgment_path_info(root, follow = TRUE)
   managed_directory <- isTRUE(root_info$type == "directory")
   has_identity <- managed_directory && isTRUE(root_info$inode > 0) && !is.na(root_info$device_id)
   if (managed_directory && !has_identity) return(NULL)
@@ -342,6 +361,7 @@ judgment_external_console_path <- function(path, root = judgment_install_root())
       isTRUE(info$device_id == root_info$device_id && info$inode == root_info$inode)
   }
 
+  if (!windows) path <- judgment_posix_path(path)
   path <- path.expand(path)
   if (windows) {
     path <- judgment_windows_location(path)
@@ -355,15 +375,17 @@ judgment_external_console_path <- function(path, root = judgment_install_root())
       spelling <- substring(spelling, 4L)
     } else if (startsWith(spelling, "/")) {
       current <- "/"
-      spelling <- sub("^/+", "", spelling)
+      spelling <- sub("^/+", "", spelling, useBytes = TRUE)
     }
     absolute <- file.path(current, spelling)
-    if (in_managed_storage(current) ||
-        in_managed_storage(as.character(fs::path_norm(absolute))) ||
-        same_managed_directory(fs::file_info(current, fail = FALSE, follow = FALSE))) return(NULL)
+    if (!windows) absolute <- judgment_posix_path(absolute, for_fs = TRUE)
+    normalized <- as.character(fs::path_norm(absolute))
+    if (!windows) normalized <- judgment_posix_path(normalized)
+    if (in_managed_storage(current) || in_managed_storage(normalized) ||
+        same_managed_directory(judgment_path_info(current))) return(NULL)
 
     kind <- "directory"
-    for (component in strsplit(spelling, "/", fixed = TRUE)[[1L]]) {
+    for (component in strsplit(spelling, "/", fixed = TRUE, useBytes = !windows)[[1L]]) {
       if (kind != "directory") return(NULL)
       if (component %in% c("", ".")) next
       if (component == "..") {
@@ -372,7 +394,7 @@ judgment_external_console_path <- function(path, root = judgment_install_root())
       }
       next_path <- file.path(current, component)
       if (in_managed_storage(next_path)) return(NULL)
-      info <- fs::file_info(next_path, follow = FALSE, fail = FALSE)
+      info <- judgment_path_info(next_path)
       kind <- as.character(info$type)
       if (is.na(kind) || same_managed_directory(info)) return(NULL)
       if (kind == "symlink") {
@@ -380,7 +402,7 @@ judgment_external_console_path <- function(path, root = judgment_install_root())
         if (windows || next_path %in% followed) return(NULL)
         target <- Sys.readlink(next_path)
         if (is.na(target) || !nzchar(target)) return(NULL)
-        resolved <- walk(target, current, c(followed, next_path))
+        resolved <- walk(judgment_posix_path(target), current, c(followed, next_path))
         if (is.null(resolved)) return(NULL)
         current <- resolved$path
         kind <- resolved$kind

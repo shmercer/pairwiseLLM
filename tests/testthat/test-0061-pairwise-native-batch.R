@@ -193,8 +193,20 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     }
 
     before <- p4_store_snapshot(store)
-    expect_error(prepare_pairwise_batch(study$spec, pairs, run_id, store, executable),
-                 "new directory", class = "pairwisellm_invalid_spec")
+    commands <- character()
+    reopened <- prepare_pairwise_batch(study$spec, pairs, run_id, store, executable)
+    expect_identical(reopened$reference, ref)
+    expect_identical(reopened$crosswalk, links)
+    expect_identical(reopened$data$batch$accepted_jobs, 0L)
+    expect_identical(reopened$data$batch$unresolved_operations, 0L)
+    expect_true(all(c("batch status", "batch crosswalk") %in% commands))
+    expect_false(any(grepl("^batch (prepare|submit|resume|collect)$", commands)))
+    commands <- character()
+    edited <- study$spec
+    edited$generation$max_output_tokens <- 4096L
+    expect_error(prepare_pairwise_batch(edited, pairs, run_id, store, executable),
+                 "choose a new location", class = "pairwisellm_invalid_spec")
+    expect_length(commands, 0L)
     expect_identical(p4_store_snapshot(store), before)
     receipt <- file.path(folder, "original.rds")
     saveRDS(list(pairs = pairs, reference = ref), receipt)
@@ -543,8 +555,10 @@ test_that("the retained reference rejects same-path replacements with the same s
     expect_true(file.rename(store, original_store))
     original <- readRDS(receipt)
     ref <- original$reference
-    expect_error(pairwise_batch_status(ref$store, executable), "original preparation reference",
-                 class = "pairwisellm_unverified_native_batch")
+    for (missing in list(ref$store, ref)) {
+      expect_error(pairwise_batch_status(missing, executable), "original local directory",
+                   class = "pairwisellm_unverified_native_batch")
+    }
 
     for (model in models) {
       study$spec$model <- model

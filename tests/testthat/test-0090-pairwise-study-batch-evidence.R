@@ -29,7 +29,7 @@ test_that("study OpenAI and Anthropic named verification only opens an existing 
   provider <- "openai"
   queried <- list()
   local_mocked_bindings(
-    pairwise_verify_native_batch_reference = identity,
+    pairwise_verify_native_batch_reference = function(reference, executable = NULL, deadline = NULL) reference,
     pairwise_is_study_batch = function(...) TRUE,
     pairwise_study_batch_backend = function(...) list(backend = list(),
       pin = list(named_batch_audit_verification_version = 1L, package_payload_sha256 = seal),
@@ -280,7 +280,7 @@ test_that("Gemini candidate output limits do not suppress verified outcomes", {
     attempt_id = "attempt-1", submission_id = "job-1", job_error_code = NA_integer_,
     outcome = "terminal_failure", provider_code = "13")
   local_mocked_bindings(
-    pairwise_verify_native_batch_reference = identity,
+    pairwise_verify_native_batch_reference = function(reference, executable = NULL, deadline = NULL) reference,
     pairwise_is_study_batch = function(...) TRUE,
     import_pairwise_batch_results = function(...) {
       list(result_cut = cut, scientific = tibble::tibble(pair_uid = "pair-1"),
@@ -321,7 +321,7 @@ test_that("screened terminal evidence adds diagnostics without changing occurren
   evidence <- list(provider = "gemini", rows = list(diagnostic(2L, 14L, "UNAVAILABLE (14)"),
     diagnostic(1L, 13L, "INTERNAL (13)")))
   local_mocked_bindings(
-    pairwise_verify_native_batch_reference = identity,
+    pairwise_verify_native_batch_reference = function(reference, executable = NULL, deadline = NULL) reference,
     pairwise_is_study_batch = function(...) TRUE,
     import_pairwise_batch_results = function(...) list(result_cut = cut, crosswalk = links,
       scientific = tibble::tibble(pair_uid = attempts$pair_uid[1:4], status = c("errored", "errored", "unresolved", "missing")),

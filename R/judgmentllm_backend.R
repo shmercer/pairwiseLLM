@@ -270,15 +270,7 @@ resolve_backend_file <- function(path) {
       !grepl(separator, path, useBytes = TRUE)) return(NULL)
 
   tryCatch({
-    if (!windows) {
-      if (Encoding(path) == "latin1") {
-        native <- iconv(path, from = "latin1", to = "", mark = FALSE)
-        path <- if (is.na(native)) enc2utf8(path) else native
-      }
-      # Keep filesystem bytes intact under ASCII locales, including UTF-8
-      # bytes used when Latin-1 text cannot be represented in the locale.
-      Encoding(path) <- "unknown"
-    }
+    if (!windows) path <- judgment_posix_path(path)
     path <- path.expand(path)
     if (windows && !grepl("\\.exe$", path, ignore.case = TRUE, useBytes = TRUE)) return(NULL)
     type <- backend_file_type(path)
