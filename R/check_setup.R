@@ -78,7 +78,7 @@ check_setup <- function(provider = NULL, executable = NULL,
       pairwise_probe_current_managed_backend(executable, pin)
     }
     resolved <- managed$executable %||% find_backend_executable(executable)
-    managed$version %||% probe_backend_version(resolved, pin$backend$version)
+    managed$version %||% probe_backend_version(resolved, pairwise_supported_backend_versions(pin))
   }, pairwisellm_backend_not_found = identity,
      pairwisellm_backend_dependency_missing = identity,
      pairwisellm_backend_process_error = identity,

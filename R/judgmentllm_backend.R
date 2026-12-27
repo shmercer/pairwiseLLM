@@ -31,7 +31,7 @@ pairwisellm_backend <- function(executable = NULL, managed = FALSE) {
   if (managed) {
     return(pairwise_current_managed_backend(executable, pin))
   }
-  backend <- check_installed_backend(executable, pin)
+  backend <- check_installed_backend(executable, pin, versions = pairwise_supported_backend_versions(pin))
   backend
 }
 
@@ -66,9 +66,14 @@ pairwise_probe_current_managed_backend <- function(executable, pin, execution_de
   backend
 }
 
-check_installed_backend <- function(executable, pin, execution_deadline = NULL) {
+pairwise_supported_backend_versions <- function(pin) {
+  unique(c(pin[[pairwise_managed_backend_role]]$version, pin$backend$version))
+}
+
+check_installed_backend <- function(executable, pin, execution_deadline = NULL,
+                                    versions = pin$backend$version) {
   executable <- find_backend_executable(executable)
-  version <- probe_backend_version(executable, pin$backend$version, execution_deadline)
+  version <- probe_backend_version(executable, versions, execution_deadline)
   list(executable = executable, version = version, schemas = pin$schemas)
 }
 

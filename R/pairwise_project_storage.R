@@ -117,7 +117,8 @@ pairwise_compatible_project_registry_backend <- function(executable, deadline = 
   candidates <- pairwise_backend_path_candidates()
   paths <- c(executable, tryCatch(find_backend_executable(), pairwisellm_backend_not_found = function(e) NULL),
     Filter(Negate(is.null), lapply(candidates, judgment_automatic_console, candidates)))
-  roles <- c(pairwise_managed_backend_role, if (!preparing) "managed_project_storage_preceding")
+  roles <- c(pairwise_managed_backend_role,
+             if (!preparing) c("managed_project_storage_a3", "managed_project_storage_preceding"))
   roles <- intersect(roles, names(pin))
   previous <- NULL
   for (path in unique(unlist(paths, use.names = FALSE))) {
