@@ -170,3 +170,9 @@ pairwise_managed_cut_reference <- function(path, ref, opened) {
     bundle_id = opened$receipt$bundle_id)
   pairwise_write_decisions_record(path, record)
 }
+
+
+pairwise_managed_decisions_default_cut <- function(payload) {
+  identical(payload, judgment_release()$payload_sha256) ||
+    identical(payload, read_backend_pin()[[pairwise_managed_backend_role]]$package_payload_sha256)
+}

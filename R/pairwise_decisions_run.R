@@ -63,6 +63,7 @@ write_pairwise_decisions_run_ref <- function(run_id, store, source_manifest_sha2
 #' @rdname write_pairwise_decisions_run_ref
 #' @export
 pairwise_decisions_status <- function(reference, executable = NULL, source_manifest_sha256 = NULL) {
+  reference <- pairwise_project_reference_path(reference, "decisions", executable)
   if (pairwise_has_ordinary_decisions_reference(reference)) {
     intent <- pairwise_read_ordinary_decisions(reference)
     seal <- pairwise_saved_ordinary_decisions_seal(intent, source_manifest_sha256)
@@ -106,6 +107,7 @@ stop_pairwise_decisions_run <- function(reference, executable = NULL) {
 #' @rdname write_pairwise_decisions_run_ref
 #' @export
 recover_pairwise_decisions_run <- function(reference, executable = NULL, source_manifest_sha256 = NULL) {
+  reference <- pairwise_project_reference_path(reference, "decisions", executable)
   if (pairwise_has_ordinary_decisions_reference(reference)) {
     intent <- pairwise_read_ordinary_decisions(reference)
     pending <- identical(intent$schema_version, 2L) &&

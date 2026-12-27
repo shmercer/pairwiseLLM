@@ -56,6 +56,7 @@
 import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NULL, executable = NULL,
                                                  reference_out = NULL, destination = NULL,
                                                  progress = NULL) {
+  reference <- pairwise_project_reference_path(reference, "decisions", executable)
   progress_report <- pairwise_operation_progress(progress, "Decisions")
   if (!is.null(progress_report)) progress_report("Opening the saved Decisions reference")
   if (pairwise_has_ordinary_decisions_reference(reference)) {
@@ -67,7 +68,7 @@ import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NUL
   if (pairwise_managed_decisions_reference(managed_ref, read_backend_pin())) {
     ref <- pairwise_decisions_validate_run_ref(managed_ref)
     if (!saved_managed && is.null(destination) && is.null(handoff_sha256) &&
-        identical(ref$backend$package_payload_sha256, judgment_release()$payload_sha256)) {
+        pairwise_managed_decisions_default_cut(ref$backend$package_payload_sha256)) {
       reference_path <- pairwise_path(reference, "reference")
       selected <- paste0(reference_path, ".result.json")
       destination <- paste0(reference_path, ".result-cut")

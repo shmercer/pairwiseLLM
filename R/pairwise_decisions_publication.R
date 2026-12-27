@@ -93,6 +93,7 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
     pairwise_config_error("cut_id", "supply an exact SHA-256 managed cut ID")
   }
   if (!is.null(reference)) {
+    reference <- pairwise_project_reference_path(reference, "decisions", executable)
     ordinary <- pairwise_has_ordinary_decisions_reference(reference)
     saved <- if (!ordinary) pairwise_decisions_read_run_ref(reference)
     if (!ordinary && pairwise_managed_decisions_reference(saved, read_backend_pin())) {
@@ -110,7 +111,7 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
           if (!identical(existing$run, saved) || !identical(existing$destination, destination)) {
             pairwise_decisions_run_error("the original run and destination of the saved result reference")
           }
-          result <- if (identical(saved$backend$package_payload_sha256, judgment_release()$payload_sha256) &&
+          result <- if (pairwise_managed_decisions_default_cut(saved$backend$package_payload_sha256) &&
                         identical(reference_out, paste0(reference_path, ".result.json"))) {
             import_pairwise_decisions_result_cut(reference, executable = executable, progress = progress)
           } else {
@@ -231,6 +232,7 @@ recover_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
                                                   destination, reference_out, handoff_sha256 = NULL,
                                                   executable = NULL, reference = NULL) {
   if (!is.null(reference)) {
+    reference <- pairwise_project_reference_path(reference, "decisions", executable)
     if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) ||
         !missing(schedule_file) || missing(destination)) {
       pairwise_config_error("reference", "supply the original managed reference and reserved export directory")
@@ -250,7 +252,7 @@ recover_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
     }
     destination <- pairwise_external_decisions_destination(destination, ref$store)
     payload <- if (ordinary) ref$backend_payload_sha256 else ref$backend$package_payload_sha256
-    if (is.null(handoff_sha256) && identical(payload, judgment_release()$payload_sha256)) {
+    if (is.null(handoff_sha256) && pairwise_managed_decisions_default_cut(payload)) {
       backend <- if (ordinary) checked$backend else pairwise_decisions_run_backend(ref, executable)
       reply <- pairwise_managed_decisions_publication(ref, backend, destination, recover_bound = TRUE)
       handoff_sha256 <- reply$data$handoff_sha256
