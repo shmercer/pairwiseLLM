@@ -16,7 +16,8 @@ invented responses. Open a copy in ordinary RStudio and run one section at a tim
 system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")
 ```
 
-Copy the installed file into your writable study folder. Set `lesson` to
+Use the setup guide's copy command to open a versioned copy in your study
+folder and keep any earlier edits. Set `lesson` to
 `"local"` to prepare and inspect two named generative originals. Choose
 `"live"`, `"bulk_live"` or `"batch_native"`. Choose `"native_choice"`
 to prepare the named native Choice original. Use `"synthetic"` for the
