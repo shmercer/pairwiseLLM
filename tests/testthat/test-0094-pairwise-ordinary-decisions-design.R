@@ -218,7 +218,8 @@ test_that("the bound Decisions lock waits only for the remaining caller budget",
 
 test_that("implicit discovery refuses a writable legacy launcher", {
   skip_on_os("windows")
-  directory <- withr::local_tempdir()
+  # macOS may spell the session temp path through the /var alias.
+  directory <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
   Sys.chmod(directory, "0700")
   launcher <- file.path(directory, "judgmentllm")
   writeLines("#!/bin/sh", launcher)
