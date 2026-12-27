@@ -85,14 +85,14 @@ pairwise_locate_project_reference <- function(reference, executable = NULL, prep
       isTRUE(backend_file_type(reference) == "file")) {
     saved <- tryCatch(pairwise_decisions_read_manifest(reference, limit = 16384L),
                       error = function(e) NULL)
-    direct <- pairwise_string(saved$store) &&
+    direct <- backend_json_object(saved) && pairwise_string(saved$store) &&
       (identical(saved$reference, reference) ||
        identical(saved$kind, "pairwise_grouped_decisions_run"))
     if (direct) {
       paths <- file.path(saved$store, c("authority.sqlite3", "registry.sqlite3"))
       direct <- any(file.exists(paths) & !dir.exists(paths))
     }
-    external <- historical_cut && !preparing &&
+    external <- historical_cut && !preparing && backend_json_object(saved) &&
       identical(saved$kind, "pairwise_grouped_decisions_result_cut") &&
       identical(saved$schema_version, 2L) && pairwise_string(saved$destination) &&
       backend_json_object(saved$run) &&

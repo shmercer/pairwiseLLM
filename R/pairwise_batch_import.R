@@ -84,7 +84,7 @@
 #'   `verify_pairwise_batch_result_cut()` returns a versioned reference with the
 #'   bundle ID, exact audit manifest digest and reviewed installed reader identity.
 #' @details Study imports can reopen original, partial or cumulative cuts using
-#'   their saved references offline. With the coordinated managed backend,
+#'   their saved references offline. With a compatible managed backend,
 #'   omitting `result_cut` reopens a single verified saved cut or asks you to
 #'   select one. Set `publish_current = TRUE` to publish the current local
 #'   evidence, which can include a verified failed job and no judgments. The
