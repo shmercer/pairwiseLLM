@@ -126,7 +126,7 @@ pairwise_compatible_project_registry_backend <- function(executable) {
   candidates <- pairwise_backend_path_candidates()
   # A current console decides whether the address is reserved, even when
   # a different compatible installation is needed to read the saved data.
-  for (candidate in c(list(executable), as.list(candidates))) {
+  for (candidate in unique(c(list(executable, NULL), as.list(candidates)))) {
     path <- if (is.null(candidate) || identical(candidate, executable)) candidate else
       judgment_automatic_console(candidate, candidates)
     if (is.null(path) && !is.null(candidate)) next
