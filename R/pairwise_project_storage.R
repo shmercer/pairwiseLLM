@@ -49,6 +49,7 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
       !pairwise_string(location$workspace) || !pairwise_string(location$project)) {
     pairwise_config_error("store", "the saved project run location could not be verified")
   }
+  location <- pairwise_project_paths(location)
   list(location = location, backend = backend)
 }
 
@@ -105,8 +106,19 @@ pairwise_locate_project_reference <- function(reference, executable = NULL, prep
   }
   location <- response$data$location
   if (is.null(location)) return(NULL)
-  if (!identical(location$project_storage_version, 1L) || !pairwise_string(location$workspace)) {
+  if (!identical(location$project_storage_version, 1L) ||
+      !pairwise_string(location$workspace) || !pairwise_string(location$project)) {
     pairwise_config_error("reference", "open the original through the local saved-run list")
+  }
+  pairwise_project_paths(location)
+}
+
+pairwise_project_paths <- function(location) {
+  # The backend returns OS-native separators. Saved R records use R paths.
+  for (field in c("project", "workspace", "reference")) {
+    if (pairwise_string(location[[field]])) {
+      location[[field]] <- pairwise_path(location[[field]], field)
+    }
   }
   location
 }
@@ -163,6 +175,7 @@ pairwise_project_rows <- function(path, backend) {
     if (is.null(cursor)) break
   }
   rows <- lapply(Filter(function(item) identical(item$slot, "pairwise"), items), function(item) {
+    item <- pairwise_project_paths(item)
     location <- item$reference %||% item$project
     summary <- pairwise_saved_run_row(location, item$state)
     if (pairwise_id(item$run_id)) summary$run_id <- item$run_id
