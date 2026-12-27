@@ -10,8 +10,8 @@
 prepare_pairwise_batch(
   spec,
   pairs,
-  run_id,
-  store,
+  run_id = NULL,
+  store = NULL,
   executable = NULL,
   backend_pin = c("default", "openai_comparative_ordinary",
     "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",

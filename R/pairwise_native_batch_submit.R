@@ -102,7 +102,7 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL, pr
                                    deadline_seconds = NULL) {
   pairwise_validate_batch_deadline(deadline_seconds)
   deadline <- pairwise_execution_deadline(deadline_seconds, reference)
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable, deadline)
   pairwise_check_execution_deadline(deadline)
   anthropic <- pairwise_is_anthropic_batch(ref)
   pin <- read_backend_pin()

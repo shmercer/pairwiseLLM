@@ -395,6 +395,10 @@ pairwise_spec_wire <- function(spec) {
     if (length(section)) wire[[key]] <- section
   }
   if (!is.null(wire$prompt$file)) wire$prompt$file <- pairwise_path(wire$prompt$file, "prompt.file", base_dir)
+  if (wire$schema_version == 3L && identical(wire$prompt$structured_output, "native") &&
+      is.null(wire$prompt$native_mechanism)) {
+    wire$prompt$native_mechanism <- judgment_native_output_default(wire$provider, wire$endpoint, wire$execution$mode)
+  }
   pairwise_check_version(wire)
   wire
 }

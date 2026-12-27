@@ -60,6 +60,10 @@
 #' @param progress Logical or `NULL`. Show local verification and R assembly
 #'   progress by default in interactive R. Use `FALSE` for quiet reading or
 #'   `TRUE` to show progress in a script.
+#' @param publish_current Set `TRUE` with an original managed Batch
+#'   `reference`, omitting `result_cut`, to publish and import the available
+#'   local evidence. Use this after a terminal collection error when the original
+#'   has no selected cut. Publication does not contact the provider.
 #' @param bundle_id The ID from an already published native Batch audit
 #'   manifest. An earlier and a later cut of the same run have separate IDs.
 #' @param include_retries For named verification of a run prepared with
@@ -80,9 +84,13 @@
 #'   `verify_pairwise_batch_result_cut()` returns a versioned reference with the
 #'   bundle ID, exact audit manifest digest and reviewed installed reader identity.
 #' @details Study imports can reopen original, partial or cumulative cuts using
-#'   their saved references offline. With just a study reference, the function
-#'   publishes a current cut from local evidence. For retry diagnostics, use
-#'   [inspect_pairwise_batch()] separately.
+#'   their saved references offline. With the coordinated managed backend,
+#'   omitting `result_cut` reopens a single verified saved cut or asks you to
+#'   select one. Set `publish_current = TRUE` to publish the current local
+#'   evidence, which can include a verified failed job and no judgments. The
+#'   returned `result_cut` identifies the new immutable selection. Historical
+#'   study readers retain their existing current-cut behavior. For retry
+#'   diagnostics, use [inspect_pairwise_batch()] separately.
 #'
 #'   With `reference` and `result_cut`, import reopens that exact audit
 #'   and its existing crosswalk using the reviewed result reader. Both verification
@@ -127,7 +135,7 @@
 #' @seealso [write_pairwise_pairs()], [build_bt_data()]
 #' @family installed backend
 #' @export
-import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_sha256,
+import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_manifest_sha256,
                                           executable = NULL, research_dir = NULL, include_audit = TRUE,
                                           backend_pin = c("default", "openai_comparative_ordinary",
                                                           "anthropic_comparative_ordinary",
@@ -148,7 +156,9 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
                                                           "openai_comparative_portable_retry",
                                                           "openai_comparative_retry_wait",
                                                           "openai_comparative_expanded_waves"),
-                                          reference = NULL, result_cut = NULL, progress = NULL) {
+                                          reference = NULL, result_cut = NULL, progress = NULL,
+                                          publish_current = FALSE) {
+  publish_current <- pairwise_value(publish_current, "logical", "publish_current")
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   report_progress <- pairwise_batch_read_progress(progress)
   with_reference <- !is.null(reference)
@@ -159,8 +169,16 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!missing(run_id) || !missing(store) || !missing(source_manifest_sha256) || !missing(backend_pin)) {
       pairwise_config_error("reference", "omit run_id, store, source_manifest_sha256 and backend_pin")
     }
-    ref <- pairwise_verify_native_batch_reference(reference)
+    # Compare against the verified original later, including when the caller
+    # supplied a saved directory or reference filename rather than an R list.
+    reference <- pairwise_verify_native_batch_reference(reference, executable)
+    ref <- reference
     study <- pairwise_is_study_batch(ref, pin)
+    if (is.null(pairs) && study) pairs <- pairwise_saved_batch_pairs(ref)
+    if (pairwise_string(result_cut)) {
+      result_cut <- verify_pairwise_batch_result_cut(ref, result_cut, executable)
+      saved <- TRUE
+    }
     wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
     if (identical(pairwise_openai_batch_role(ref, pin), "openai_comparative_expanded_waves")) {
       wave_role <- "openai_comparative_expanded_waves"
@@ -184,6 +202,9 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!is.null(result_cut)) pairwise_config_error("result_cut", "supply the saved preparation reference")
     backend_pin <- match.arg(backend_pin)
   }
+  if (publish_current && (!study || saved)) {
+    pairwise_config_error("publish_current", "supply the original managed Batch reference and omit result_cut")
+  }
   if (!is.null(report_progress)) report_progress("Checking the saved comparison schedule")
   schedule <- pairwise_batch_schedule(pairs)
   include_audit <- pairwise_value(include_audit, "logical", "include_audit")
@@ -193,9 +214,26 @@ import_pairwise_batch_results <- function(pairs, run_id, store, source_manifest_
     if (!identical(commitment$sha256, ref$schedule_sha256)) pairwise_batch_schedule_error("batch_native")
   }
   if (study && !saved) {
-    if (!is.null(report_progress)) report_progress("Publishing the current result cut from local evidence")
     backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
-    result_cut <- pairwise_publish_study_cut(ref, backend)
+    if (!publish_current &&
+        identical(ref$backend$package_payload_sha256, judgment_release()$payload_sha256)) {
+      directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
+      ids <- sub("[.]json$", "", list.files(file.path(directory, "batch", "audits"),
+                                             pattern = "^[0-9a-f]{64}[.]json$"))
+      verified <- Filter(Negate(is.null), lapply(ids, function(id) {
+        tryCatch(verify_pairwise_batch_result_cut(ref, id, executable), error = function(e) NULL)
+      }))
+      if (length(verified) > 1L) {
+        verified_ids <- vapply(verified, `[[`, "", "bundle_id")
+        pairwise_config_error("result_cut", paste("choose a saved cut:", paste(verified_ids, collapse = ", ")))
+      }
+      result_cut <- if (length(verified)) verified[[1L]]
+      else pairwise_config_error("result_cut", "collect the original Batch before selecting a verified result cut")
+    } else {
+      if (!is.null(report_progress)) report_progress("Publishing the saved local evidence")
+      result_cut <- pairwise_publish_study_cut(ref, backend,
+        wait_callback = if (!is.null(report_progress)) function() report_progress())
+    }
     saved <- TRUE
   }
   if (saved) {

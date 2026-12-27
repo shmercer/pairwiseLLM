@@ -29,10 +29,14 @@ Roxygen: list(markdown = TRUE)
 Imports:
     cli,
     curl,
+    digest,
     dplyr,
+    filelock (>= 1.0.2),
+    fs,
     httr2 (>= 1.1.0),
     jsonlite,
     openssl,
+    processx (>= 3.9.0),
     rlang (>= 1.3.0),
     stats,
     tibble,
@@ -46,8 +50,6 @@ Suggests:
     cmdstanr,
     e1071,
     EloChoice,
-    filelock (>= 1.0.2),
-    fs,
     future,
     future.apply,
     glmnet,
@@ -60,7 +62,6 @@ Suggests:
     pkgload,
     pls,
     posterior,
-    processx (>= 3.9.0),
     promises,
     purrr,
     readr,
@@ -86,6 +87,7 @@ Depends:
     R (>= 4.4)
 VignetteBuilder: knitr
 Collate: 
+    'backend-install.R'
     'backend-storage.R'
     'adaptive_benchmark_metrics.R'
     'adaptive_bootstrap.R'
@@ -222,6 +224,7 @@ Collate:
     'pairwise_request_usage.R'
     'pairwise_run_discovery.R'
     'pairwise_spec.R'
+    'pairwise_study_location.R'
     'prompt_template.R'
     'reverse_consistency.R'
     'rubric_calibration.R'

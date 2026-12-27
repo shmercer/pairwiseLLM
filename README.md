@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: 02a473398b0d7a8961a41c5a29740bdf -->
+<!-- README-source-md5: e8e5603b3207486d86d207bef8b94afa -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -38,14 +38,11 @@ Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
 to work with your own data. The [published
 documentation](https://shmercer.github.io/pairwiseLLM/) covers v1.6.0.
 
-**Coordinated study build.** Install the R package and its dependencies
-from your project’s package source. In RStudio, run
-`pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)` using
-your provider. The package finds compatible JudgmentLLM installations
-automatically. If it needs setup, install the shared backend once and
-run the check again. Then try the editable offline rehearsal. [Install
-JudgmentLLM for
-R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
+**Coordinated study build.** Follow the [shared installation
+guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md),
+then run `pairwiseLLM::install_backend()` if the shared backend is
+missing. Start with [Compare your own
+responses](vignettes/researcher-comparison.Rmd).
 
 | I want to…                                                                    | Start here in the development checkout                                                                                   |
 |-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|

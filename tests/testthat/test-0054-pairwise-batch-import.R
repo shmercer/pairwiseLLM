@@ -38,7 +38,7 @@ test_that("the #271 alternate reader is confined to offline #264 result cuts", {
       list(executable = executable, version = reader$version)
     },
     probe_backend_identity = function(...) list(status = "ok", data = identity),
-    pairwise_verify_native_batch_reference = function(reference) reference,
+    pairwise_verify_native_batch_reference = function(reference, executable = NULL, deadline = NULL) reference,
     pairwise_batch_query = function(backend, command, args, ...) {
       expect_identical(command, c("batch", "result-cut"))
       expect_true(paste0("--reader-sha256=", identity$package_payload_sha256) %in% args)

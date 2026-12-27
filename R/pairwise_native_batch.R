@@ -189,7 +189,7 @@
 #' @seealso [write_pairwise_pairs()], [import_pairwise_batch_results()]
 #' @family installed backend
 #' @export
-prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL,
+prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, executable = NULL,
                                    backend_pin = c("default", "openai_comparative_ordinary",
                                                    "anthropic_comparative_ordinary", "gemini_comparative_batch_ordinary",
                                                    "openai_comparative_original_waves", "openai_comparative_wave_wait",
@@ -221,6 +221,26 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   gemini_stream <- identical(role, pairwise_gemini_stream_role)
   gemini <- gemini_stream || identical(role, "gemini_comparative_batch_ordinary")
   wire <- pairwise_spec_wire(spec)
+  named <- !is.null(store)
+  location <- pairwise_study_location(store, NULL, run_id, mode = "batch")
+  run_id <- location$run_id
+  store <- location$store
+  if (named) {
+    lock <- pairwise_preparation_lock(store)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
+  options <- list(pairwise_batch_schedule(pairs), role, max_job_requests, max_job_input_bytes,
+                  queue_input_tokens, queue_utilization_percent, batch_capacity, automatic_retry)
+  fingerprint <- pairwise_study_fingerprint(wire, options)
+  proof <- file.path(store, "pairwise-batch-study.json")
+  if (dir.exists(store)) {
+    pairwise_match_study(proof, fingerprint)
+    ref <- pairwise_verify_native_batch_reference(store, executable)
+    if (!is.null(location$explicit_id) && !identical(ref$run_id, location$explicit_id)) {
+      pairwise_config_error("run_id", "use the saved original run identifier")
+    }
+    return(pairwise_batch_status(ref, executable = executable))
+  }
   pin <- read_backend_pin()
   study <- identical(role, pairwise_study_batch_role)
   if (automatic || study) {
@@ -258,9 +278,10 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   anthropic <- anthropic_waves || anthropic_retry ||
     identical(role, "anthropic_comparative_ordinary") || !is.null(checked$pin)
   explicit <- identical(wire$execution$cache_policy, "explicit")
+  ordinary_cache <- ordinary && pairwise_ordinary_cache_feature(wire$provider, "batch") %in% features
   if (!is.null(batch_capacity)) {
     if (!study || is.null(study_backend$backend$managed) ||
-        (explicit && !pairwise_ordinary_cache_feature(wire$provider, "batch") %in% features) ||
+        (explicit && !ordinary_cache) ||
         !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
       pairwise_config_error("batch_capacity", "use a supported managed native Batch route and omit the separate queue options")
     }
@@ -274,11 +295,11 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     }
     wire$execution$batch_capacity <- batch_capacity
   }
-  if (explicit && (!study ||
+  if (explicit && !ordinary_cache && (!study ||
       !identical(study_backend$pin, pin[[pairwise_managed_backend_role]]))) {
     pairwise_config_error("spec", "explicit caching requires the verified managed Batch backend for offline preparation")
   }
-  if (explicit && ordinary && !pairwise_ordinary_cache_feature(wire$provider, "batch") %in% features) {
+  if (explicit && ordinary && !ordinary_cache) {
     pairwise_config_error("spec", "the installed backend does not support explicit caching on this native Batch route")
   }
   route <- pairwise_native_batch_check_spec(wire, anthropic || (study && wire$provider == "anthropic"),
@@ -340,6 +361,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
   }
   store <- pairwise_base_dir(store)
   if (!is.null(backend$managed)) pairwise_initialize_managed_store(backend, store)
+  retained <- file.path(store, "pairwise-batch-pairs.jsonl")
+  if (!file.copy(wire$pairs, retained)) pairwise_native_batch_error("the saved authored schedule")
   if (wire$provider == "openai" || anthropic || gemini || study) {
     config <- file.path(store, "pairwise-batch-config.json")
   } else {
@@ -348,6 +371,13 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
     config <- file.path(config_dir, "batch.json")
   }
   write_pairwise_wire(wire, config)
+  receipt <- list(fingerprint = fingerprint)
+  if (study && !is.null(backend$managed)) {
+    receipt <- c(receipt, list(run_id = run_id, store = store, kind = route$kind,
+      backend_payload_sha256 = backend$managed$package_payload_sha256,
+      configuration_sha256 = judgment_hash(config)))
+  }
+  write_pairwise_wire(receipt, file.path(store, "pairwise-batch-study.json"))
   if (waves || study) materials$configuration <- pairwise_native_batch_file_commitment(config, "configuration")
   args <- c(paste0("--run=", run_id), paste0("--store=", store), "--json")
   prepare_args <- c(args, paste0("--config=", config))
@@ -414,7 +444,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id, store, executable = NULL
 #' @rdname prepare_pairwise_batch
 #' @export
 pairwise_batch_status <- function(reference, executable = NULL, original_job_offset = NULL) {
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable)
   pin <- read_backend_pin()
   if (pairwise_is_study_batch(ref, pin)) {
     status <- pairwise_study_batch_target(ref, pairwise_study_batch_backend(executable, pin, ref = ref)$backend,
@@ -532,13 +562,29 @@ cancel_pairwise_batch <- function(reference, executable = NULL, timeout = NULL, 
   pairwise_batch_execution_control(reference, executable, "cancel", timeout, progress)
 }
 
-pairwise_verify_native_batch_reference <- function(reference) {
+pairwise_verify_native_batch_reference <- function(reference, executable = NULL, deadline = NULL) {
+  if (pairwise_string(reference)) {
+    path <- pairwise_path(reference, "reference")
+    if (basename(path) == "pairwise-batch.json") path <- dirname(path)
+    if (!dir.exists(pairwise_os_path(path))) {
+      stop(errorCondition(
+        paste("Could not open the original preparation reference at this location.",
+              "Reopen the Batch preparation in its original local directory."),
+        class = "pairwisellm_unverified_native_batch"
+      ))
+    }
+    store <- pairwise_base_dir(path)
+    if (!file.exists(file.path(store, "pairwise-batch.json")) &&
+        file.exists(file.path(store, "pairwise-batch-study.json"))) {
+      return(pairwise_recover_study_batch(store, executable, deadline))
+    }
+    return(pairwise_read_native_batch_ref(store))
+  }
   ref <- reference
   if (!is.list(ref) || !backend_json_object(ref) || !pairwise_string(ref[["store"]])) {
     pairwise_native_batch_error("the original preparation reference")
   }
-  store <- pairwise_base_dir(ref$store)
-  if (!identical(ref, pairwise_read_native_batch_ref(store))) {
+  if (!identical(ref, pairwise_verify_native_batch_reference(ref$store, executable, deadline))) {
     pairwise_native_batch_error("the store receipt against the original preparation reference")
   }
   ref

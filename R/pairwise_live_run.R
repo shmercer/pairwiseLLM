@@ -22,8 +22,9 @@
 #'   envelope. Reopening returns the verified scientific and physical
 #'   evidence from [import_pairwise_live_results()].
 #'   Supported Gemini Developer runs may report `data$gemini_cache_usage`
-#'   in status. The saved-run reader returns the resource ledger in
-#'   `provenance$gemini_cache_usage`. It is separate from physical member
+#'   in status. Use [pairwise_live_status()] for current cache resources on
+#'   managed runs. The saved cut keeps frozen physical member evidence.
+#'   Cache resource accounting is separate from physical member
 #'   token usage. An unresolved create may have an unknown charge.
 #' @details Preparation and status are credential-free. Execution uses the
 #'   configured credential for the original route and account. Resume requires
@@ -37,7 +38,7 @@
 #' @param view Read the original or cumulative verified cut for a managed run.
 #' @param automatic_retry Opt in to supported managed automatic retry. The default is off.
 #' @export
-prepare_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
+prepare_pairwise_live <- function(spec, run_id = NULL, store = NULL, reference = NULL, executable = NULL,
                                   timeout = NULL, progress = NULL, automatic_retry = FALSE) {
   prepare_original_pairwise_live(spec, run_id, store, reference, executable, progress,
                                   pairwise_execution_deadline(timeout, reference), automatic_retry)
@@ -59,12 +60,30 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     pairwise_config_error("spec", "the installed backend cannot execute this explicit-cache live route")
   }
   if (!is.null(report)) report("Preparing the original comparison run")
-  run_id <- pairwise_value(run_id, "id", "run_id")
-  store <- pairwise_base_dir(store)
-  reference <- pairwise_path(reference, "reference")
-  if (!identical(pairwise_base_dir(dirname(reference)), dirname(reference)) ||
-      pairwise_decisions_record_exists(reference) ||
-      pairwise_decisions_record_exists(paste0(reference, ".seal.json"))) {
+  named <- !is.null(store) || !is.null(reference)
+  location <- pairwise_study_location(store, reference, run_id, mode = "live")
+  run_id <- location$run_id
+  store <- location$store
+  reference <- location$reference
+  if (named) {
+    lock <- pairwise_preparation_lock(reference, deadline)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
+  proof <- paste0(reference, ".study.json")
+  fingerprint <- pairwise_study_fingerprint(wire, automatic_retry)
+  if (pairwise_decisions_record_exists(reference)) {
+    pairwise_match_study(proof, fingerprint)
+    intent <- pairwise_read_original_live(reference)
+    if (!identical(intent$store, store)) pairwise_original_live_error("original run location")
+    if (!is.null(location$explicit_id) && !identical(intent$run_id, location$explicit_id)) {
+      pairwise_original_live_error("original run ID")
+    }
+    backend <- pairwise_original_live_backend(executable, intent, deadline)
+    status <- pairwise_original_live_status(intent, backend, deadline, report)
+    if (is.null(pairwise_original_live_seal(intent))) pairwise_original_live_save_seal(intent, status)
+    return(c(status, list(saved_reference = reference, reused = TRUE)))
+  }
+  if (pairwise_decisions_record_exists(paste0(reference, ".seal.json"))) {
     pairwise_config_error("reference", "choose a new file in its original local directory")
   }
   automatic_retry <- pairwise_value(automatic_retry, "logical", "automatic_retry")
@@ -75,7 +94,12 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
   if (!managed_retry) wire$execution$original_only <- TRUE
   pairwise_check_execution_deadline(deadline)
   config <- paste0(reference, ".config.json")
+  if (!file.copy(wire$pairs, paste0(reference, ".pairs.jsonl"))) {
+    pairwise_config_error("pairs", "could not retain the authored schedule")
+  }
+  wire$pairs <- paste0(reference, ".pairs.jsonl")
   write_pairwise_wire(wire, config)
+  write_pairwise_wire(list(fingerprint = fingerprint), proof)
   intent <- c(
     list(reference_version = 1L, run_id = run_id, store = store, reference = reference,
          configuration_file_sha256 = pairwise_decisions_file_sha(config),
@@ -92,17 +116,25 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     wait_callback = if (!is.null(report)) function() report())
   pairwise_original_live_save_seal(intent, status)
   if (!is.null(report)) report("Preparation complete")
-  status
+  if (pairwise_progress_enabled(progress)) {
+    message("Saved run: ", reference, " (", status$data$planned_tasks, " planned comparisons)")
+  }
+  c(status, list(saved_reference = reference, reused = FALSE))
 }
 
 #' @rdname prepare_pairwise_live
 #' @export
-run_pairwise_live <- function(spec, run_id, store, reference, executable = NULL,
+run_pairwise_live <- function(spec, run_id = NULL, store = NULL, reference = NULL, executable = NULL,
                               progress = NULL, timeout = NULL,
                               max_new_requests = NULL, automatic_retry = FALSE) {
   deadline <- pairwise_execution_deadline(timeout, reference)
-  prepare_original_pairwise_live(spec, run_id, store, reference, executable, progress, deadline, automatic_retry)
-  resume_original_pairwise_live(reference, executable, progress, max_new_requests, deadline)
+  prepared <- prepare_original_pairwise_live(spec, run_id, store, reference, executable,
+                                             progress, deadline, automatic_retry)
+  if (isTRUE(prepared$reused)) {
+    message("The comparison original already exists. Use resume_pairwise_live_run() to continue it.")
+    return(prepared)
+  }
+  resume_original_pairwise_live(prepared$saved_reference, executable, progress, max_new_requests, deadline)
 }
 
 #' @rdname prepare_pairwise_live
@@ -237,10 +269,11 @@ resume_original_pairwise_live <- function(reference, executable, progress, max_n
 }
 
 #' @rdname prepare_pairwise_live
+#' @param bundle_id Optional exact bundle ID from a previously read managed live cut.
 #' @export
-read_pairwise_live_run <- function(reference, pairs, executable = NULL, include_audit = TRUE,
+read_pairwise_live_run <- function(reference, pairs = NULL, executable = NULL, include_audit = TRUE,
                                    on_chunk = NULL, chunk_size = 1024L, timeout = NULL,
-                                   progress = NULL, view = c("cumulative", "original")) {
+                                   progress = NULL, view = c("cumulative", "original"), bundle_id = NULL) {
   view <- match.arg(view)
   deadline <- pairwise_execution_deadline(timeout, reference)
   report <- pairwise_operation_progress(progress, "Comparisons")
@@ -248,14 +281,24 @@ read_pairwise_live_run <- function(reference, pairs, executable = NULL, include_
   intent <- pairwise_read_original_live(reference)
   backend <- pairwise_original_live_backend(executable, intent, deadline)
   seal <- pairwise_original_live_seal(intent)
-  if (is.null(seal)) pairwise_original_live_error("saved preparation seal")
   status <- pairwise_original_live_status(intent, backend, deadline, report)
+  if (is.null(seal)) seal <- pairwise_original_live_save_seal(intent, status)
+  if (is.null(pairs)) {
+    file <- paste0(intent$reference, ".config.json")
+    if (!identical(pairwise_decisions_file_sha(file), intent$configuration_file_sha256)) {
+      pairwise_original_live_error("saved original configuration")
+    }
+    config <- jsonlite::fromJSON(file, simplifyVector = FALSE)
+    pairs <- pairwise_saved_pairs(config$pairs)
+  }
   result <- pairwise_import_live_results(pairs, intent$run_id, intent$store, seal, backend,
                                           include_audit, on_chunk, chunk_size, progress, deadline,
                                           view = if (isTRUE(intent$managed_live_retry)) view else NULL,
-                                          saved_route = intent[c("provider", "endpoint", "model")])
+                                          saved_route = intent[c("provider", "endpoint", "model")], bundle_id = bundle_id)
   if (!is.null(report)) report("Saved results verified")
-  cache <- status$data$gemini_cache_usage
+  # Managed snapshots keep only cut-scoped evidence. The current resource
+  # accounting remains available from pairwise_live_status().
+  cache <- if (!isTRUE(intent$managed_live_retry)) status$data$gemini_cache_usage
   if (!is.null(on_chunk)) {
     if (!is.null(cache)) result$gemini_cache_usage <- cache
     return(invisible(result))

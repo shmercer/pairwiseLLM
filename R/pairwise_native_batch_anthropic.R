@@ -120,7 +120,7 @@ pairwise_check_anthropic_batch_backend <- function(executable, pin, ref = NULL,
 #' @family native comparative Batch
 #' @export
 recover_pairwise_batch_receipt <- function(reference, executable = NULL) {
-  ref <- pairwise_verify_native_batch_reference(reference)
+  ref <- pairwise_verify_native_batch_reference(reference, executable)
   pin <- read_backend_pin()
   if (pairwise_is_study_batch(ref, pin)) {
     status <- pairwise_batch_status(ref, executable)

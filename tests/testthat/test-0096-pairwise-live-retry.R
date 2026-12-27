@@ -113,29 +113,36 @@ test_that("a malformed neighbor does not hide a verified interrupted generative 
   dir.create(store)
   reference <- file.path(project, "comparison.json")
   seal <- strrep("a", 64L)
-  intent <- list(run_id = "007", store = store, managed_live_retry = TRUE, mode = "bulk_live",
-                 model = strrep("m", 8200L))
+  config <- paste0(reference, ".config.json")
+  proof <- paste0(reference, ".seal.json")
+  write_pairwise_wire(list(), config)
+  intent <- list(reference_version = 1L, reference = reference, run_id = "007", store = store,
+    managed_live_retry = TRUE, configuration_file_sha256 = pairwise_decisions_file_sha(config),
+    backend_payload_sha256 = strrep("b", 64L), provider = "openai", endpoint = "responses",
+    mode = "bulk_live", model = strrep("m", 8200L))
   write_pairwise_wire(intent, reference)
-  write_pairwise_wire(list(), paste0(reference, ".config.json"))
-  write_pairwise_wire(list(), paste0(reference, ".seal.json"))
+  write_pairwise_wire(list(intent = intent, source_manifest_sha256 = seal), proof)
   malformed <- file.path(project, "malformed.json")
   writeLines('"not a saved run object"', malformed)
   write_pairwise_wire(list(), paste0(malformed, ".config.json"))
   write_pairwise_wire(list(), paste0(malformed, ".seal.json"))
   pairwise_record_run_interruption(c(intent, list(source_manifest_sha256 = seal)))
   calls <- 0L
+  original <- c(intent[c("reference_version", "run_id", "store", "mode",
+                         "managed_live_retry", "configuration_file_sha256")],
+                list(source_manifest_sha256 = seal))
+  reply <- list(run_id = intent$run_id, run_status = "running", artifacts = list(store = store),
+    data = c(intent[c("provider", "endpoint", "model")], list(task_kind = "pairwise",
+      generative_run = original, planned_tasks = 1L, completed_tasks = 0L, unresolved_submissions = 0L)))
   local_mocked_bindings(
     pairwisellm_backend = function(...) list(executable = "fixture"),
-    pairwise_read_original_live = function(path) {
-      expect_identical(path, reference)
-      intent
-    },
-    pairwise_original_live_seal = function(...) seal,
     pairwise_original_live_backend = function(...) list(executable = "fixture"),
-    pairwise_original_live_status = function(...) {
+    pairwise_batch_query = function(backend, command, args, run_id, ...) {
+      expect_identical(command, c("runs", "status"))
+      expect_identical(args, pairwise_native_batch_args(intent))
+      expect_identical(run_id, intent$run_id)
       calls <<- calls + 1L
-      list(run_id = "007", run_status = "running", data = list(
-        planned_tasks = 1L, completed_tasks = 0L, unresolved_submissions = 0L))
+      reply
     },
     run_backend_process = function(...) stop("Unexpected process.")
   )
@@ -147,7 +154,20 @@ test_that("a malformed neighbor does not hide a verified interrupted generative 
   expect_false(row$provider_outcome_unresolved)
   expect_identical(calls, 1L)
 
-  seal <- NULL
-  expect_identical(list_pairwise_runs(project, backend = "fixture")$verification, "unverifiable")
-  expect_identical(calls, 1L)
+  expect_identical(unlink(proof), 0L)
+  reply$run_status <- "submitted"
+  row <- list_pairwise_runs(project, backend = "fixture")
+  expect_identical(row$verification, "verified")
+  expect_identical(row$run_id, "007")
+  expect_match(row$detail, "Original preparation found", fixed = TRUE)
+  expect_false(file.exists(proof))
+
+  mismatch <- original
+  mismatch$configuration_file_sha256 <- strrep("c", 64L)
+  for (evidence in list(mismatch, NULL)) {
+    reply$data$generative_run <- evidence
+    expect_identical(list_pairwise_runs(project, backend = "fixture")$verification, "unverifiable")
+    expect_false(file.exists(proof))
+  }
+  expect_identical(calls, 4L)
 })

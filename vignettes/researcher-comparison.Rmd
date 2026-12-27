@@ -1,0 +1,101 @@
+---
+title: "Compare your own responses"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Compare your own responses}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Install the coordinated R packages with the
+[shared setup guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+The installed editable script starts with
+invented responses. Open a copy in ordinary RStudio and run one section at a time.
+
+```{r comparison-script}
+system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")
+```
+
+Copy the installed file into a private study folder. Set `lesson` to
+`"local"` to prepare and inspect two named generative originals. Choose
+`"live"`, `"bulk_live"` or `"batch_native"`. Choose `"native_choice"`
+to prepare the named native Choice original. Use `"synthetic"` for the
+offline mock or `"reopen"` in a fresh R session to reopen exact selected
+cuts and export. The default runs only the design. Set `study_path` to
+the same folder if you restart R from another directory.
+
+### Plan a study
+
+Choose a criterion and a set of pairs. The example compares each pair in
+both orders. Each occurrence has its own `pair_uid`. A first-position choice
+belongs to whichever response was shown first in that occurrence. Keep
+original and presented IDs, because reversals can change the winner. Change
+the criteria and select pairs before preparing a study. If you edit retained
+responses or scheduled pairs, choose a new `study_path` for the new original.
+Keep the earlier folder for continuation and exact result reopening. Use a separate saved
+run for each task prompt, and keep a CSV mapping prompt IDs to original run
+references so exported estimates and judgments can be joined later.
+
+### Preview, execute, and recover
+
+Inspect the exact request and the presentation order locally. Use ordinary
+live for a short pilot, bulk-live for controlled local concurrency, and
+native Batch for supported asynchronous provider jobs. The generative and
+native Choices sections use different specifications. Native Decisions has no
+Batch option. Retained probabilities and confidence describe different
+reported quantities. Generative routes may supply explanations or only a
+winner. Do not impute missing probability or usage fields.
+
+The script labels each command that can transmit data. After a restart,
+find the original with `list_pairwise_runs(path = study_path)`, or open
+the saved reference from the prompt-and-mode index. Repeating preparation
+keeps the same named native Choice original and its chosen cut.
+Check local status first when acceptance is uncertain. Read accepted Batch
+jobs with collect-only. Explicit wave advancement or an eligible retry can
+send paid work. Keep the cut reference if you need to reproduce an analysis
+after the original has advanced.
+
+### Interpret and export
+
+Select a cut only when one is available. For live comparisons you can
+inspect the current cumulative view before choosing a cut. Batch collection
+can return no new cut. For native Choice, publish a local cut after
+checking the original. The study index carries the exact selection across
+restarts and keeps the earlier selection when preparation is repeated.
+
+If Batch collection reports a terminal job error, check the same original
+with `pairwise_batch_status()`. Then use
+`import_pairwise_batch_results(reference = selected$reference, publish_current = TRUE)`
+to publish and inspect its local evidence. Keep the returned
+`result_cut$bundle_id` in the study index. A cut with a verified failed job
+can contain zero judgments. Publishing and reopening this cut are local.
+
+The coverage export retains scheduled, unsuccessful and missing occurrences,
+along with actual order, attempt identity, winner and reported probabilities.
+For Batch, the same cut supplies a separate execution outcome. A terminal
+job can fail without returning a scientific judgment. Count physical
+usage before joining it to judgments. One physical request can
+produce several scientific rows. Unknown usage stays missing and is distinct
+from a reported zero.
+
+For the selected trait, compare all scheduled response IDs with IDs in valid
+admitted outcomes. If a response has no such outcomes, report the missing ID
+and withhold a whole-study ranking. The remaining responses may form a
+connected subset. Install the optional analysis engine once:
+
+```{r bt-engine, eval=FALSE}
+install.packages("brglm2")
+```
+
+The script passes the admitted comparisons to `build_bt_data()` and
+`fit_bt_model(engine = "brglm2")`, which checks that the admitted graph
+connects the full roster. Higher `theta` is relative to responses assessed
+on the same criterion. Inspect standard errors, model reliability, and the
+design before interpreting the ranking. In the mock rehearsal the three responses
+can receive the same estimate, leaving reliability unavailable. Exports record
+the prompt and cut ID.
+
+## Citation
+
+> Mercer, S. H. (2026). *Compare your own responses* [R package vignette]. Comprehensive R
+> Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM

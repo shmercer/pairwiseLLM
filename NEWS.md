@@ -1,5 +1,21 @@
 # pairwiseLLM (development version)
 
+## Coordinated researcher workflow
+
+- Keep package-owned backend files private during installation on Linux and macOS.
+- Install and discover the shared JudgmentLLM backend with `install_backend()`.
+- Find original fixed-comparison runs in a fresh session and reopen exact cuts
+  through their saved references. The researcher comparison guide uses a
+  named native Choice original and checks the full planned roster before fitting.
+  Batch exports show verified execution outcomes alongside scientific judgments.
+- Use `import_pairwise_batch_results(publish_current = TRUE)` to save an exact
+  cut of local evidence after a terminal Batch job error.
+- Explicit Batch caching uses the capability reported by a verified managed
+  backend, preserving preparation on compatible earlier study builds.
+- Verify the Windows launch chain when private Python directories carry an
+  Owner Rights rule. Shorter new backend paths leave room for dependency files.
+
+
 - Managed OpenAI Luna Choice supports independent live and independent bulk-live. Add saved-run stop for managed generative live and native Batch, and explicit provider cancellation for verified OpenAI Responses and Anthropic Messages jobs.
 
 * Inspect saved native Decisions eligibility and reopen retry outcomes offline.

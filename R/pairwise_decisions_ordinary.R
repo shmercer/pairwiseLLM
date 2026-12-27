@@ -38,6 +38,10 @@ run_pairwise_decisions <- function(spec, run_id = NULL, store = NULL, reference 
     prepared <- pairwise_prepare_decisions_data(spec, run_id, store, reference, executable,
                                                 progress, deadline)
     if (!is.null(deadline)) deadline$reference <- prepared$saved_reference
+    if (isTRUE(prepared$reused)) {
+      message("The Decisions original already exists. Use resume_pairwise_decisions_run() to continue it.")
+      return(prepared)
+    }
     started <- pairwise_start_bound_decisions(prepared$saved_reference, executable,
                                               recover = FALSE, progress = progress, deadline = deadline)
     started$saved_reference <- prepared$saved_reference

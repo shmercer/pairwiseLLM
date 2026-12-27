@@ -1,6 +1,6 @@
 #' Validate, plan, and preview pairwise comparisons offline
 #'
-#' @param spec A [pairwise_spec()] configuration.
+#' @param spec A [pairwise_spec()] configuration. With `prepared = TRUE`, the preview also accepts the saved managed Batch reference returned by preparation.
 #' @param executable Installed console path for [pairwisellm_backend()].
 #' @param schedule Optional authored schedule for `plan_pairwise()`. Supply
 #'   the data frame written by [write_pairwise_pairs()], or the schedule file
@@ -110,6 +110,41 @@ preview_pairwise <- function(spec, pair_uid, executable = NULL, prepared = FALSE
                              progress = NULL, timeout = NULL) {
   pair_uid <- pairwise_value(pair_uid, "id", "pair_uid")
   prepared <- pairwise_value(prepared, "logical", "prepared")
+  if (prepared && !inherits(spec, "pairwise_spec")) {
+    deadline <- pairwise_execution_deadline(timeout, spec)
+    ref <- pairwise_verify_native_batch_reference(spec, executable, deadline)
+    pin <- read_backend_pin()
+    if (!pairwise_is_study_batch(ref, pin)) {
+      pairwise_config_error("spec", "supply a sealed managed Batch reference from prepare_pairwise_batch()")
+    }
+    backend <- pairwise_study_batch_backend(executable, pin, ref = ref, execution_deadline = deadline)$backend
+    process <- run_backend_process(backend$executable,
+      c("runs", "preview", pairwise_native_batch_args(ref),
+        paste0("--expected-seal=", ref$source_manifest_sha256), paste0("--pair-uid=", pair_uid)),
+      max_stdout_bytes = 16L * 1024L^2 + 4096L, execution_deadline = deadline)
+    response <- parse_backend_control(process$stdout, "runs preview")
+    if (!identical(process$status, 0L) || !identical(response$status, "ok")) {
+      pairwise_backend_command_error("runs preview", process$status, response$error$category)
+    }
+    report <- response$data
+    if (!identical(report$prepared_request_preview_version, 1L) ||
+        !isTRUE(report$availability %in% c("exact", "minimal_capture", "withheld"))) {
+      pairwise_native_batch_error("the saved request preview")
+    }
+    if (identical(report$availability, "exact")) {
+      if (!identical(report$preparation_run_id, ref$run_id) || !identical(report$mode, "batch_native") ||
+          length(report$requests) != 1L) pairwise_native_batch_error("the saved request preview")
+      entry <- report$requests[[1L]]
+      if (is.null(entry$batch_member) || !identical(entry$tasks[[1L]]$pair_uid, pair_uid) ||
+          !pairwise_prepared_bytes_match(entry$payload_text, entry$payload) ||
+          !pairwise_prepared_bytes_match(entry$prompt_text, entry$prompt)) {
+        pairwise_native_batch_error("the saved request bytes and occurrence")
+      }
+      entry$body <- jsonlite::parse_json(entry$payload_text)
+      response$data$requests[[1L]] <- entry
+    }
+    return(response)
+  }
   run_pairwise_preflight(spec, executable, c("templates", "preview"), pair_uid, prepared,
                          progress, timeout)
 }

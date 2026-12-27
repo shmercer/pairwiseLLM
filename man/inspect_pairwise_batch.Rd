@@ -5,7 +5,7 @@
 \title{Inspect comparative Batch outcomes for the original schedule}
 \usage{
 inspect_pairwise_batch(
-  pairs,
+  pairs = NULL,
   reference,
   result_cut = NULL,
   original_cut = NULL,

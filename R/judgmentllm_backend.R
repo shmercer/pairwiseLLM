@@ -201,8 +201,9 @@ find_backend_executable <- function(executable = NULL) {
 
   if (is.null(executable)) {
     source <- "`PATH`"
-    for (candidate in pairwise_backend_path_candidates()) {
-      resolved <- resolve_backend_file(candidate)
+    candidates <- pairwise_backend_path_candidates()
+    for (candidate in candidates) {
+      resolved <- judgment_automatic_console(candidate, candidates)
       if (!is.null(resolved)) return(resolved)
     }
   } else {
@@ -229,15 +230,16 @@ pairwise_backend_path_candidates <- function() {
   command <- if (windows) "judgmentllm.exe" else "judgmentllm"
   user_install <- file.path(tools::R_user_dir("judgmentllm", "data"), "local-backend",
                             if (windows) "Scripts" else "bin")
-  unique(file.path(c(directories[nzchar(directories)], user_install), command))
+  judgment_backend_candidates(file.path(c(user_install, directories[nzchar(directories)]), command))
 }
 
 pairwise_discover_managed_backend <- function(executable, check, preferred = NULL) {
   if (pairwise_backend_explicit(executable)) return(check(executable))
   require_backend_package("fs")
   first_failure <- fallback <- NULL
-  for (candidate in pairwise_backend_path_candidates()) {
-    path <- resolve_backend_file(candidate)
+  candidates <- pairwise_backend_path_candidates()
+  for (candidate in candidates) {
+    path <- judgment_automatic_console(candidate, candidates)
     if (is.null(path)) next
     result <- tryCatch(check(path), error = function(e) {
       if (inherits(e, "pairwisellm_execution_deadline")) stop(e)
@@ -268,15 +270,7 @@ resolve_backend_file <- function(path) {
       !grepl(separator, path, useBytes = TRUE)) return(NULL)
 
   tryCatch({
-    if (!windows) {
-      if (Encoding(path) == "latin1") {
-        native <- iconv(path, from = "latin1", to = "", mark = FALSE)
-        path <- if (is.na(native)) enc2utf8(path) else native
-      }
-      # Keep filesystem bytes intact under ASCII locales, including UTF-8
-      # bytes used when Latin-1 text cannot be represented in the locale.
-      Encoding(path) <- "unknown"
-    }
+    if (!windows) path <- judgment_posix_path(path)
     path <- path.expand(path)
     if (windows && !grepl("\\.exe$", path, ignore.case = TRUE, useBytes = TRUE)) return(NULL)
     type <- backend_file_type(path)
