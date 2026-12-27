@@ -8,6 +8,8 @@
 - Open a saved comparison from its project path using its original compatible
   JudgmentLLM executable. The current installation can resolve the project
   reference while the original installation verifies the saved run.
+- Earlier direct Batch stores with their original receipt remain readable
+  when private project storage is unavailable.
 
 - Keep package-owned backend files private during installation on Linux and macOS.
 - Install and discover the shared JudgmentLLM backend with `install_backend()`.

@@ -581,7 +581,15 @@ pairwise_verify_native_batch_reference <- function(reference, executable = NULL,
   if (pairwise_string(reference)) {
     path <- pairwise_path(reference, "reference")
     if (basename(path) == "pairwise-batch.json") path <- dirname(path)
-    project <- pairwise_project_location(path, executable, deadline = deadline)
+    project <- tryCatch(pairwise_project_location(path, executable, deadline = deadline),
+                        pairwisellm_project_storage_error = identity)
+    if (inherits(project, "pairwisellm_project_storage_error")) {
+      if (identical(project$code, "project_authority_unavailable")) {
+        direct <- pairwise_read_independent_batch_ref(path)
+        if (!is.null(direct)) return(direct)
+      }
+      stop(project)
+    }
     if (!is.null(project)) path <- project$location$workspace
     if (!dir.exists(pairwise_os_path(path))) {
       stop(errorCondition(
@@ -605,6 +613,30 @@ pairwise_verify_native_batch_reference <- function(reference, executable = NULL,
     pairwise_native_batch_error("the store receipt against the original preparation reference")
   }
   ref
+}
+
+pairwise_read_independent_batch_ref <- function(path) {
+  if (!dir.exists(pairwise_os_path(path))) return(NULL)
+  store <- tryCatch(pairwise_base_dir(path), pairwisellm_invalid_spec = function(e) NULL)
+  if (is.null(store)) return(NULL)
+  markers <- list.files(pairwise_os_path(store), pattern = "^[.]judgmentllm-project-",
+                        all.files = TRUE)
+  catalogs <- file.path(store, c("authority.sqlite3", "registry.sqlite3"))
+  if (length(markers) || !any(vapply(catalogs, function(file) {
+    isTRUE(backend_file_type(file) == "file")
+  }, logical(1L)))) return(NULL)
+
+  ref <- tryCatch(pairwise_read_native_batch_ref(store),
+                  pairwisellm_unverified_native_batch = function(e) NULL)
+  if (is.null(ref)) return(NULL)
+
+  # A receipt produced with project storage can still depend on that registry.
+  pins <- read_backend_pin()
+  project_roles <- startsWith(names(pins), "managed_project_storage_")
+  managed_project <- any(vapply(pins[project_roles], function(pin) {
+    identical(pin$package_payload_sha256, ref$backend$package_payload_sha256)
+  }, logical(1L)))
+  if (!managed_project) ref
 }
 
 pairwise_native_batch_args <- function(ref) {
