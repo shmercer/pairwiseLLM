@@ -554,6 +554,11 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
       return(invisible(list(status = "reused", version = release$backend_version, identity = identity)))
     }
   }
+  if (!windows) {
+    # Keep generation files private, including files created by the bootstrap child.
+    previous_umask <- Sys.umask("0077")
+    on.exit(Sys.umask(previous_umask), add = TRUE, after = FALSE)
+  }
   # Completion metadata carries the payload identity. Leave room for long
   # dependency filenames under the Windows per-user installation path.
   prefix <- if (windows) "j-" else paste0("backend-", substr(release$payload_sha256, 1L, 12L), "-")
