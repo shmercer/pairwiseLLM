@@ -354,7 +354,8 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
                                             progress, deadline) {
   if (!is.null(reference)) {
     reference <- pairwise_path(reference, "reference")
-    saved <- pairwise_locate_project_reference(reference, executable, preparing = TRUE)
+    saved <- pairwise_locate_project_reference(reference, executable, preparing = TRUE,
+                                               deadline = deadline)
     if (!is.null(saved)) {
       if (!is.null(store) && !identical(pairwise_saved_run_real_path(store),
                                         pairwise_saved_run_real_path(saved$project))) {
@@ -375,7 +376,8 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
     if (is.null(reference)) reference <- paste0(sub("/$", "", store), ".decisions.json")
   }
   if (is.null(store) && !is.null(reference)) {
-    location <- pairwise_locate_project_reference(pairwise_path(reference, "reference"), executable)
+    location <- pairwise_locate_project_reference(pairwise_path(reference, "reference"), executable,
+                                                   deadline = deadline)
     store <- location$project
   }
   public_reference <- reference

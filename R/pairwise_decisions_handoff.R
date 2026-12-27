@@ -56,7 +56,7 @@
 import_pairwise_decisions_result_cut <- function(reference, handoff_sha256 = NULL, executable = NULL,
                                                  reference_out = NULL, destination = NULL,
                                                  progress = NULL) {
-  reference <- pairwise_project_reference_path(reference, "decisions", executable, historical_cut = TRUE)
+  reference <- pairwise_project_reference_path(reference, "decisions", executable)
   progress_report <- pairwise_operation_progress(progress, "Decisions")
   if (!is.null(progress_report)) progress_report("Opening the saved Decisions reference")
   if (pairwise_has_ordinary_decisions_reference(reference)) {

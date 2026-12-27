@@ -63,7 +63,8 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
   named <- !is.null(store) || !is.null(reference)
   if (!is.null(reference)) {
     saved <- pairwise_locate_project_reference(pairwise_path(reference, "reference"),
-                                               backend$executable, preparing = TRUE)
+                                               backend$executable, preparing = TRUE,
+                                               deadline = deadline)
     if (!is.null(saved)) {
       if (!is.null(store) && !identical(pairwise_saved_run_real_path(store),
                                         pairwise_saved_run_real_path(saved$project))) {

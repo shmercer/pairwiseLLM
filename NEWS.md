@@ -5,6 +5,9 @@
 - In a new run, use an ordinary writable project location with a compatible
   backend. The project holds a reference and the backend keeps the original
   record in private local storage. Earlier direct stores remain available.
+- Open a saved comparison from its project path using its original compatible
+  JudgmentLLM executable. The current installation can resolve the project
+  reference while the original installation verifies the saved run.
 
 - Keep package-owned backend files private during installation on Linux and macOS.
 - Install and discover the shared JudgmentLLM backend with `install_backend()`.

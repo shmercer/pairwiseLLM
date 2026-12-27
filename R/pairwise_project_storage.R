@@ -24,24 +24,25 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
                                       deadline = NULL) {
   store <- pairwise_path(store, "store")
   has_marker <- dir.exists(file.path(store, ".judgmentllm-project-v1"))
-  if (!has_marker && any(vapply(file.path(store, c("authority.sqlite3", "registry.sqlite3")),
-                               function(path) file.exists(path) && !dir.exists(path), logical(1)))) {
-    return(NULL)
-  }
-  backend <- if (!is.null(backend)) backend else if (prepare || has_marker) {
-    pairwise_current_managed_backend(execution_deadline = deadline)
-  } else tryCatch(pairwise_current_managed_backend(execution_deadline = deadline),
-                  error = function(e) NULL)
-  if (is.null(backend)) return(NULL)
-  features <- pairwise_ordinary_backend_features(backend, deadline)
-  if (!("private-project-storage-v1" %in% features)) {
-    if (has_marker) pairwise_config_error("store", "use a backend that supports this project reference")
-    return(NULL)
-  }
   if (prepare) {
+    if (!has_marker && any(vapply(file.path(store, c("authority.sqlite3", "registry.sqlite3")),
+                                 function(path) file.exists(path) && !dir.exists(path), logical(1)))) {
+      return(NULL)
+    }
+    if (is.null(backend)) backend <- pairwise_current_managed_backend(execution_deadline = deadline)
+    if (!("private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend, deadline))) {
+      if (has_marker) pairwise_project_registry_unavailable()
+      return(NULL)
+    }
     args <- if (!is.null(reference)) paste0("--reference=", reference)
     location <- pairwise_project_call(backend, "project-reserve", store, args, deadline)
   } else {
+    executable <- if (is.list(backend)) backend$executable else backend
+    backend <- pairwise_compatible_project_registry_backend(executable, deadline)
+    if (is.null(backend)) {
+      if (has_marker) pairwise_project_registry_unavailable()
+      return(NULL)
+    }
     location <- pairwise_project_call(backend, "project-find", store, deadline = deadline)$location
   }
   if (is.null(location)) return(NULL)
@@ -61,52 +62,36 @@ pairwise_publish_project <- function(project, catalog, run_id, deadline = NULL) 
   invisible(NULL)
 }
 
-pairwise_project_reference_path <- function(reference, kind, executable = NULL, historical_cut = FALSE) {
+pairwise_project_reference_path <- function(reference, kind, executable = NULL) {
   reference <- pairwise_path(reference, "reference")
   if (dir.exists(reference)) {
-    backend <- pairwise_current_managed_backend(executable)
-    project <- pairwise_project_location(reference, backend)
+    project <- pairwise_project_location(reference, executable)
     location <- project$location
   } else {
-    location <- pairwise_locate_project_reference(reference, executable, historical_cut = historical_cut)
+    location <- pairwise_locate_project_reference(reference, executable)
   }
   if (is.null(location)) return(reference)
   paste0(location$workspace, if (kind == "live") ".live.json" else ".decisions.json")
 }
 
+pairwise_project_registry_unavailable <- function() {
+  stop(errorCondition("Select a compatible JudgmentLLM installation to verify the saved project reference.",
+    class = "pairwisellm_project_storage_error", code = "project_authority_unavailable"))
+}
+
 pairwise_locate_project_reference <- function(reference, executable = NULL, preparing = FALSE,
-                                              historical_cut = FALSE) {
-  # A legacy record remains with its original reader. Missing or damaged
-  # locators still have a registered address that only the backend can check.
-  info <- file.info(reference)
-  short <- !is.na(info$size) && !isTRUE(info$isdir) && info$size <= 256L
-  external <- direct <- FALSE
-  if (!is.na(info$size) && !short && info$size <= 16384L &&
-      isTRUE(backend_file_type(reference) == "file")) {
-    saved <- tryCatch(pairwise_decisions_read_manifest(reference, limit = 16384L),
-                      error = function(e) NULL)
-    direct <- backend_json_object(saved) && pairwise_string(saved$store) &&
-      (identical(saved$reference, reference) ||
-       identical(saved$kind, "pairwise_grouped_decisions_run"))
-    if (direct) {
-      paths <- file.path(saved$store, c("authority.sqlite3", "registry.sqlite3"))
-      direct <- any(file.exists(paths) & !dir.exists(paths))
+                                              deadline = NULL) {
+  backend <- pairwise_compatible_project_registry_backend(executable, deadline, preparing)
+  if (is.null(backend)) {
+    info <- file.info(reference)
+    if (!is.na(info$size) && !isTRUE(info$isdir) && info$size <= 256L) {
+      pairwise_project_registry_unavailable()
     }
-    external <- historical_cut && !preparing && backend_json_object(saved) &&
-      identical(saved$kind, "pairwise_grouped_decisions_result_cut") &&
-      identical(saved$schema_version, 2L) && pairwise_string(saved$destination) &&
-      backend_json_object(saved$run) &&
-      setequal(names(saved$run), c("run_id", "store", "source_manifest_sha256", "schedule_file",
-                                   "configuration_sha256", "schedule_sha256"))
+    return(NULL)
   }
-  backend <- if (direct || external) pairwise_compatible_project_registry_backend(executable) else
-    if (!is.null(executable) || short) pairwise_current_managed_backend(executable) else
-    tryCatch(pairwise_current_managed_backend(), error = function(e) NULL)
-  if (is.null(backend) ||
-      !("private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend))) return(NULL)
   process <- run_backend_process(backend$executable,
     c("runs", "project-reference", paste0("--reference=", reference),
-      if (preparing) "--preparing", "--json"), timeout = 30)
+      if (preparing) "--preparing", "--json"), timeout = 30, execution_deadline = deadline)
   response <- tryCatch(parse_backend_control(process$stdout, "runs project-reference"),
                        pairwisellm_invalid_backend_control = function(e) NULL)
   if (!identical(process$status, 0L) || !identical(response$status, "ok")) {
@@ -122,19 +107,30 @@ pairwise_locate_project_reference <- function(reference, executable = NULL, prep
   pairwise_project_paths(location)
 }
 
-pairwise_compatible_project_registry_backend <- function(executable) {
+pairwise_compatible_project_registry_backend <- function(executable, deadline = NULL,
+                                                         preparing = FALSE) {
+  pin <- read_backend_pin()
   candidates <- pairwise_backend_path_candidates()
-  # A current console decides whether the address is reserved, even when
-  # a different compatible installation is needed to read the saved data.
-  for (candidate in unique(c(list(executable, NULL), as.list(candidates)))) {
-    path <- if (is.null(candidate) || identical(candidate, executable)) candidate else
-      judgment_automatic_console(candidate, candidates)
-    if (is.null(path) && !is.null(candidate)) next
-    backend <- pairwise_probe_current_managed_backend(path, read_backend_pin())
-    if (!is.null(backend) &&
-        "private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend)) return(backend)
+  paths <- c(executable, tryCatch(find_backend_executable(), pairwisellm_backend_not_found = function(e) NULL),
+    Filter(Negate(is.null), lapply(candidates, judgment_automatic_console, candidates)))
+  roles <- c(pairwise_managed_backend_role, if (!preparing) "managed_project_storage_preceding")
+  roles <- intersect(roles, names(pin))
+  previous <- NULL
+  for (path in unique(unlist(paths, use.names = FALSE))) {
+    backend <- tryCatch(pairwise_check_backend_identity(path, pin, roles,
+      "project reference lookup", "pairwisellm_project_registry",
+      execution_deadline = deadline)$backend,
+      error = function(e) {
+        if (inherits(e, "pairwisellm_execution_deadline")) stop(e)
+        NULL
+      })
+    if (is.null(backend) ||
+        !("private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend, deadline))) next
+    if (identical(backend$managed$package_payload_sha256,
+                  pin[[pairwise_managed_backend_role]]$package_payload_sha256)) return(backend)
+    if (is.null(previous)) previous <- backend
   }
-  NULL
+  previous
 }
 
 pairwise_project_paths <- function(location) {
@@ -178,15 +174,14 @@ pairwise_snapshot_project_sources <- function(wire, workspace, retain = TRUE) {
 }
 
 pairwise_project_rows <- function(path, backend) {
-  selected <- if (is.list(backend)) backend$executable else backend
-  selected <- tryCatch(pairwise_current_managed_backend(selected), error = function(e) NULL)
+  executable <- if (is.list(backend)) backend$executable else backend
+  registry <- pairwise_compatible_project_registry_backend(executable)
   empty <- pairwise_saved_run_row()[FALSE, ]
-  if (is.null(selected) ||
-      !("private-project-storage-v1" %in% pairwise_ordinary_backend_features(selected))) return(empty)
+  if (is.null(registry)) return(empty)
   items <- list()
   cursor <- NULL
   repeat {
-    process <- run_backend_process(selected$executable,
+    process <- run_backend_process(registry$executable,
       c("runs", "project-list", if (!is.null(path)) paste0("--store=", path),
         if (!is.null(cursor)) paste0("--cursor=", cursor), "--json"), timeout = 30)
     reply <- tryCatch(parse_backend_control(process$stdout, "runs project-list"),
@@ -198,6 +193,8 @@ pairwise_project_rows <- function(path, backend) {
     cursor <- reply$data$next_cursor
     if (is.null(cursor)) break
   }
+  automatic <- !pairwise_backend_explicit(executable)
+  reader <- if (automatic) registry else tryCatch(pairwisellm_backend(executable), error = identity)
   rows <- lapply(Filter(function(item) identical(item$slot, "pairwise"), items), function(item) {
     item <- pairwise_project_paths(item)
     location <- item$reference %||% item$project
@@ -210,7 +207,8 @@ pairwise_project_rows <- function(path, backend) {
                     paste0(item$workspace, c(".live.json", ".decisions.json.prepare.json")))
     saved <- candidates[file.exists(candidates)]
     if (length(saved) != 1L) return(summary)
-    row <- tryCatch(pairwise_saved_run_inspect(saved, item$workspace, selected), error = function(e) NULL)
+    row <- tryCatch(pairwise_saved_run_inspect(saved, item$workspace, reader, automatic),
+                    error = function(e) NULL)
     if (is.null(row)) return(summary)
     row$location <- location
     row$saved_original <- summary$saved_original

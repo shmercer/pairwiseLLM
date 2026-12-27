@@ -581,11 +581,7 @@ pairwise_verify_native_batch_reference <- function(reference, executable = NULL,
   if (pairwise_string(reference)) {
     path <- pairwise_path(reference, "reference")
     if (basename(path) == "pairwise-batch.json") path <- dirname(path)
-    project <- if (dir.exists(file.path(path, ".judgmentllm-project-v1")) ||
-                   !file.exists(file.path(path, "pairwise-batch.json"))) {
-      backend <- if (!is.null(executable)) pairwise_current_managed_backend(executable)
-      pairwise_project_location(path, backend)
-    }
+    project <- pairwise_project_location(path, executable, deadline = deadline)
     if (!is.null(project)) path <- project$location$workspace
     if (!dir.exists(pairwise_os_path(path))) {
       stop(errorCondition(
