@@ -147,16 +147,41 @@ pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, refe
   if (pairwise_string(wire$prompt$file)) {
     wire$prompt$file <- pairwise_path(wire$prompt$file, "prompt", dirname(config))
   }
-  wire$schedule <- schedule_file
+  original_source <- wire$pair_presentations
+  if (is.list(original_source)) original_source <- original_source$path
+  if (!pairwise_string(original_source)) {
+    pairwise_config_error("pair_presentations", "supply the presentation source bound to the saved schedule")
+  }
   staged <- pairwise_snapshot_project_sources(wire, workspace)
-  retained_schedule <- staged$schedule
-  staged$schedule <- NULL
-  schedule_sha <- pairwise_decisions_file_sha(retained_schedule)
-  fingerprint <- pairwise_study_fingerprint(staged, list(run_id, checked$sha256, schedule_sha))
-  proof <- paste0(local_reference, ".study.json")
+  source <- staged$pair_presentations
+  if (is.list(source)) source <- source$path
+  source_bytes <- pairwise_decisions_file_bytes(source)
+  schedule_bytes <- pairwise_decisions_file_bytes(schedule_file)
+  schedule <- pairwise_grouped_decisions_schedule(pairwise_decode_decisions_schedule(schedule_bytes))
+  format <- tolower(tools::file_ext(original_source))
+  source_sha <- paste0(openssl::sha256(source_bytes))
+  expected <- pairwise_decisions_schedule_bytes(schedule, project$location$project,
+    source_sha, length(source_bytes), format)
+  if (!format %in% c("jsonl", "csv") || !identical(schedule_bytes, expected) ||
+      !identical(basename(original_source), pairwise_decisions_bound_filename(expected, format))) {
+    pairwise_config_error("schedule_file", "supply the unchanged schedule and presentation source for this project folder")
+  }
   if (!dir.exists(workspace) && !dir.create(workspace, mode = "0700")) {
     pairwise_config_error("store", "the private run location is unavailable")
   }
+  private_schedule <- pairwise_decisions_schedule_bytes(schedule, workspace, source_sha, length(source_bytes), format)
+  presentation <- file.path(workspace, pairwise_decisions_bound_filename(private_schedule, format))
+  if (!file.exists(presentation)) {
+    pairwise_write_file(presentation, function(connection) writeBin(source_bytes, connection))
+  }
+  if (!identical(pairwise_decisions_file_sha(presentation), source_sha)) {
+    pairwise_config_error("pair_presentations", "the saved private presentation source conflicts with this preparation")
+  }
+  if (is.list(staged$pair_presentations)) staged$pair_presentations$path <- presentation
+  else staged$pair_presentations <- presentation
+  schedule_sha <- paste0(openssl::sha256(private_schedule))
+  fingerprint <- pairwise_study_fingerprint(staged, list(run_id, checked$sha256, schedule_sha))
+  proof <- paste0(local_reference, ".study.json")
   local_config <- paste0(local_reference, ".config.json")
   local_schedule <- paste0(local_reference, ".schedule")
   config_sha <- paste0(openssl::sha256(charToRaw(paste0(pairwise_encode_json(staged), "\n"))))
@@ -165,8 +190,7 @@ pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, refe
   } else {
     if (!file.exists(local_config)) write_pairwise_wire(staged, local_config)
     if (!file.exists(local_schedule)) {
-      bytes <- pairwise_decisions_file_bytes(retained_schedule)
-      pairwise_write_file(local_schedule, function(connection) writeBin(bytes, connection))
+      pairwise_write_file(local_schedule, function(connection) writeBin(private_schedule, connection))
     }
     if (!identical(pairwise_decisions_file_sha(local_config), config_sha) ||
         !identical(pairwise_decisions_file_sha(local_schedule), schedule_sha)) {

@@ -118,7 +118,7 @@ pairwise_snapshot_project_sources <- function(wire, workspace) {
     }
     target
   }
-  for (name in c("input", "criteria", "pairs", "pair_presentations", "exemplars", "schedule")) {
+  for (name in c("input", "criteria", "pairs", "pair_presentations", "exemplars")) {
     value <- wire[[name]]
     if (pairwise_string(value)) wire[[name]] <- copy_source(value)
     else if (is.list(value) && pairwise_string(value$path)) wire[[name]]$path <- copy_source(value$path)
