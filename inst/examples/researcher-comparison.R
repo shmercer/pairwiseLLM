@@ -1,6 +1,7 @@
 # Work through the sections in ordinary RStudio. The responses are invented.
 # Full capture retains input and output in the local run record. Keep the
 # project reference and export only the evidence you intend to share.
+# If a reference is missing, find the original with pairwiseLLM::list_pairwise_runs().
 
 # In RStudio set lesson to "local" to prepare and preview with no provider,
 # "synthetic" for a complete mock rehearsal, or "reopen" in a fresh session.

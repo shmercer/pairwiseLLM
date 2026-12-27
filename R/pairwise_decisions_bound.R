@@ -152,10 +152,11 @@ pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, refe
   if (!pairwise_string(original_source)) {
     pairwise_config_error("pair_presentations", "supply the presentation source bound to the saved schedule")
   }
-  staged <- pairwise_snapshot_project_sources(wire, workspace)
-  source <- staged$pair_presentations
-  if (is.list(source)) source <- source$path
-  source_bytes <- pairwise_decisions_file_bytes(source)
+  proof <- paste0(local_reference, ".study.json")
+  authored_presentation <- wire$pair_presentations
+  wire$pair_presentations <- NULL
+  staged <- pairwise_snapshot_project_sources(wire, workspace, retain = !file.exists(proof))
+  source_bytes <- pairwise_decisions_file_bytes(original_source)
   schedule_bytes <- pairwise_decisions_file_bytes(schedule_file)
   schedule <- pairwise_grouped_decisions_schedule(pairwise_decode_decisions_schedule(schedule_bytes))
   format <- tolower(tools::file_ext(original_source))
@@ -171,23 +172,23 @@ pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, refe
   }
   private_schedule <- pairwise_decisions_schedule_bytes(schedule, workspace, source_sha, length(source_bytes), format)
   presentation <- file.path(dirname(workspace), pairwise_decisions_bound_filename(private_schedule, format))
+  if (is.list(authored_presentation)) {
+    authored_presentation$path <- presentation
+    staged$pair_presentations <- authored_presentation
+  } else staged$pair_presentations <- presentation
+  schedule_sha <- paste0(openssl::sha256(private_schedule))
+  fingerprint <- pairwise_study_fingerprint(staged, list(run_id, checked$sha256, schedule_sha))
+  if (file.exists(proof)) pairwise_match_study(proof, fingerprint)
   if (!file.exists(presentation)) {
     pairwise_write_file(presentation, function(connection) writeBin(source_bytes, connection))
   }
   if (!identical(pairwise_decisions_file_sha(presentation), source_sha)) {
     pairwise_config_error("pair_presentations", "the saved private presentation source conflicts with this preparation")
   }
-  if (is.list(staged$pair_presentations)) staged$pair_presentations$path <- presentation
-  else staged$pair_presentations <- presentation
-  schedule_sha <- paste0(openssl::sha256(private_schedule))
-  fingerprint <- pairwise_study_fingerprint(staged, list(run_id, checked$sha256, schedule_sha))
-  proof <- paste0(local_reference, ".study.json")
   local_config <- paste0(local_reference, ".config.json")
   local_schedule <- paste0(local_reference, ".schedule")
   config_sha <- paste0(openssl::sha256(charToRaw(paste0(pairwise_encode_json(staged), "\n"))))
-  if (file.exists(proof)) {
-    pairwise_match_study(proof, fingerprint)
-  } else {
+  if (!file.exists(proof)) {
     if (!file.exists(local_config)) write_pairwise_wire(staged, local_config)
     if (!file.exists(local_schedule)) {
       pairwise_write_file(local_schedule, function(connection) writeBin(private_schedule, connection))
@@ -285,15 +286,7 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
   pairwise_check_execution_deadline(deadline)
   pairwise_write_decisions_record(intent_path, intent)
   if (!is.null(report)) report("Preparing and sealing the original run")
-  launch <- pairwise_decisions_launch(backend, intent, "prepare",
-    c(paste0("--config=", config), paste0("--preparation-identity=", intent$preparation_identity),
-      binding_args), timeout = if (managed) Inf else deadline$timeout %||% 30,
-    wait_callback = if (!is.null(report)) function() report(), execution_deadline = deadline)
-  if (!identical(launch$exit_status, 0L) || !identical(launch$report$status, "ok") ||
-      !is.null(launch$report$error)) {
-    pairwise_backend_command_error("runs prepare", launch$exit_status, launch$report$error$category)
-  }
-  seal <- pairwise_decisions_preparation_seal(launch$report, intent, backend)
+  seal <- pairwise_decisions_seal_saved_intent(backend, intent, binding_args, managed, report, deadline)
   if ((!identical(provider, "openai") || luna_choice) &&
       !identical(seal, pairwise_decisions_original_preparation_seal(intent, backend, deadline))) {
     pairwise_decisions_run_error("the original preparation proof")
@@ -302,6 +295,26 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
   prepared <- pairwise_decisions_complete_preparation(reference, intent, backend, seal, deadline)
   if (!is.null(report)) report("Preparation complete")
   prepared
+}
+
+pairwise_decisions_seal_saved_intent <- function(backend, intent, binding_args, managed,
+                                                 report = NULL, deadline = NULL) {
+  pairwise_decisions_require_no_start(intent)
+  if (!identical(pairwise_decisions_file_sha(intent$config), intent$config_sha256) ||
+      !identical(pairwise_decisions_file_sha(intent$schedule_file), intent$schedule_sha256)) {
+    pairwise_decisions_run_error("the unchanged preparation inputs")
+  }
+  launch <- pairwise_decisions_launch(backend, intent, "prepare",
+    c(paste0("--config=", intent$config),
+      paste0("--preparation-identity=", intent$preparation_identity), binding_args),
+    timeout = if (managed) Inf else deadline$timeout %||% 30,
+    wait_callback = if (!is.null(report)) function() report(), execution_deadline = deadline)
+  if (!identical(launch$exit_status, 0L) || !identical(launch$report$status, "ok") ||
+      !is.null(launch$report$error)) {
+    pairwise_storage_failure(launch$report, "runs prepare", launch$exit_status)
+    pairwise_backend_command_error("runs prepare", launch$exit_status, launch$report$error$category)
+  }
+  pairwise_decisions_preparation_seal(launch$report, intent, backend)
 }
 
 pairwise_has_decisions_design <- function(spec) {
@@ -339,6 +352,17 @@ pairwise_decisions_data_spec <- function(spec, directory = NULL, store = NULL) {
 
 pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, executable,
                                             progress, deadline) {
+  if (!is.null(reference)) {
+    reference <- pairwise_path(reference, "reference")
+    saved <- pairwise_locate_project_reference(reference, executable, preparing = TRUE)
+    if (!is.null(saved)) {
+      if (!is.null(store) && !identical(pairwise_saved_run_real_path(store),
+                                        pairwise_saved_run_real_path(saved$project))) {
+        pairwise_config_error("store", "the store and reference name different saved runs")
+      }
+      store <- saved$project
+    }
+  }
   if (is.null(store) && is.null(reference)) {
     home <- pairwise_decisions_data_directory()
     if (!dir.exists(home)) dir.create(home, recursive = TRUE, mode = "0700")
@@ -370,7 +394,8 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
   if (!is.null(project) && pairwise_string(spec$prompt$file)) {
     prompt <- list(prompt = spec$prompt)
     prompt$prompt$file <- pairwise_path(prompt$prompt$file, "prompt")
-    spec$prompt <- pairwise_snapshot_project_sources(prompt, store)$prompt
+    spec$prompt <- pairwise_snapshot_project_sources(prompt, store,
+      retain = !file.exists(paste0(reference, ".study.json")))$prompt
   }
   fingerprint <- pairwise_study_fingerprint(spec, options = run_id)
   if (!is.null(reference)) {
@@ -545,7 +570,13 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
                 original_preparation_verified = FALSE, data = data))
   }
   pairwise_decisions_require_no_start(intent)
-  seal <- pairwise_decisions_original_preparation_seal(intent, backend)
+  seal <- tryCatch(pairwise_decisions_original_preparation_seal(intent, backend),
+    pairwisellm_backend_command_error = function(e) {
+      if (!identical(intent$schema_version, 4L) || !identical(e$category, "not_found")) stop(e)
+      binding <- pairwise_decisions_prepare_binding_args(backend, intent, intent$provider)
+      pairwise_decisions_seal_saved_intent(backend, intent, binding, managed = TRUE)
+      pairwise_decisions_original_preparation_seal(intent, backend)
+    })
   pairwise_decisions_complete_preparation(reference, intent, backend, seal)
 }
 

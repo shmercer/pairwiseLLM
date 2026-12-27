@@ -1,9 +1,10 @@
-pairwise_study_location <- function(store, reference, run_id, mode, create = TRUE) {
+pairwise_study_location <- function(store, reference, run_id, mode, create = TRUE,
+                                    executable = NULL) {
   supplied <- run_id
   if (mode == "live" && is.null(store) && !is.null(reference)) {
     reference <- pairwise_path(reference, "reference")
     store <- if (pairwise_decisions_record_exists(reference)) {
-      pairwise_read_original_live(reference)$store
+      pairwise_read_original_live(reference, executable)$store
     } else paste0(reference, ".store")
   }
   if (is.null(store)) {
@@ -82,7 +83,35 @@ pairwise_saved_batch_pairs <- function(ref) {
   pairs
 }
 
-pairwise_recover_study_batch <- function(store, executable, deadline = NULL) {
+pairwise_recover_unstarted_batch <- function(store, backend) {
+  if (!dir.exists(store) || file.exists(file.path(store, "pairwise-batch-study.json"))) return(FALSE)
+  entries <- list.files(store, all.files = TRUE, no.. = TRUE)
+  stage <- c("pairwise-batch-pairs.jsonl", "pairwise-batch-config.json")
+  interrupted <- tempfile(".retained-unsealed-stage-", tmpdir = dirname(store))
+  if (all(entries %in% stage)) {
+    if (file.rename(store, interrupted)) return(FALSE)
+  } else {
+    authority <- c("authority.sqlite3", "authority.sqlite3-wal", "authority.sqlite3-shm",
+                   "authority-v1.json", "authority.lock", "registry.sqlite3")
+    if (all(entries %in% c(stage, authority)) && "authority-v1.json" %in% entries) {
+      checked <- run_backend_process(backend$executable,
+        c("runs", "list", "--store", store, "--limit", "1", "--json"), timeout = 30)
+      report <- parse_backend_control(checked$stdout, "runs list")
+      if (identical(checked$status, 0L) && identical(report$status, "ok") &&
+          is.list(report$data$runs) && !length(report$data$runs) && is.null(report$data$next_cursor)) {
+        retained <- intersect(stage, entries)
+        if (!length(retained) || (dir.create(interrupted, mode = "0700") &&
+              all(file.rename(file.path(store, retained), file.path(interrupted, retained))))) {
+          return(TRUE)
+        }
+      }
+    }
+  }
+  pairwise_native_batch_error("the verified empty original preparation")
+}
+
+pairwise_recover_study_batch <- function(store, executable, deadline = NULL,
+                                         restart_preparation = FALSE) {
   original <- pairwise_decisions_read_manifest(file.path(store, "pairwise-batch-study.json"),
                                                limit = 8192L)
   config <- file.path(store, "pairwise-batch-config.json")
@@ -97,8 +126,21 @@ pairwise_recover_study_batch <- function(store, executable, deadline = NULL) {
   checked <- pairwise_study_batch_backend(backend$executable, read_backend_pin(),
                                           execution_deadline = deadline)
   args <- pairwise_native_batch_args(original)
-  status <- pairwise_batch_query(backend, c("batch", "status"), args, original$run_id,
-                                  pairwise_native_batch_error, timeout = Inf, execution_deadline = deadline)
+  can_restart <- restart_preparation && is.list(original$prepare_options) &&
+    is.null(names(original$prepare_options)) &&
+    all(vapply(original$prepare_options, function(option) {
+      pairwise_string(option) && grepl(
+        "^--(max-job-requests|max-job-input-bytes|queue-input-tokens|queue-utilization-percent)=[0-9]+$",
+        option)
+    }, logical(1L)))
+  status <- tryCatch(pairwise_batch_query(backend, c("batch", "status"), args, original$run_id,
+      pairwise_native_batch_error, timeout = Inf, execution_deadline = deadline),
+    pairwisellm_backend_command_error = function(e) {
+      if (!can_restart || !identical(e$category, "not_found")) stop(e)
+      prepare <- c(args, paste0("--config=", config), unlist(original$prepare_options))
+      pairwise_batch_query(backend, c("batch", "prepare"), prepare, original$run_id,
+        pairwise_native_batch_error, timeout = Inf, execution_deadline = deadline)
+    })
   local <- status$data$batch
   if (!identical(status$run_status, "submitted") ||
       !identical(local$accepted_jobs, 0L) || !identical(local$unresolved_operations, 0L)) {

@@ -3,7 +3,8 @@ test_that("empty projects and unreadable or malformed records do not require a c
   missing_console <- file.path(project, "missing-console")
   empty <- list_pairwise_runs(project, backend = missing_console)
   expect_identical(nrow(empty), 0L)
-  expect_named(empty, c("location", "verification", "status", "run_id", "provider", "model",
+  expect_named(empty, c("saved_original", "recovery_path", "authority_bytes",
+    "location", "verification", "status", "run_id", "provider", "model",
     "mode", "created_at", "planned_tasks", "completed_tasks", "interrupted",
     "provider_outcome_unresolved", "detail"))
 

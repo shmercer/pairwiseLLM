@@ -1,6 +1,6 @@
 backend_process_env <- function() {
   env <- c(
-    PATH = Sys.getenv("PATH"), TMPDIR = tempdir(), JUDGMENTLLM_PROJECT_HOME = path.expand("~"),
+    PATH = Sys.getenv("PATH"), TMPDIR = tempdir(),
     PYTHONNOUSERSITE = "1", PYTHONUTF8 = "1", PYTHONDONTWRITEBYTECODE = "1"
   )
   if (.Platform$OS.type == "windows") {

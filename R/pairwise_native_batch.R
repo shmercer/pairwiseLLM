@@ -236,14 +236,18 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
     lock <- pairwise_preparation_lock(store)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  if (!is.null(project)) wire <- pairwise_snapshot_project_sources(wire, store)
+  if (!is.null(project)) wire <- pairwise_snapshot_project_sources(wire, store,
+    retain = !file.exists(file.path(store, "pairwise-batch-study.json")))
   options <- list(pairwise_batch_schedule(pairs), role, max_job_requests, max_job_input_bytes,
                   queue_input_tokens, queue_utilization_percent, batch_capacity, automatic_retry)
   fingerprint <- pairwise_study_fingerprint(wire, options)
   proof <- file.path(store, "pairwise-batch-study.json")
-  if (dir.exists(store)) {
+  reused_storage <- !is.null(project) && pairwise_recover_unstarted_batch(store, project$backend)
+  if (dir.exists(store) && !reused_storage) {
     pairwise_match_study(proof, fingerprint)
-    ref <- pairwise_verify_native_batch_reference(store, executable)
+    ref <- if (!is.null(project) && !file.exists(file.path(store, "pairwise-batch.json"))) {
+      pairwise_recover_study_batch(store, executable, restart_preparation = TRUE)
+    } else pairwise_verify_native_batch_reference(store, executable)
     if (!is.null(location$explicit_id) && !identical(ref$run_id, location$explicit_id)) {
       pairwise_config_error("run_id", "use the saved original run identifier")
     }
@@ -365,11 +369,11 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
     pairwisellm_backend(executable)
   }
   store <- pairwise_path(store, "store")
-  if (!dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
+  if (!reused_storage && !dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
     pairwise_config_error("store", "supply a new directory in an existing parent")
   }
   store <- pairwise_base_dir(store)
-  if (!is.null(backend$managed)) pairwise_initialize_managed_store(backend, store)
+  if (!is.null(backend$managed) && !reused_storage) pairwise_initialize_managed_store(backend, store)
   retained <- file.path(store, "pairwise-batch-pairs.jsonl")
   if (!file.copy(wire$pairs, retained)) pairwise_native_batch_error("the saved authored schedule")
   if (wire$provider == "openai" || anthropic || gemini || study) {
@@ -384,7 +388,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   if (study && !is.null(backend$managed)) {
     receipt <- c(receipt, list(run_id = run_id, store = store, kind = route$kind,
       backend_payload_sha256 = backend$managed$package_payload_sha256,
-      configuration_sha256 = judgment_hash(config)))
+      configuration_sha256 = judgment_hash(config),
+      prepare_options = unname(as.list(study_args))))
   }
   write_pairwise_wire(receipt, file.path(store, "pairwise-batch-study.json"))
   if (waves || study) materials$configuration <- pairwise_native_batch_file_commitment(config, "configuration")
@@ -441,9 +446,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
     ref$original_shards <- lapply(prepared$data$original_jobs, `[[`, "shard_id")
   }
   pairwise_write_file(file.path(store, "pairwise-batch.json"), function(con) {
-  pairwise_publish_project(project, store, run_id)
     writeBin(charToRaw(pairwise_jsonl_line(ref)), con)
   })
+  pairwise_publish_project(project, store, run_id)
   if (anthropic_waves && interactive()) pairwise_anthropic_wave_progress(prepared$data)
   pairwise_storage_advisory(prepared$data$storage_estimate)
   if (!is.null(progress_report)) progress_report("Verified Batch preparation saved")

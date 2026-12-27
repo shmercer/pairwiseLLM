@@ -14,7 +14,7 @@ pairwise_project_call <- function(backend, command, store, extra = character(), 
       project_preparation_incomplete = "The original preparation has no verified seal. Check the saved run before preparing again."
     )
     message <- if (pairwise_string(code) && code %in% names(hints)) unname(hints[[code]]) else
-      "Project storage could not be verified. Check access to the location and the saved run."
+      response$error$message %||% "Project storage could not be verified. Check access to the location and the saved run."
     stop(errorCondition(message, class = "pairwisellm_project_storage_error", code = code))
   }
   response$data
@@ -73,32 +73,45 @@ pairwise_project_reference_path <- function(reference, kind, executable = NULL) 
   paste0(location$workspace, if (kind == "live") ".live.json" else ".decisions.json")
 }
 
-pairwise_locate_project_reference <- function(reference, executable = NULL) {
-  # Only the protected registry resolves an opaque locator. Earlier references
-  # remain with their original readers.
+pairwise_locate_project_reference <- function(reference, executable = NULL, preparing = FALSE) {
+  # A legacy record remains with its original reader. Missing or damaged
+  # locators still have a registered address that only the backend can check.
   info <- file.info(reference)
-  if (is.na(info$size) || info$size > 256L || isTRUE(info$isdir)) return(NULL)
-  locator <- tryCatch(pairwise_decisions_read_manifest(reference, limit = 256L),
+  short <- !is.na(info$size) && !isTRUE(info$isdir) && info$size <= 256L
+  if (!is.na(info$size) && !short && info$size <= 16384L &&
+      identical(backend_file_type(reference), "file")) {
+    saved <- tryCatch(pairwise_decisions_read_manifest(reference, limit = 16384L),
                       error = function(e) NULL)
-  if (!is.list(locator) || !setequal(names(locator), c("version", "reference")) ||
-      !identical(locator$version, 1L) || !pairwise_id(locator$reference)) return(NULL)
-  backend <- pairwise_current_managed_backend(executable)
-  if (!("private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend))) {
-    pairwise_config_error("reference", "use a backend that supports this project reference")
+    direct <- pairwise_string(saved$store) &&
+      (identical(saved$reference, reference) ||
+       identical(saved$kind, "pairwise_grouped_decisions_run"))
+    if (direct) {
+      paths <- file.path(saved$store, c("authority.sqlite3", "registry.sqlite3"))
+      if (any(file.exists(paths) & !dir.exists(paths))) return(NULL)
+    }
   }
+  backend <- if (!is.null(executable) || short) pairwise_current_managed_backend(executable) else
+    tryCatch(pairwise_current_managed_backend(), error = function(e) NULL)
+  if (is.null(backend) ||
+      !("private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend))) return(NULL)
   process <- run_backend_process(backend$executable,
-    c("runs", "project-reference", paste0("--reference=", reference), "--json"), timeout = 30)
+    c("runs", "project-reference", paste0("--reference=", reference),
+      if (preparing) "--preparing", "--json"), timeout = 30)
   response <- tryCatch(parse_backend_control(process$stdout, "runs project-reference"),
                        pairwisellm_invalid_backend_control = function(e) NULL)
+  if (!identical(process$status, 0L) || !identical(response$status, "ok")) {
+    stop(errorCondition(response$error$message %||% "Open the original through the local saved-run list.",
+      class = "pairwisellm_project_storage_error", code = response$data$project_storage$code))
+  }
   location <- response$data$location
-  if (!identical(process$status, 0L) || !identical(response$status, "ok") ||
-      !identical(location$project_storage_version, 1L) || !pairwise_string(location$workspace)) {
+  if (is.null(location)) return(NULL)
+  if (!identical(location$project_storage_version, 1L) || !pairwise_string(location$workspace)) {
     pairwise_config_error("reference", "open the original through the local saved-run list")
   }
   location
 }
 
-pairwise_snapshot_project_sources <- function(wire, workspace) {
+pairwise_snapshot_project_sources <- function(wire, workspace, retain = TRUE) {
   directory <- paste0(workspace, ".inputs")
   dir.create(directory, mode = "0700", showWarnings = FALSE)
   copy_source <- function(path) {
@@ -110,6 +123,7 @@ pairwise_snapshot_project_sources <- function(wire, workspace) {
     }
     hash <- judgment_hash(draft)
     target <- file.path(directory, paste0(hash, ".", tools::file_ext(path)))
+    if (!file.exists(target) && !retain) return(target)
     if (!file.exists(target) && !file.rename(draft, target)) {
       pairwise_config_error("store", "could not retain the authored input in the private run")
     }
@@ -133,18 +147,28 @@ pairwise_project_rows <- function(path, backend) {
   empty <- pairwise_saved_run_row()[FALSE, ]
   if (is.null(selected) ||
       !("private-project-storage-v1" %in% pairwise_ordinary_backend_features(selected))) return(empty)
-  process <- run_backend_process(selected$executable,
-    c("runs", "project-list", if (!is.null(path)) paste0("--store=", path), "--json"), timeout = 30)
-  reply <- tryCatch(parse_backend_control(process$stdout, "runs project-list"),
-                    pairwisellm_invalid_backend_control = function(e) NULL)
-  if (!identical(process$status, 0L) || !identical(reply$status, "ok")) {
-    return(pairwise_saved_run_row(path %||% NA_character_, "unavailable", "Private run storage is unavailable."))
+  items <- list()
+  cursor <- NULL
+  repeat {
+    process <- run_backend_process(selected$executable,
+      c("runs", "project-list", if (!is.null(path)) paste0("--store=", path),
+        if (!is.null(cursor)) paste0("--cursor=", cursor), "--json"), timeout = 30)
+    reply <- tryCatch(parse_backend_control(process$stdout, "runs project-list"),
+                      pairwisellm_invalid_backend_control = function(e) NULL)
+    if (!identical(process$status, 0L) || !identical(reply$status, "ok")) {
+      return(pairwise_saved_run_row(path %||% NA_character_, "unavailable", "Private run storage is unavailable."))
+    }
+    items <- c(items, reply$data$runs)
+    cursor <- reply$data$next_cursor
+    if (is.null(cursor)) break
   }
-  rows <- lapply(Filter(function(item) identical(item$slot, "pairwise"), reply$data$runs), function(item) {
+  rows <- lapply(Filter(function(item) identical(item$slot, "pairwise"), items), function(item) {
     location <- item$reference %||% item$project
     summary <- pairwise_saved_run_row(location, item$state)
     if (pairwise_id(item$run_id)) summary$run_id <- item$run_id
-    if (identical(item$state, "retired")) return(summary)
+    summary$saved_original <- item$original
+    summary$authority_bytes <- item$authority_bytes %||% NA_real_
+    if (item$state %in% c("retired", "unavailable", "conflicting")) return(summary)
     candidates <- c(file.path(item$workspace, "pairwise-batch.json"),
                     paste0(item$workspace, c(".live.json", ".decisions.json.prepare.json")))
     saved <- candidates[file.exists(candidates)]
@@ -152,7 +176,16 @@ pairwise_project_rows <- function(path, backend) {
     row <- tryCatch(pairwise_saved_run_inspect(saved, item$workspace, selected), error = function(e) NULL)
     if (is.null(row)) return(summary)
     row$location <- location
-    if (identical(item$state, "missing_reference")) row$detail <- "The project reference is missing."
+    row$saved_original <- summary$saved_original
+    row$authority_bytes <- summary$authority_bytes
+    if (!pairwise_id(row$run_id)) row$run_id <- summary$run_id
+    if (pairwise_string(item$recovery_path)) {
+      row$recovery_path <- sub("[.]prepare[.]json$", "", saved)
+    }
+    if (identical(item$state, "missing_reference")) {
+      row$verification <- "missing_reference"
+      row$detail <- "The project reference is missing. Reopen using recovery_path."
+    }
     row
   })
   if (length(rows)) do.call(rbind, rows) else empty

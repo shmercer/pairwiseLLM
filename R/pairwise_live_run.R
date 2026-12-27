@@ -61,11 +61,19 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
   }
   if (!is.null(report)) report("Preparing the original comparison run")
   named <- !is.null(store) || !is.null(reference)
-  if (is.null(store) && !is.null(reference)) {
-    location <- pairwise_locate_project_reference(pairwise_path(reference, "reference"), backend$executable)
-    store <- location$project
+  if (!is.null(reference)) {
+    saved <- pairwise_locate_project_reference(pairwise_path(reference, "reference"),
+                                               backend$executable, preparing = TRUE)
+    if (!is.null(saved)) {
+      if (!is.null(store) && !identical(pairwise_saved_run_real_path(store),
+                                        pairwise_saved_run_real_path(saved$project))) {
+        pairwise_config_error("store", "the store and reference name different saved runs")
+      }
+      store <- saved$project
+    }
   }
-  public <- pairwise_study_location(store, reference, run_id, mode = "live", create = FALSE)
+  public <- pairwise_study_location(store, reference, run_id, mode = "live", create = FALSE,
+                                   executable = backend$executable)
   project <- if (!file.exists(public$reference) || dir.exists(file.path(public$store, ".judgmentllm-project-v1"))) {
     pairwise_project_location(public$store, backend, TRUE, public$reference, deadline)
   }
@@ -83,18 +91,31 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     lock <- pairwise_preparation_lock(reference, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  if (!is.null(project)) wire <- pairwise_snapshot_project_sources(wire, store)
+  if (!is.null(project)) wire <- pairwise_snapshot_project_sources(wire, store,
+    retain = !file.exists(paste0(reference, ".study.json")))
   proof <- paste0(reference, ".study.json")
   fingerprint <- pairwise_study_fingerprint(wire, automatic_retry)
   if (pairwise_decisions_record_exists(reference)) {
     pairwise_match_study(proof, fingerprint)
-    intent <- pairwise_read_original_live(reference)
+    intent <- pairwise_read_original_live(reference, executable)
     if (!identical(intent$store, store)) pairwise_original_live_error("original run location")
     if (!is.null(location$explicit_id) && !identical(intent$run_id, location$explicit_id)) {
       pairwise_original_live_error("original run ID")
     }
     backend <- pairwise_original_live_backend(executable, intent, deadline)
-    status <- pairwise_original_live_status(intent, backend, deadline, report)
+    status <- tryCatch(pairwise_original_live_status(intent, backend, deadline, report),
+      pairwisellm_backend_command_error = function(e) {
+        if (is.null(project) || !is.null(pairwise_original_live_seal(intent)) ||
+            !identical(e$category, "not_found")) stop(e)
+        config <- paste0(intent$reference, ".config.json")
+        if (!identical(pairwise_decisions_file_sha(config), intent$configuration_file_sha256)) {
+          pairwise_original_live_error("unchanged original configuration")
+        }
+        pairwise_batch_query(backend, c("runs", "prepare"),
+          c(pairwise_native_batch_args(intent), paste0("--config=", config),
+            if (automatic_retry) "--automatic-retry"), intent$run_id,
+          pairwise_original_live_error, timeout = Inf, execution_deadline = deadline)
+      })
     if (is.null(pairwise_original_live_seal(intent))) pairwise_original_live_save_seal(intent, status)
     pairwise_publish_project(project, store, run_id, deadline)
     return(c(status, list(saved_reference = reference, project_reference = if (!is.null(project)) public$reference,
@@ -111,12 +132,21 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
   if (!managed_retry) wire$execution$original_only <- TRUE
   pairwise_check_execution_deadline(deadline)
   config <- paste0(reference, ".config.json")
-  if (!file.copy(wire$pairs, paste0(reference, ".pairs.jsonl"))) {
+  pairs_path <- paste0(reference, ".pairs.jsonl")
+  if (!file.exists(pairs_path) && !file.copy(wire$pairs, pairs_path)) {
     pairwise_config_error("pairs", "could not retain the authored schedule")
   }
-  wire$pairs <- paste0(reference, ".pairs.jsonl")
-  write_pairwise_wire(wire, config)
-  write_pairwise_wire(list(fingerprint = fingerprint), proof)
+  if (!identical(judgment_hash(wire$pairs), judgment_hash(pairs_path))) {
+    pairwise_original_live_error("unchanged private pair schedule")
+  }
+  wire$pairs <- pairs_path
+  if (!file.exists(config)) write_pairwise_wire(wire, config)
+  serialized <- paste0(pairwise_encode_json(wire), "\n")
+  if (!identical(pairwise_decisions_file_sha(config), paste0(openssl::sha256(charToRaw(serialized))))) {
+    pairwise_original_live_error("unchanged private staged configuration")
+  }
+  if (file.exists(proof)) pairwise_match_study(proof, fingerprint)
+  else write_pairwise_wire(list(fingerprint = fingerprint), proof)
   intent <- c(
     list(reference_version = 1L, run_id = run_id, store = store, reference = reference,
          configuration_file_sha256 = pairwise_decisions_file_sha(config),
@@ -159,7 +189,7 @@ run_pairwise_live <- function(spec, run_id = NULL, store = NULL, reference = NUL
 #' @rdname prepare_pairwise_live
 #' @export
 pairwise_live_status <- function(reference, executable = NULL) {
-  intent <- pairwise_read_original_live(reference)
+  intent <- pairwise_read_original_live(reference, executable)
   pairwise_original_live_status(intent, pairwise_original_live_backend(executable, intent))
 }
 
@@ -171,7 +201,7 @@ pairwise_live_status <- function(reference, executable = NULL) {
 #'   original work and recover available judgments.
 #' @export
 stop_pairwise_live_run <- function(reference, executable = NULL) {
-  intent <- pairwise_read_original_live(reference)
+  intent <- pairwise_read_original_live(reference, executable)
   backend <- pairwise_original_live_backend(executable, intent)
   if (!"managed-execution-controls-v1" %in% backend$live_protocols) {
     pairwise_config_error("executable", "local stop requires the reviewed execution-controls backend")
@@ -192,7 +222,7 @@ stop_pairwise_live_run <- function(reference, executable = NULL) {
 #' @param pair_uid Occurrence ID to preview from the original schedule.
 #' @export
 preview_pairwise_live <- function(reference, pair_uid, executable = NULL) {
-  intent <- pairwise_read_original_live(reference)
+  intent <- pairwise_read_original_live(reference, executable)
   backend <- pairwise_original_live_backend(executable, intent)
   status <- pairwise_original_live_status(intent, backend)
   seal <- pairwise_verify_original_live_status(intent, status)
@@ -239,7 +269,7 @@ resume_original_pairwise_live <- function(reference, executable, progress, max_n
        max_new_requests > .Machine$integer.max)) {
     pairwise_config_error("max_new_requests", "use a positive integer")
   }
-  intent <- pairwise_read_original_live(reference)
+  intent <- pairwise_read_original_live(reference, executable)
   backend <- pairwise_original_live_backend(executable, intent, deadline)
   status <- pairwise_original_live_status(intent, backend, deadline, report)
   seal <- pairwise_original_live_seal(intent)
@@ -297,7 +327,7 @@ read_pairwise_live_run <- function(reference, pairs = NULL, executable = NULL, i
   deadline <- pairwise_execution_deadline(timeout, reference)
   report <- pairwise_operation_progress(progress, "Comparisons")
   if (!is.null(report)) report("Verifying the saved run and original reference")
-  intent <- pairwise_read_original_live(reference)
+  intent <- pairwise_read_original_live(reference, executable)
   backend <- pairwise_original_live_backend(executable, intent, deadline)
   seal <- pairwise_original_live_seal(intent)
   status <- pairwise_original_live_status(intent, backend, deadline, report)
@@ -375,14 +405,8 @@ pairwise_original_live_backend <- function(executable, intent = NULL, execution_
   backend
 }
 
-pairwise_read_original_live <- function(reference) {
-  reference <- pairwise_project_reference_path(reference, "live")
-  project_path <- sub("[.]live[.]json$", "", reference)
-  if (!identical(project_path, reference) &&
-      dir.exists(file.path(project_path, ".judgmentllm-project-v1"))) {
-    project <- pairwise_project_location(project_path)
-    if (!is.null(project)) reference <- paste0(project$location$workspace, ".live.json")
-  }
+pairwise_read_original_live <- function(reference, executable = NULL) {
+  reference <- pairwise_project_reference_path(reference, "live", executable)
   intent <- pairwise_decisions_read_manifest(reference, limit = 16384L)
   fields <- c("reference_version", "run_id", "store", "reference", "configuration_file_sha256",
               "backend_payload_sha256", "provider", "endpoint", "model", "mode")

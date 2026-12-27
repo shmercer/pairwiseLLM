@@ -26,8 +26,10 @@ the same folder if you restart R from another directory.
 
 With a backend that supports project references, choose the run location in your
 project. JudgmentLLM manages the private record automatically. Keep the reference
-for reopening on the same computer. Share assessment evidence only through an
-explicit export.
+for reopening on the same computer. If the reference is missing, call
+`list_pairwise_runs()` in a fresh R session and select the saved original.
+The `recovery_path` column shows how to reopen it when the private record is
+available. Share assessment evidence through an explicit export.
 
 ### Plan a study
 

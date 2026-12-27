@@ -323,10 +323,13 @@ same console for rubricLLM. Start with the installed offline rehearsal in
 `system.file("examples", "study-handoff", "README.md", package = "pairwiseLLM")`.
 [Shared installation guide](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md)
 
-Keep the original active store on a qualified private local volume. Keep the
-saved reference, original schedule and inputs. After an interruption, open
-the original reference in fresh R and inspect its status before choosing an
-action.
+With a backend that supports project references, keep the reference in your
+ordinary writable project. JudgmentLLM manages the private original on this
+computer. After an interruption, open the reference in fresh R and inspect
+its status. Use `list_pairwise_runs()` to find a verified original if the
+reference is missing. For earlier versions that saved the run directly in
+the selected folder, keep its recorded location with the original schedule,
+inputs, and compatible backend.
 
 - For Decisions, use `pairwise_decisions_status()` and the resume function for
   your saved run. Resume continues eligible untouched work under the original
