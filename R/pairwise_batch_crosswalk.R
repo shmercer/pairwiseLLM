@@ -11,6 +11,15 @@ pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal
   fail <- function() error("sealed schedule and crosswalk file")
   args <- c(args, "--file")
   if (!is.null(audit_manifest)) args <- c(args, paste0("--bundle-id=", audit_manifest$bundle_id))
+  # Long Windows catalog paths can exceed R's file metadata limit. Ask the
+  # backend to write the same checked crosswalk in private temporary storage.
+  object_suffix <- paste0("/objects/xx/", strrep("0", 64L))
+  if (is.null(destination) && .Platform$OS.type == "windows" &&
+      nchar(paste0(directory, object_suffix), type = "bytes") >= 260L) {
+    staging <- pairwise_tempdir()
+    on.exit(unlink(staging, recursive = TRUE), add = TRUE)
+    destination <- pairwise_base_dir(staging)
+  }
   if (!is.null(destination)) args <- c(args, paste0("--destination=", destination))
   report <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id, error,
                                  timeout = timeout, execution_deadline = execution_deadline,
