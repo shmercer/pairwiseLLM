@@ -27,6 +27,15 @@
       "runtime_sha256": "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7",
       "sha256": "aeff67cfae921b5e362c5cbe7645017a3184526707a8b8202d569e543f6e2757"
     },
+    "macos-arm64": {
+      "asset": "judgmentllm-0.1.0a3-macos-arm64.zip",
+      "bytes": 58381575,
+      "interpreter": "python/bin/python3.12",
+      "runtime_archive": "cpython-3.12.15+20261021-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "runtime_profile": "4e25decc4b663e8bf12cbf1b9dc09ebad5d8934866ddcb5f8538dfebb99a6b3e",
+      "runtime_sha256": "7b8d00b751db21cea87dc551a8f8165147c5fbc5251d5537d7e5497dde00a219",
+      "sha256": "f0d467b3636415fbae457694ce2763de05657037337c4eec125dcd30f19a8008"
+    },
     "macos-x86_64": {
       "asset": "judgmentllm-0.1.0a3-macos-x86_64.zip",
       "bytes": 50624419,
