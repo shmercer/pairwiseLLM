@@ -170,7 +170,7 @@ pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, refe
     pairwise_config_error("store", "the private run location is unavailable")
   }
   private_schedule <- pairwise_decisions_schedule_bytes(schedule, workspace, source_sha, length(source_bytes), format)
-  presentation <- file.path(workspace, pairwise_decisions_bound_filename(private_schedule, format))
+  presentation <- file.path(dirname(workspace), pairwise_decisions_bound_filename(private_schedule, format))
   if (!file.exists(presentation)) {
     pairwise_write_file(presentation, function(connection) writeBin(source_bytes, connection))
   }
