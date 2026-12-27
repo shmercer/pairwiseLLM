@@ -34,16 +34,20 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
       if (has_marker) pairwise_project_registry_unavailable()
       return(NULL)
     }
+    pin <- read_backend_pin()[[pairwise_managed_backend_role]]
+    registry <- if (identical(backend$managed$package_payload_sha256, pin$package_payload_sha256)) backend else
+      pairwise_compatible_project_registry_backend(backend$executable, deadline, preparing = TRUE)
+    if (is.null(registry)) pairwise_project_registry_unavailable()
     args <- if (!is.null(reference)) paste0("--reference=", reference)
-    location <- pairwise_project_call(backend, "project-reserve", store, args, deadline)
+    location <- pairwise_project_call(registry, "project-reserve", store, args, deadline)
   } else {
     executable <- if (is.list(backend)) backend$executable else backend
-    backend <- pairwise_compatible_project_registry_backend(executable, deadline)
-    if (is.null(backend)) {
+    registry <- pairwise_compatible_project_registry_backend(executable, deadline)
+    if (is.null(registry)) {
       if (has_marker) pairwise_project_registry_unavailable()
       return(NULL)
     }
-    location <- pairwise_project_call(backend, "project-find", store, deadline = deadline)$location
+    location <- pairwise_project_call(registry, "project-find", store, deadline = deadline)$location
   }
   if (is.null(location)) return(NULL)
   if (!identical(location$project_storage_version, 1L) ||
@@ -51,12 +55,12 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
     pairwise_config_error("store", "the saved project run location could not be verified")
   }
   location <- pairwise_project_paths(location)
-  list(location = location, backend = backend)
+  list(location = location, backend = backend, registry = registry)
 }
 
 pairwise_publish_project <- function(project, catalog, run_id, deadline = NULL) {
   if (!is.null(project)) {
-    pairwise_project_call(project$backend, "project-publish", project$location$project,
+    pairwise_project_call(project$registry, "project-publish", project$location$project,
       c(paste0("--catalog=", catalog), paste0("--original-run=", run_id)), deadline)
   }
   invisible(NULL)
