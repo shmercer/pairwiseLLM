@@ -211,7 +211,7 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
     if (batch) {
       pairwise_saved_batch_status(store, backend, automatic)
     } else if (live) {
-      intent <- pairwise_read_original_live(candidate)
+      intent <- pairwise_read_original_live(candidate, console)
       seal <- pairwise_original_live_seal(intent)
       checked <- pairwise_original_live_backend(console, intent)
       report <- pairwise_original_live_status(intent, checked)

@@ -111,7 +111,7 @@ publish_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
           if (!identical(existing$run, saved) || !identical(existing$destination, destination)) {
             pairwise_decisions_run_error("the original run and destination of the saved result reference")
           }
-          result <- if (pairwise_managed_decisions_default_cut(saved$backend$package_payload_sha256) &&
+          result <- if (pairwise_managed_saved_cut_payload(saved$backend$package_payload_sha256) &&
                         identical(reference_out, paste0(reference_path, ".result.json"))) {
             import_pairwise_decisions_result_cut(reference, executable = executable, progress = progress)
           } else {
@@ -252,7 +252,7 @@ recover_pairwise_decisions_result_cut <- function(run_id, store, source_manifest
     }
     destination <- pairwise_external_decisions_destination(destination, ref$store)
     payload <- if (ordinary) ref$backend_payload_sha256 else ref$backend$package_payload_sha256
-    if (is.null(handoff_sha256) && pairwise_managed_decisions_default_cut(payload)) {
+    if (is.null(handoff_sha256) && pairwise_managed_saved_cut_payload(payload)) {
       backend <- if (ordinary) checked$backend else pairwise_decisions_run_backend(ref, executable)
       reply <- pairwise_managed_decisions_publication(ref, backend, destination, recover_bound = TRUE)
       handoff_sha256 <- reply$data$handoff_sha256

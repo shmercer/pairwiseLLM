@@ -2,6 +2,7 @@ pairwise_managed_backend_role <- "managed_project_storage_candidate"
 pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_h_release", "managed_study_backend_h_release_preview", "managed_study_backend_h", "managed_study_backend_g3",
                                     "managed_study_backend_package_g")
 pairwise_managed_backend_roles <- c(pairwise_current_managed_roles,
+                                   "managed_project_storage_reviewed",
                                    "managed_study_backend_h_36989eb",
                                    "managed_study_backend_h_c17e829",
                                    "managed_study_backend_g4",
@@ -172,7 +173,10 @@ pairwise_managed_cut_reference <- function(path, ref, opened) {
 }
 
 
-pairwise_managed_decisions_default_cut <- function(payload) {
-  identical(payload, judgment_release()$payload_sha256) ||
-    identical(payload, read_backend_pin()[[pairwise_managed_backend_role]]$package_payload_sha256)
+pairwise_managed_saved_cut_payload <- function(payload) {
+  roles <- c(pairwise_managed_backend_role, "managed_project_storage_reviewed", "managed_study_backend_h_release")
+  pins <- read_backend_pin()
+  any(vapply(pins[intersect(roles, names(pins))], function(pin) {
+    identical(payload, pin$package_payload_sha256)
+  }, logical(1)))
 }

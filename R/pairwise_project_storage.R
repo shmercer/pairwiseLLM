@@ -61,26 +61,28 @@ pairwise_publish_project <- function(project, catalog, run_id, deadline = NULL) 
   invisible(NULL)
 }
 
-pairwise_project_reference_path <- function(reference, kind, executable = NULL) {
+pairwise_project_reference_path <- function(reference, kind, executable = NULL, historical_cut = FALSE) {
   reference <- pairwise_path(reference, "reference")
   if (dir.exists(reference)) {
     backend <- pairwise_current_managed_backend(executable)
     project <- pairwise_project_location(reference, backend)
     location <- project$location
   } else {
-    location <- pairwise_locate_project_reference(reference, executable)
+    location <- pairwise_locate_project_reference(reference, executable, historical_cut = historical_cut)
   }
   if (is.null(location)) return(reference)
   paste0(location$workspace, if (kind == "live") ".live.json" else ".decisions.json")
 }
 
-pairwise_locate_project_reference <- function(reference, executable = NULL, preparing = FALSE) {
+pairwise_locate_project_reference <- function(reference, executable = NULL, preparing = FALSE,
+                                              historical_cut = FALSE) {
   # A legacy record remains with its original reader. Missing or damaged
   # locators still have a registered address that only the backend can check.
   info <- file.info(reference)
   short <- !is.na(info$size) && !isTRUE(info$isdir) && info$size <= 256L
+  external <- direct <- FALSE
   if (!is.na(info$size) && !short && info$size <= 16384L &&
-      identical(backend_file_type(reference), "file")) {
+      isTRUE(backend_file_type(reference) == "file")) {
     saved <- tryCatch(pairwise_decisions_read_manifest(reference, limit = 16384L),
                       error = function(e) NULL)
     direct <- pairwise_string(saved$store) &&
@@ -88,10 +90,17 @@ pairwise_locate_project_reference <- function(reference, executable = NULL, prep
        identical(saved$kind, "pairwise_grouped_decisions_run"))
     if (direct) {
       paths <- file.path(saved$store, c("authority.sqlite3", "registry.sqlite3"))
-      if (any(file.exists(paths) & !dir.exists(paths))) return(NULL)
+      direct <- any(file.exists(paths) & !dir.exists(paths))
     }
+    external <- historical_cut && !preparing &&
+      identical(saved$kind, "pairwise_grouped_decisions_result_cut") &&
+      identical(saved$schema_version, 2L) && pairwise_string(saved$destination) &&
+      backend_json_object(saved$run) &&
+      setequal(names(saved$run), c("run_id", "store", "source_manifest_sha256", "schedule_file",
+                                   "configuration_sha256", "schedule_sha256"))
   }
-  backend <- if (!is.null(executable) || short) pairwise_current_managed_backend(executable) else
+  backend <- if (direct || external) pairwise_compatible_project_registry_backend(executable) else
+    if (!is.null(executable) || short) pairwise_current_managed_backend(executable) else
     tryCatch(pairwise_current_managed_backend(), error = function(e) NULL)
   if (is.null(backend) ||
       !("private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend))) return(NULL)
@@ -111,6 +120,21 @@ pairwise_locate_project_reference <- function(reference, executable = NULL, prep
     pairwise_config_error("reference", "open the original through the local saved-run list")
   }
   pairwise_project_paths(location)
+}
+
+pairwise_compatible_project_registry_backend <- function(executable) {
+  candidates <- pairwise_backend_path_candidates()
+  # A current console decides whether the address is reserved, even when
+  # a different compatible installation is needed to read the saved data.
+  for (candidate in c(list(executable), as.list(candidates))) {
+    path <- if (is.null(candidate) || identical(candidate, executable)) candidate else
+      judgment_automatic_console(candidate, candidates)
+    if (is.null(path) && !is.null(candidate)) next
+    backend <- pairwise_probe_current_managed_backend(path, read_backend_pin())
+    if (!is.null(backend) &&
+        "private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend)) return(backend)
+  }
+  NULL
 }
 
 pairwise_project_paths <- function(location) {
@@ -181,7 +205,7 @@ pairwise_project_rows <- function(path, backend) {
     if (pairwise_id(item$run_id)) summary$run_id <- item$run_id
     summary$saved_original <- item$original
     summary$authority_bytes <- item$authority_bytes %||% NA_real_
-    if (item$state %in% c("retired", "unavailable", "conflicting")) return(summary)
+    if (item$state %in% c("retired", "unavailable")) return(summary)
     candidates <- c(file.path(item$workspace, "pairwise-batch.json"),
                     paste0(item$workspace, c(".live.json", ".decisions.json.prepare.json")))
     saved <- candidates[file.exists(candidates)]
@@ -192,12 +216,18 @@ pairwise_project_rows <- function(path, backend) {
     row$saved_original <- summary$saved_original
     row$authority_bytes <- summary$authority_bytes
     if (!pairwise_id(row$run_id)) row$run_id <- summary$run_id
-    if (pairwise_string(item$recovery_path)) {
+    if (pairwise_string(item$recovery_path) && identical(row$verification, "verified")) {
       row$recovery_path <- sub("[.]prepare[.]json$", "", saved)
     }
     if (identical(item$state, "missing_reference")) {
       row$verification <- "missing_reference"
       row$detail <- "The project reference is missing. Reopen using recovery_path."
+    }
+    if (identical(item$state, "conflicting")) {
+      row$verification <- "conflicting"
+      row$detail <- if (pairwise_string(row$recovery_path)) {
+        "The project reference conflicts with the saved original. Reopen using recovery_path."
+      } else "The project reference conflicts and the private original could not be verified."
     }
     row
   })

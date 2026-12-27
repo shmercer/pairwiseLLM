@@ -216,7 +216,7 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
   if (study && !saved) {
     backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
     if (!publish_current &&
-        identical(ref$backend$package_payload_sha256, judgment_release()$payload_sha256)) {
+        pairwise_managed_saved_cut_payload(backend$managed$package_payload_sha256)) {
       directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
       ids <- sub("[.]json$", "", list.files(file.path(directory, "batch", "audits"),
                                              pattern = "^[0-9a-f]{64}[.]json$"))
