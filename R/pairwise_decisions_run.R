@@ -174,7 +174,8 @@ pairwise_decisions_run_error <- function(part) {
 }
 
 pairwise_decisions_read_run_ref <- function(reference, read_bytes = pairwise_decisions_read_bytes) {
-  ref <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"), read_bytes = read_bytes)
+  reference <- pairwise_project_reference_path(reference, "decisions")
+  ref <- pairwise_decisions_read_manifest(reference, read_bytes = read_bytes)
   pairwise_decisions_validate_run_ref(ref)
 }
 

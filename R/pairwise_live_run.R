@@ -3,7 +3,7 @@
 #' @param spec A [pairwise_spec()] for a supported V3 generative route with
 #'   an explicit `"live"` or `"bulk_live"` mode and an authored fixed schedule.
 #' @param run_id A new character run ID.
-#' @param store The original local store. For a new managed store, use a private empty directory.
+#' @param store The project folder for the run. A compatible backend keeps the original run in private local storage.
 #' @param reference Path to a new run reference file, or to the saved reference
 #'   when inspecting or continuing. Keep its configuration and seal beside it.
 #' @param executable Installed console path. Omit for ordinary discovery.
@@ -61,7 +61,21 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
   }
   if (!is.null(report)) report("Preparing the original comparison run")
   named <- !is.null(store) || !is.null(reference)
-  location <- pairwise_study_location(store, reference, run_id, mode = "live")
+  if (is.null(store) && !is.null(reference)) {
+    location <- pairwise_locate_project_reference(pairwise_path(reference, "reference"), backend$executable)
+    store <- location$project
+  }
+  public <- pairwise_study_location(store, reference, run_id, mode = "live", create = FALSE)
+  project <- if (!file.exists(public$reference) || dir.exists(file.path(public$store, ".judgmentllm-project-v1"))) {
+    pairwise_project_location(public$store, backend, TRUE, public$reference, deadline)
+  }
+  if (is.null(project)) {
+    location <- pairwise_study_location(public$store, public$reference, public$run_id, mode = "live")
+  } else {
+    workspace <- project$location$workspace
+    location <- pairwise_study_location(workspace, paste0(workspace, ".live.json"),
+                                        public$run_id, mode = "live")
+  }
   run_id <- location$run_id
   store <- location$store
   reference <- location$reference
@@ -69,6 +83,7 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     lock <- pairwise_preparation_lock(reference, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
+  if (!is.null(project)) wire <- pairwise_snapshot_project_sources(wire, store)
   proof <- paste0(reference, ".study.json")
   fingerprint <- pairwise_study_fingerprint(wire, automatic_retry)
   if (pairwise_decisions_record_exists(reference)) {
@@ -81,7 +96,9 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     backend <- pairwise_original_live_backend(executable, intent, deadline)
     status <- pairwise_original_live_status(intent, backend, deadline, report)
     if (is.null(pairwise_original_live_seal(intent))) pairwise_original_live_save_seal(intent, status)
-    return(c(status, list(saved_reference = reference, reused = TRUE)))
+    pairwise_publish_project(project, store, run_id, deadline)
+    return(c(status, list(saved_reference = reference, project_reference = if (!is.null(project)) public$reference,
+                          reused = TRUE)))
   }
   if (pairwise_decisions_record_exists(paste0(reference, ".seal.json"))) {
     pairwise_config_error("reference", "choose a new file in its original local directory")
@@ -115,11 +132,13 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     on_error = function(report, status) pairwise_original_live_diagnostic("runs prepare", report, status),
     wait_callback = if (!is.null(report)) function() report())
   pairwise_original_live_save_seal(intent, status)
+  pairwise_publish_project(project, store, run_id, deadline)
   if (!is.null(report)) report("Preparation complete")
   if (pairwise_progress_enabled(progress)) {
-    message("Saved run: ", reference, " (", status$data$planned_tasks, " planned comparisons)")
+    message("Saved run: ", if (is.null(project)) reference else public$reference, " (", status$data$planned_tasks, " planned comparisons)")
   }
-  c(status, list(saved_reference = reference, reused = FALSE))
+  c(status, list(saved_reference = reference, project_reference = if (!is.null(project)) public$reference,
+                 reused = FALSE))
 }
 
 #' @rdname prepare_pairwise_live
@@ -357,7 +376,13 @@ pairwise_original_live_backend <- function(executable, intent = NULL, execution_
 }
 
 pairwise_read_original_live <- function(reference) {
-  reference <- pairwise_path(reference, "reference")
+  reference <- pairwise_project_reference_path(reference, "live")
+  project_path <- sub("[.]live[.]json$", "", reference)
+  if (!identical(project_path, reference) &&
+      dir.exists(file.path(project_path, ".judgmentllm-project-v1"))) {
+    project <- pairwise_project_location(project_path)
+    if (!is.null(project)) reference <- paste0(project$location$workspace, ".live.json")
+  }
   intent <- pairwise_decisions_read_manifest(reference, limit = 16384L)
   fields <- c("reference_version", "run_id", "store", "reference", "configuration_file_sha256",
               "backend_payload_sha256", "provider", "endpoint", "model", "mode")

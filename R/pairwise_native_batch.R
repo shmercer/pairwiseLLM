@@ -33,7 +33,7 @@
 #' @param pairs The original scientific schedule in the same order and form
 #'   passed to [write_pairwise_pairs()] for the spec's pair source.
 #' @param run_id Exact character ID for the original JudgmentLLM run.
-#' @param store New local store directory in an existing parent.
+#' @param store Writable project folder in an existing parent. A compatible backend keeps the original run in private local storage.
 #' @param reference The `reference` returned by the original
 #'   `prepare_pairwise_batch()`. Save it with the R schedule outside the store.
 #' @param executable Installed console path for [pairwisellm_backend()].
@@ -140,7 +140,7 @@
 #'   script. Use [make_pairwise_batch_schedule()] for a fixed study with
 #'   repetitions and reversed presentations. Use the normally configured
 #'   provider key for ordinary submission and eligible continuation.
-#'   Choose a private local store. An unsupported managed location raises
+#'   Choose a writable project folder. An unsupported managed location raises
 #'   `pairwisellm_managed_storage_unsupported` with the backend's storage advice.
 #'
 #'   For an editable Anthropic comparative example, open
@@ -225,10 +225,18 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   location <- pairwise_study_location(store, NULL, run_id, mode = "batch")
   run_id <- location$run_id
   store <- location$store
-  if (named) {
+  project <- if (automatic || identical(role, pairwise_study_batch_role)) {
+    checked_project_backend <- pairwise_study_batch_backend(executable, read_backend_pin(), probe = TRUE)
+    if (!is.null(checked_project_backend)) {
+      pairwise_project_location(store, checked_project_backend$backend, TRUE)
+    }
+  }
+  if (!is.null(project)) store <- project$location$workspace
+  if (named || !is.null(project)) {
     lock <- pairwise_preparation_lock(store)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
+  if (!is.null(project)) wire <- pairwise_snapshot_project_sources(wire, store)
   options <- list(pairwise_batch_schedule(pairs), role, max_job_requests, max_job_input_bytes,
                   queue_input_tokens, queue_utilization_percent, batch_capacity, automatic_retry)
   fingerprint <- pairwise_study_fingerprint(wire, options)
@@ -239,6 +247,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
     if (!is.null(location$explicit_id) && !identical(ref$run_id, location$explicit_id)) {
       pairwise_config_error("run_id", "use the saved original run identifier")
     }
+    pairwise_publish_project(project, store, ref$run_id)
     return(pairwise_batch_status(ref, executable = executable))
   }
   pin <- read_backend_pin()
@@ -432,6 +441,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
     ref$original_shards <- lapply(prepared$data$original_jobs, `[[`, "shard_id")
   }
   pairwise_write_file(file.path(store, "pairwise-batch.json"), function(con) {
+  pairwise_publish_project(project, store, run_id)
     writeBin(charToRaw(pairwise_jsonl_line(ref)), con)
   })
   if (anthropic_waves && interactive()) pairwise_anthropic_wave_progress(prepared$data)
@@ -566,6 +576,12 @@ pairwise_verify_native_batch_reference <- function(reference, executable = NULL,
   if (pairwise_string(reference)) {
     path <- pairwise_path(reference, "reference")
     if (basename(path) == "pairwise-batch.json") path <- dirname(path)
+    project <- if (dir.exists(file.path(path, ".judgmentllm-project-v1")) ||
+                   !file.exists(file.path(path, "pairwise-batch.json"))) {
+      backend <- if (!is.null(executable)) pairwise_current_managed_backend(executable)
+      pairwise_project_location(path, backend)
+    }
+    if (!is.null(project)) path <- project$location$workspace
     if (!dir.exists(pairwise_os_path(path))) {
       stop(errorCondition(
         paste("Could not open the original preparation reference at this location.",

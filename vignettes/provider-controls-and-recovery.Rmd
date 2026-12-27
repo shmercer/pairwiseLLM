@@ -499,7 +499,7 @@ Notes:
 > Mercer, S. H. (2026). *Provider controls and recovery* [R package vignette]. Comprehensive R
 > Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM
 
-## Native generative fixed comparisons on the Package G candidate
+## Native generative fixed comparisons with a compatible JudgmentLLM backend
 
 Configure the ordinary provider API key for R. Use a V3 spec with explicit
 native output, fixed presentations, forced choice, explanations disabled

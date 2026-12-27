@@ -1,4 +1,4 @@
-pairwise_study_location <- function(store, reference, run_id, mode) {
+pairwise_study_location <- function(store, reference, run_id, mode, create = TRUE) {
   supplied <- run_id
   if (mode == "live" && is.null(store) && !is.null(reference)) {
     reference <- pairwise_path(reference, "reference")
@@ -13,14 +13,14 @@ pairwise_study_location <- function(store, reference, run_id, mode) {
   }
   store <- pairwise_path(store, "store")
   if (mode == "live") {
-    if (!dir.exists(store) && !dir.create(store, mode = "0700", showWarnings = FALSE) &&
+    if (create && !dir.exists(store) && !dir.create(store, mode = "0700", showWarnings = FALSE) &&
         !dir.exists(store)) {
       pairwise_config_error("store", "choose a private local directory with an existing parent")
     }
-    store <- pairwise_base_dir(store)
+    if (create) store <- pairwise_base_dir(store)
     reference <- reference %||% paste0(store, ".live.json")
     reference <- pairwise_path(reference, "reference")
-    if (!identical(pairwise_base_dir(dirname(reference)), dirname(reference))) {
+    if (create && !identical(pairwise_base_dir(dirname(reference)), dirname(reference))) {
       pairwise_config_error("reference", "choose a file in its original local directory")
     }
   }

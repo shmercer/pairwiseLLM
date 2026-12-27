@@ -83,7 +83,7 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 
 \item{run_id}{Exact character ID for the original JudgmentLLM run.}
 
-\item{store}{New local store directory in an existing parent.}
+\item{store}{Writable project folder in an existing parent. A compatible backend keeps the original run in private local storage.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
@@ -208,7 +208,7 @@ For the shared study wheel, see the editable
 script. Use \code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}} for a fixed study with
 repetitions and reversed presentations. Use the normally configured
 provider key for ordinary submission and eligible continuation.
-Choose a private local store. An unsupported managed location raises
+Choose a writable project folder. An unsupported managed location raises
 \code{pairwisellm_managed_storage_unsupported} with the backend's storage advice.
 
 For an editable Anthropic comparative example, open

@@ -40,9 +40,9 @@
 #' @export
 list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backend = NULL,
                                progress = NULL) {
+  projects <- pairwise_project_rows(if (!missing(path)) path, backend)
   if (missing(path) && !dir.exists(path)) {
-    row <- pairwise_saved_run_row()
-    return(row[FALSE, names(row) != ".store", drop = FALSE])
+    return(projects[, names(projects) != ".store", drop = FALSE])
   }
   report <- pairwise_operation_progress(progress, "Comparisons")
   require_backend_package("fs")
@@ -54,8 +54,7 @@ list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backe
   candidates <- pairwise_saved_run_locations(root, report)
   if (!length(candidates)) {
     if (!is.null(report)) report("Discovery complete")
-    empty <- pairwise_saved_run_row()
-    return(empty[FALSE, names(empty) != ".store", drop = FALSE])
+    return(projects[, names(projects) != ".store", drop = FALSE])
   }
 
   console <- if (is.list(backend)) backend[["executable"]] else backend
@@ -69,7 +68,7 @@ list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backe
     pairwise_saved_run_inspect(candidates[[i]], root, selected, automatic)
   })
   rows <- Filter(Negate(is.null), rows)
-  result <- if (length(rows)) do.call(rbind, rows) else pairwise_saved_run_row()[FALSE, ]
+  result <- if (length(rows)) rbind(do.call(rbind, rows), projects) else projects
   verified <- which(result$verification == "verified")
   duplicates <- verified[duplicated(result[verified, c(".store", "run_id")])]
   result <- result[!seq_len(nrow(result)) %in% duplicates, names(result) != ".store", drop = FALSE]

@@ -1,11 +1,12 @@
 # Work through the sections in ordinary RStudio. The responses are invented.
-# Full capture retains input and output locally. Protect that study folder and
-# send only material allowed by your study and provider account.
+# Full capture retains input and output in the local run record. Keep the
+# project reference and export only the evidence you intend to share.
 
 # In RStudio set lesson to "local" to prepare and preview with no provider,
 # "synthetic" for a complete mock rehearsal, or "reopen" in a fresh session.
 lesson <- intersect(commandArgs(trailingOnly = TRUE), c("local", "synthetic", "reopen"))
 if (!length(lesson)) lesson <- "design"
+# Choose a writable project path for the saved run references.
 study_path <- file.path(getwd(), "footbridge-comparison-study")
 
 ## ---- materials
@@ -150,7 +151,8 @@ if (lesson == "local" && mode != "native_choice") {
     run <- pairwiseLLM::prepare_pairwise_live(spec, store = originals[1])
     second <- pairwiseLLM::prepare_pairwise_live(second_spec, store = originals[2])
     preview <- pairwiseLLM::preview_pairwise_live(run$saved_reference, schedule$pair_uid[1])
-    references <- c(run$saved_reference, second$saved_reference)
+    references <- c(if (is.null(run$project_reference)) run$saved_reference else run$project_reference,
+                    if (is.null(second$project_reference)) second$saved_reference else second$project_reference)
     ids <- c(run$run_id, second$run_id)
   }
   stopifnot(preview$availability == "exact")
@@ -177,7 +179,7 @@ if (lesson == "local" && mode == "native_choice") {
   # Repeating identical preparation at this named location returns the same original.
   prepared <- pairwiseLLM::prepare_pairwise_decisions_run(choice, store = choice_store)
   remember_comparison_run("bridge", "native_choice", prepared$status$reference$run_id,
-                          prepared$saved_reference)
+                          if (is.null(prepared$project_reference)) prepared$saved_reference else prepared$project_reference)
   print(pairwiseLLM::preview_pairwise(choice, prepared$pairs$backend_pair_uid[1], prepared = TRUE)$data)
 }
 # pairwiseLLM::start_pairwise_decisions_run(prepared$saved_reference) # Paid native Choice

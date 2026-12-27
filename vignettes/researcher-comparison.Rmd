@@ -16,13 +16,18 @@ invented responses. Open a copy in ordinary RStudio and run one section at a tim
 system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")
 ```
 
-Copy the installed file into a private study folder. Set `lesson` to
+Copy the installed file into your writable study folder. Set `lesson` to
 `"local"` to prepare and inspect two named generative originals. Choose
 `"live"`, `"bulk_live"` or `"batch_native"`. Choose `"native_choice"`
 to prepare the named native Choice original. Use `"synthetic"` for the
 offline mock or `"reopen"` in a fresh R session to reopen exact selected
 cuts and export. The default runs only the design. Set `study_path` to
 the same folder if you restart R from another directory.
+
+With a backend that supports project references, choose the run location in your
+project. JudgmentLLM manages the private record automatically. Keep the reference
+for reopening on the same computer. Share assessment evidence only through an
+explicit export.
 
 ### Plan a study
 

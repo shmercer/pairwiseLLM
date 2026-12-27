@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: e8e5603b3207486d86d207bef8b94afa -->
+<!-- README-source-md5: a46d30239679b1df9998ce7a5a7a1a5f -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -26,7 +26,10 @@ developed.](https://www.repostatus.org/badges/latest/active.svg)](https://www.re
 those comparisons into relative writing-quality scores. You choose the
 aspect of writing to assess (the **trait**); a large language model
 (LLM) judges each pair. You can also explore the analysis with the
-package’s bundled example results.
+package’s bundled example results. For new runs using project
+references, your selected project folder holds a reference and the
+backend retains the assessment record privately. Export the results you
+intend to share.
 
 ## Choose your starting point
 
@@ -38,13 +41,13 @@ Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
 to work with your own data. The [published
 documentation](https://shmercer.github.io/pairwiseLLM/) covers v1.6.0.
 
-**Coordinated study build.** Follow the [shared installation
+**Use the shared JudgmentLLM backend.** Follow the [shared installation
 guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md),
 then run `pairwiseLLM::install_backend()` if the shared backend is
 missing. Start with [Compare your own
 responses](vignettes/researcher-comparison.Rmd).
 
-| I want to…                                                                    | Start here in the development checkout                                                                                   |
+| I want to…                                                                    | Start here                                                                                                               |
 |-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
 | Run an editable offline Decisions study and reopen its cut                    | [RStudio study rehearsal](inst/examples/study-handoff/README.md#offline-decisions-from-plan-to-saved-results-in-rstudio) |
 | Prepare a Gemini Batch comparison and inspect the request offline             | [Gemini writing comparison walkthrough](inst/examples/study-handoff/README.md)                                           |
@@ -223,8 +226,9 @@ decision[c("better_id", "p_sample_1", "p_sample_2")]
 
 These are provider probabilities for this pair and presentation order;
 they are not established probabilities that the assessment is correct.
-BT scoring continues to use the binary winner. See the [dated live
-qualification](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html#decision-model-live-qualification)
+BT scoring continues to use the binary winner. See the [model and
+endpoint
+checks](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html#decision-model-live-qualification)
 and [recovery
 guide](https://shmercer.github.io/pairwiseLLM/articles/provider-controls-and-recovery.html#decision-models-save-resume-and-inspect)
 for tested models, safe resumption, and practical limits.
@@ -460,9 +464,9 @@ MIT License. See `LICENSE`.
 
 ## Package Author and Maintainer
 
-- **Sterett H. Mercer** – *University of British Columbia*
-  UBC Faculty Profile: <https://ecps.educ.ubc.ca/sterett-h-mercer/>
-  ResearchGate: <https://www.researchgate.net/profile/Sterett_Mercer>
+- **Sterett H. Mercer** – *University of British Columbia*<br>
+  UBC Faculty Profile: <https://ecps.educ.ubc.ca/sterett-h-mercer/><br>
+  ResearchGate: <https://www.researchgate.net/profile/Sterett_Mercer><br>
   Google Scholar:
   <https://scholar.google.ca/citations?user=YJg4svsAAAAJ&hl=en>
 
