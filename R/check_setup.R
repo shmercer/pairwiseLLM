@@ -4,6 +4,7 @@
 #' identity. Use a trusted installation. Discovery follows
 #' [pairwisellm_backend()] and keeps an explicit selection when a probe fails.
 #' Without a selection, it prefers a trusted managed installation.
+#' An installed JudgmentLLM 0.1.0a3 can still be selected for an earlier run.
 #'
 #' @param provider Optional provider ID for a local API-key presence check.
 #'   Use `"openai"`, `"anthropic"`, `"gemini"`, `"vertex"`, `"together"`,

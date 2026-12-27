@@ -1,6 +1,6 @@
-# pairwiseLLM (development version)
+# pairwiseLLM 1.6.0.9001
 
-## Coordinated researcher workflow
+## Install and reopen runs
 
 - In a new run, use an ordinary writable project location with a compatible
   backend. The project holds a reference and the backend keeps the original
@@ -13,6 +13,8 @@
 
 - Keep package-owned backend files private during installation on Linux and macOS.
 - Install and discover the shared JudgmentLLM backend with `install_backend()`.
+- Install JudgmentLLM 0.1.0a4 for new work. Saved runs can still reopen with
+  their verified 0.1.0a3 producer.
 - Find original fixed-comparison runs in a fresh session and reopen exact cuts
   through their saved references. The researcher comparison guide uses a
   named native Choice original and checks the full planned roster before fitting.
@@ -68,10 +70,9 @@
   progress.
 
 * Use normal provider credentials with supported public launch, submission
-  and eligible continuation calls. The private Package G backend adds
-  candidate native forced choice on fixed presentations for Luna Responses,
-  Haiku Messages and Gemini Flash-Lite GenerateContent in live and managed
-  bulk-live. Provider qualification is tracked separately.
+  and eligible continuation calls. Prepare native forced-choice requests on
+  fixed presentations for Luna Responses, Haiku Messages and Gemini Flash-Lite
+  GenerateContent in live and bulk-live modes using a compatible backend.
 
 * Prepare, launch and resume saved original V3 comparative live and managed
   bulk-live runs. Inspect progress and reopen scientific judgments, coverage
@@ -85,8 +86,8 @@
 
 * Inspect exact Responses and Messages Batch requests. Prepare applicable
   explicit cache settings locally. Distinguish a Gemini terminal job without
-  a result File from a verified member failure, and retain the Package E
-  backend for recovering its saved runs.
+  a result File from a verified member failure, and use the original
+  compatible backend to recover earlier saved runs.
 
 * Document the shared RStudio setup and separate original-run continuation,
   collect-only Batch reads and detached result recovery. Hosted installed

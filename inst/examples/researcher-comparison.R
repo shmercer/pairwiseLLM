@@ -1,4 +1,5 @@
-# Work through the sections in ordinary RStudio. The responses are invented.
+# Work through these sections in RStudio with pairwiseLLM 1.6.0.9001 and
+# JudgmentLLM 0.1.0a4. The responses are invented.
 # Full capture retains input and output in the local run record. Keep the
 # project reference and export only the evidence you intend to share.
 # If a reference is missing, find the original with pairwiseLLM::list_pairwise_runs().

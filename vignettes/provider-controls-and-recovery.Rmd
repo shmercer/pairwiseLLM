@@ -315,13 +315,12 @@ ID, and inspect both probabilities alongside the selected winner.
 
 ## Recover a managed study
 
-Use the reviewed bundle supplied by the study maintainer. Restart R or
-RStudio and use the installer's selection if the shared console is not on your
-PATH. Then run `pairwiseLLM::check_setup(quiet = FALSE)` and
+Use [Install JudgmentLLM 0.1.0a4 for R](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md)
+for the current package versions, or use the exact compatible installation
+recorded for an earlier run. Then run `pairwiseLLM::check_setup(quiet = FALSE)` and
 `pairwiseLLM::pairwisellm_backend(managed = TRUE)`. In a joint study, use the
 same console for rubricLLM. Start with the installed offline rehearsal in
 `system.file("examples", "study-handoff", "README.md", package = "pairwiseLLM")`.
-[Shared installation guide](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md)
 
 With a backend that supports project references, keep the reference in your
 ordinary writable project. JudgmentLLM manages the private original on this

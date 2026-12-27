@@ -1,5 +1,5 @@
 
-<!-- README-source-md5: a46d30239679b1df9998ce7a5a7a1a5f -->
+<!-- README-source-md5: ac442f0ef4558de68a8b14c22cf7cc16 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -41,8 +41,8 @@ Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
 to work with your own data. The [published
 documentation](https://shmercer.github.io/pairwiseLLM/) covers v1.6.0.
 
-**Use the shared JudgmentLLM backend.** Follow the [shared installation
-guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md),
+**Use JudgmentLLM 0.1.0a4 with pairwiseLLM 1.6.0.9001.** Follow the
+[installation guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md),
 then run `pairwiseLLM::install_backend()` if the shared backend is
 missing. Start with [Compare your own
 responses](vignettes/researcher-comparison.Rmd).

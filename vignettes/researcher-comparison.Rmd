@@ -8,7 +8,7 @@ vignette: >
 ---
 
 Install the coordinated R packages with the
-[shared setup guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+[JudgmentLLM 0.1.0a4 setup guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md).
 The installed editable script starts with
 invented responses. Open a copy in ordinary RStudio and run one section at a time.
 
