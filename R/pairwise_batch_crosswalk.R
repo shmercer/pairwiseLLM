@@ -11,15 +11,6 @@ pairwise_batch_file_crosswalk <- function(backend, args, run_id, directory, seal
   fail <- function() error("sealed schedule and crosswalk file")
   args <- c(args, "--file")
   if (!is.null(audit_manifest)) args <- c(args, paste0("--bundle-id=", audit_manifest$bundle_id))
-  # Long Windows catalog paths can exceed R's file metadata limit. Ask the
-  # backend to write the same checked crosswalk in private temporary storage.
-  object_suffix <- paste0("/objects/xx/", strrep("0", 64L))
-  if (is.null(destination) && .Platform$OS.type == "windows" &&
-      nchar(paste0(directory, object_suffix), type = "bytes") >= 260L) {
-    staging <- pairwise_tempdir()
-    on.exit(unlink(staging, recursive = TRUE), add = TRUE)
-    destination <- pairwise_base_dir(staging)
-  }
   if (!is.null(destination)) args <- c(args, paste0("--destination=", destination))
   report <- pairwise_batch_query(backend, c("batch", "crosswalk"), args, run_id, error,
                                  timeout = timeout, execution_deadline = execution_deadline,
@@ -110,16 +101,17 @@ pairwise_read_batch_crosswalk <- function(path, artifact, row_count, fail, proje
                                           archive = FALSE, execution_deadline = NULL,
                                           on_progress = NULL) {
   os_path <- pairwise_os_path(path)
+  native <- windows_retained_path(os_path)
   if (!archive) {
-    resolved <- tryCatch(normalizePath(os_path, winslash = "/", mustWork = TRUE),
+    resolved <- tryCatch(windows_retained_real_path(os_path),
                          warning = function(w) NULL, error = function(e) NULL)
     if (!identical(pairwise_path_utf8(resolved), path)) fail()
   }
   if (!isTRUE(backend_file_type(os_path) == "file") ||
-      !isTRUE(file.size(os_path) == artifact$byte_length)) fail()
+      !isTRUE(file.size(native) == artifact$byte_length)) fail()
   # Hash and decode the same bytes, even if the original file is replaced
   # during the read. The scratch connection is private and removed on close.
-  input <- file(os_path, "rb")
+  input <- file(native, "rb")
   on.exit(close(input), add = TRUE)
   snapshot <- file(open = "w+b")
   on.exit(close(snapshot), add = TRUE)

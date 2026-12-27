@@ -86,7 +86,7 @@ list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backe
 }
 
 pairwise_saved_run_real_path <- function(path) {
-  tryCatch(pairwise_path_utf8(normalizePath(pairwise_os_path(path), winslash = "/", mustWork = TRUE)),
+  tryCatch(pairwise_path_utf8(windows_retained_real_path(pairwise_os_path(path))),
            error = function(e) NA_character_, warning = function(w) NA_character_)
 }
 

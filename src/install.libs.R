@@ -1,4 +1,10 @@
-if (!WINDOWS) {
+if (WINDOWS) {
+  dest <- file.path(R_PACKAGE_DIR, "exec")
+  dir.create(dest, recursive = TRUE, showWarnings = FALSE)
+  if (!file.copy("windows-retained-file.exe", dest, overwrite = TRUE)) {
+    stop("Could not install the Windows retained-file check")
+  }
+} else {
   dest <- file.path(R_PACKAGE_DIR, paste0("exec", R_ARCH))
   dir.create(dest, recursive = TRUE, showWarnings = FALSE)
   helper <- file.path(dest, "pairwisellm-exec")

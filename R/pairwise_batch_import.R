@@ -614,8 +614,8 @@ pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, m
     # JudgmentLLM's Batch preparation metadata limit is independent of R snapshots.
     limit <- 4L * 1024L * 1024L
     if (!isTRUE(backend_file_type(path) == "file") ||
-        !identical(normalizePath(path, winslash = "/", mustWork = FALSE), path)) fail()
-    size <- file.size(path)
+        !identical(pairwise_saved_run_real_path(path), path)) fail()
+    size <- file.size(windows_retained_path(path))
     if (!isTRUE(size <= limit)) fail()
   }
   bytes <- pairwise_batch_read_bytes(path, limit, archive = FALSE)

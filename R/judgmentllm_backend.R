@@ -283,6 +283,10 @@ resolve_backend_file <- function(path) {
 backend_file_type <- function(path) {
   # fs converts unmarked paths to UTF-8. On POSIX give its stat call bytes.
   if (.Platform$OS.type == "unix") Encoding(path) <- "bytes"
+  native <- windows_retained_path(path)
+  if (!identical(native, path)) {
+    return(if (windows_retained_regular(native)) "file" else NA_character_)
+  }
   fs::file_info(path, fail = FALSE, follow = FALSE)$type
 }
 
