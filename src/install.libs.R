@@ -4,6 +4,9 @@ if (WINDOWS) {
   if (!file.copy("windows-retained-file.exe", dest, overwrite = TRUE)) {
     stop("Could not install the Windows retained-file check")
   }
+  if (unlink("windows-retained-file.exe") != 0L) {
+    stop("Could not clean the generated Windows retained-file check")
+  }
 } else {
   dest <- file.path(R_PACKAGE_DIR, paste0("exec", R_ARCH))
   dir.create(dest, recursive = TRUE, showWarnings = FALSE)
