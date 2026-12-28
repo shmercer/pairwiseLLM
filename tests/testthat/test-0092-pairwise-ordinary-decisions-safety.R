@@ -49,6 +49,17 @@ test_that("the installed managed example reopens its export and reuses the origi
     destination = cut$provenance$destination)
   expect_identical(recovered$provenance$handoff_sha256, digest)
   expect_identical(recovered$scientific, cut$scientific)
+  if (.Platform$OS.type == "unix") {
+    shared <- file.path(root, "shared-export")
+    expect_true(dir.create(shared))
+    expect_true(Sys.chmod(shared, "0775", use_umask = FALSE))
+    refused <- expect_error(publish_pairwise_decisions_result_cut(reference = reference, destination = shared),
+                            class = "pairwisellm_backend_command_error")
+    expect_identical(refused$category, "validation")
+    expect_match(conditionMessage(refused), "Keep the original run and receipt", fixed = TRUE)
+    expect_equal(as.integer(file.info(shared)$mode), as.integer(as.octmode("0775")))
+    expect_length(list.files(shared, all.files = TRUE, no.. = TRUE), 0L)
+  }
   wrong <- file.path(root, "wrong-handoff")
   publish_pairwise_decisions_result_cut(reference = other_ref, destination = wrong)
   expect_error(recover_pairwise_decisions_result_cut(reference = reference, destination = wrong))
