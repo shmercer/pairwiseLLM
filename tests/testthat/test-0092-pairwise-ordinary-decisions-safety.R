@@ -26,7 +26,10 @@ test_that("the installed managed example reopens its export and reuses the origi
   executable <- Sys.getenv("PACKAGE_E_MANAGED_TEST_CONSOLE")
   skip_if(!nzchar(executable), "Use the exact installed managed console.")
   withr::local_options(list(pairwisellm.backend = executable))
-  root <- withr::local_tempdir(tmpdir = path.expand("~"))
+  # The mock uses a standalone managed store under a private test parent.
+  root <- tempfile(tmpdir = path.expand("~"))
+  stopifnot(dir.create(root, mode = "0700"))
+  withr::defer(unlink(root, recursive = TRUE))
   folder <- file.path(root, "study")
   example <- new.env()
   sys.source(system.file("examples", "study-handoff", "synthetic-study.R", package = "pairwiseLLM",
