@@ -48,10 +48,25 @@ test_that("the installed managed example reopens its export and reuses the origi
   second <- run_pairwise_decisions(input$spec, "other-study", store, other_ref, progress = FALSE)
   expect_identical(second$run_status, "completed")
   expect_false(identical(second$reference$source_manifest_sha256, cut$provenance$source_manifest_sha256))
+  # The example moves the detached handoff into its archive. Its saved
+  # digest verifies those bytes, but the new path has no publication binding.
+  unbound <- expect_error(recover_pairwise_decisions_result_cut(reference = reference,
+    destination = cut$provenance$destination), class = "pairwisellm_backend_command_error")
+  expect_identical(unbound$category, "not_found")
   recovered <- recover_pairwise_decisions_result_cut(reference = reference,
-    destination = cut$provenance$destination)
+    destination = cut$provenance$destination, handoff_sha256 = digest)
   expect_identical(recovered$provenance$handoff_sha256, digest)
   expect_identical(recovered$scientific, cut$scientific)
+  usage <- pairwise_request_usage(cut)
+  expect_equal(nrow(usage), 8L)
+  expect_false(anyDuplicated(usage$attempt_id) > 0L)
+  expect_identical(pairwise_request_usage(recovered), usage)
+  reserved <- file.path(root, "reserved")
+  published <- publish_pairwise_decisions_result_cut(reference = reference, destination = reserved)
+  bound <- recover_pairwise_decisions_result_cut(reference = reference, destination = reserved)
+  expect_identical(bound$provenance$handoff_sha256, published$provenance$handoff_sha256)
+  expect_identical(bound$scientific, cut$scientific)
+  expect_identical(pairwise_request_usage(bound), usage)
   if (.Platform$OS.type == "unix") {
     shared <- file.path(root, "shared-export")
     expect_true(dir.create(shared))
