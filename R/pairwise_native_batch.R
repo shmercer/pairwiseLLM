@@ -55,8 +55,8 @@
 #'   to request progress in scripts or `FALSE` for quiet operation.
 #' @param original_job_offset Optional study Batch job ordinal for the next
 #'   status page. Use the cursor from the previous response's capacity summary.
-#' @param backend_pin Omit for automatic discovery of the shared study Batch
-#'   wheel, or explicitly select it with `"comparative_study_batch"`.
+#' @param backend_pin Omit to use the current verified backend for new managed
+#'   Batch runs. Saved runs keep their original backend.
 #'   For earlier routes, use `"openai_comparative_ordinary"` to prepare a
 #'   single-shard Linux OpenAI Responses run for `"gpt-6-luna"` or
 #'   `"gpt-6.1-terra"`. Use `"anthropic_comparative_ordinary"` for one
@@ -225,12 +225,9 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   location <- pairwise_study_location(store, NULL, run_id, mode = "batch")
   run_id <- location$run_id
   store <- location$store
-  project <- if (automatic || identical(role, pairwise_study_batch_role)) {
-    checked_project_backend <- pairwise_study_batch_backend(executable, read_backend_pin(), probe = TRUE)
-    if (!is.null(checked_project_backend)) {
-      pairwise_project_location(store, checked_project_backend$backend, TRUE)
-    }
-  }
+  project <- pairwise_project_location(store, executable, TRUE,
+    allow_new = automatic || identical(role, pairwise_study_batch_role),
+    require_managed = identical(role, pairwise_study_batch_role))
   if (!is.null(project)) store <- project$location$workspace
   if (named || !is.null(project)) {
     lock <- pairwise_preparation_lock(store)
@@ -242,10 +239,12 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
                   queue_input_tokens, queue_utilization_percent, batch_capacity, automatic_retry)
   fingerprint <- pairwise_study_fingerprint(wire, options)
   proof <- file.path(store, "pairwise-batch-study.json")
-  reused_storage <- !is.null(project) && pairwise_recover_unstarted_batch(store, project$backend)
+  reused_storage <- !is.null(project) && !isTRUE(project$existing_only) &&
+    pairwise_recover_unstarted_batch(store, project$backend)
   if (dir.exists(store) && !reused_storage) {
     pairwise_match_study(proof, fingerprint)
-    ref <- if (!is.null(project) && !file.exists(file.path(store, "pairwise-batch.json"))) {
+    ref <- if (!is.null(project) && !isTRUE(project$existing_only) &&
+               !file.exists(file.path(store, "pairwise-batch.json"))) {
       pairwise_recover_study_batch(store, executable, restart_preparation = TRUE)
     } else pairwise_verify_native_batch_reference(store, executable)
     if (!is.null(location$explicit_id) && !identical(ref$run_id, location$explicit_id)) {
@@ -369,8 +368,14 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
     pairwisellm_backend(executable)
   }
   store <- pairwise_path(store, "store")
-  if (!reused_storage && !dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
-    pairwise_config_error("store", "supply a new directory in an existing parent")
+  if (!reused_storage) {
+    if (is.null(project)) {
+      if (!is.null(backend$managed)) pairwise_managed_upgrade()
+      pairwise_claim_ordinary_stage(store, backend)
+    } else if (isTRUE(project$existing_only) ||
+               !dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
+      pairwise_config_error("store", "reopen the original or supply a new directory in an existing parent")
+    }
   }
   store <- pairwise_base_dir(store)
   if (!is.null(backend$managed) && !reused_storage) pairwise_initialize_managed_store(backend, store)

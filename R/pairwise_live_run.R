@@ -53,17 +53,11 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
       !pairwise_string(wire$execution$mode) || !wire$execution$mode %in% c("live", "bulk_live")) {
     pairwise_config_error("spec", "use a supported V3 generative live route")
   }
-  backend <- pairwise_original_live_backend(executable, execution_deadline = deadline)
-  if (identical(wire$execution$cache_policy, "explicit") &&
-      !pairwise_ordinary_cache_feature(wire$provider, "live") %in%
-        pairwise_ordinary_backend_features(backend, deadline)) {
-    pairwise_config_error("spec", "the installed backend cannot execute this explicit-cache live route")
-  }
   if (!is.null(report)) report("Preparing the original comparison run")
   named <- !is.null(store) || !is.null(reference)
   if (!is.null(reference)) {
     saved <- pairwise_locate_project_reference(pairwise_path(reference, "reference"),
-                                               backend$executable, preparing = TRUE,
+                                               executable, preparing = TRUE,
                                                deadline = deadline)
     if (!is.null(saved)) {
       if (!is.null(store) && !identical(pairwise_saved_run_real_path(store),
@@ -74,9 +68,9 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     }
   }
   public <- pairwise_study_location(store, reference, run_id, mode = "live", create = FALSE,
-                                   executable = backend$executable)
+                                   executable = executable)
   project <- if (!file.exists(public$reference) || dir.exists(file.path(public$store, ".judgmentllm-project-v1"))) {
-    pairwise_project_location(public$store, backend, TRUE, public$reference, deadline)
+    pairwise_project_location(public$store, executable, TRUE, public$reference, deadline)
   }
   if (is.null(project)) {
     location <- pairwise_study_location(public$store, public$reference, public$run_id, mode = "live")
@@ -106,7 +100,8 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     backend <- pairwise_original_live_backend(executable, intent, deadline)
     status <- tryCatch(pairwise_original_live_status(intent, backend, deadline, report),
       pairwisellm_backend_command_error = function(e) {
-        if (is.null(project) || !is.null(pairwise_original_live_seal(intent)) ||
+        if (is.null(project) || isTRUE(project$existing_only) ||
+            !is.null(pairwise_original_live_seal(intent)) ||
             !identical(e$category, "not_found")) stop(e)
         config <- paste0(intent$reference, ".config.json")
         if (!identical(pairwise_decisions_file_sha(config), intent$configuration_file_sha256)) {
@@ -124,6 +119,15 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
   }
   if (pairwise_decisions_record_exists(paste0(reference, ".seal.json"))) {
     pairwise_config_error("reference", "choose a new file in its original local directory")
+  }
+  if (is.null(project) || isTRUE(project$existing_only)) {
+    pairwise_config_error("store", "reopen the existing comparison using its saved reference")
+  }
+  backend <- pairwise_original_live_backend(project$backend$executable, execution_deadline = deadline)
+  if (identical(wire$execution$cache_policy, "explicit") &&
+      !pairwise_ordinary_cache_feature(wire$provider, "live") %in%
+        pairwise_ordinary_backend_features(backend, deadline)) {
+    pairwise_config_error("spec", "the installed backend cannot execute this explicit-cache live route")
   }
   automatic_retry <- pairwise_value(automatic_retry, "logical", "automatic_retry")
   managed_retry <- "managed-generative-live-retry-v1" %in% backend$live_protocols
@@ -393,8 +397,10 @@ pairwise_original_live_diagnostic <- function(command, reply, status) {
 }
 
 pairwise_original_live_backend <- function(executable, intent = NULL, execution_deadline = NULL) {
-  backend <- pairwise_current_managed_backend(executable, payload = intent$backend_payload_sha256,
-                                               execution_deadline = execution_deadline)
+  backend <- if (is.null(intent)) {
+    pairwise_new_managed_backend(executable, execution_deadline = execution_deadline)
+  } else pairwise_current_managed_backend(executable, payload = intent$backend_payload_sha256,
+                                           execution_deadline = execution_deadline)
   process <- run_backend_process(backend$executable, "--capabilities",
                                  timeout = 5, max_output_bytes = 4096L,
                                  execution_deadline = execution_deadline)

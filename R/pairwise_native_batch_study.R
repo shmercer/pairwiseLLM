@@ -15,7 +15,9 @@ pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = N
   if (length(role) != 1L) pairwise_native_batch_error("the saved study Batch backend identity")
   if (is.null(ref)) {
     if (!pairwise_backend_explicit(executable)) {
-      executable <- pairwise_probe_current_managed_backend(executable, pin, execution_deadline)$executable
+      current <- tryCatch(pairwise_new_managed_backend(executable, pin, execution_deadline),
+                           pairwisellm_managed_backend_unavailable = function(e) NULL)
+      if (!is.null(current)) executable <- current$executable
     }
     executable <- find_backend_executable(executable)
     report <- probe_backend_identity(executable, execution_deadline = execution_deadline)
@@ -23,7 +25,9 @@ pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = N
     matches <- roles[vapply(pin[roles], function(candidate) {
       !is.null(candidate) && identical(report$data[["package_payload_sha256"]], candidate$package_payload_sha256)
     }, logical(1L))]
-    if (length(matches)) role <- matches[[1L]] else if (probe) return(NULL)
+    if (pairwise_managed_backend_role %in% matches) role <- pairwise_managed_backend_role
+    else if (length(matches) || !probe) pairwise_managed_upgrade()
+    else return(NULL)
   }
   pairwise_check_batch_backend_identity(executable, pin, role, "study-scale comparative Batch",
                                          execution_deadline = execution_deadline)

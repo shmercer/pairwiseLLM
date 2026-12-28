@@ -21,25 +21,42 @@ pairwise_project_call <- function(backend, command, store, extra = character(), 
 }
 
 pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, reference = NULL,
-                                      deadline = NULL) {
+                                      deadline = NULL, allow_new = TRUE, require_managed = TRUE) {
   store <- pairwise_path(store, "store")
+  existing_only <- FALSE
   has_marker <- dir.exists(file.path(store, ".judgmentllm-project-v1"))
   if (prepare) {
     if (!has_marker && any(vapply(file.path(store, c("authority.sqlite3", "registry.sqlite3")),
                                  function(path) file.exists(path) && !dir.exists(path), logical(1)))) {
       return(NULL)
     }
-    if (is.null(backend)) backend <- pairwise_current_managed_backend(execution_deadline = deadline)
-    if (!("private-project-storage-v1" %in% pairwise_ordinary_backend_features(backend, deadline))) {
-      if (has_marker) pairwise_project_registry_unavailable()
-      return(NULL)
-    }
+    executable <- if (is.list(backend)) backend$executable else backend
     pin <- read_backend_pin()[[pairwise_managed_backend_role]]
-    registry <- if (identical(backend$managed$package_payload_sha256, pin$package_payload_sha256)) backend else
-      pairwise_compatible_project_registry_backend(backend$executable, deadline, preparing = TRUE)
-    if (is.null(registry)) pairwise_project_registry_unavailable()
+    registry <- if (is.list(backend) && identical(backend$managed$package_payload_sha256,
+                                                  pin$package_payload_sha256)) backend else
+      pairwise_compatible_project_registry_backend(executable, deadline, preparing = TRUE)
     args <- if (!is.null(reference)) paste0("--reference=", reference)
-    location <- pairwise_project_call(registry, "project-reserve", store, args, deadline)
+    explicit <- pairwise_backend_explicit(executable)
+    current <- !is.null(registry) && (!explicit || identical(
+      registry$executable, find_backend_executable(executable)))
+    if (current && allow_new) {
+      backend <- registry
+      location <- pairwise_project_call(registry, "project-reserve", store, args, deadline)
+    } else {
+      existing_only <- TRUE
+      location <- if (!is.null(registry)) tryCatch(
+        pairwise_project_call(registry, "project-reserve", store, c(args, "--existing-only"), deadline),
+        pairwisellm_project_storage_error = function(e) {
+          if (!identical(e$code, "project_no_saved_original")) stop(e)
+          NULL
+        }
+      ) else if (has_marker) {
+        registry <- pairwise_compatible_project_registry_backend(executable, deadline)
+        if (is.null(registry)) pairwise_project_registry_unavailable()
+        pairwise_project_call(registry, "project-find", store, deadline = deadline)$location
+      }
+      if (is.null(location) && allow_new && require_managed) pairwise_managed_upgrade()
+    }
   } else {
     executable <- if (is.list(backend)) backend$executable else backend
     registry <- pairwise_compatible_project_registry_backend(executable, deadline)
@@ -55,11 +72,56 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
     pairwise_config_error("store", "the saved project run location could not be verified")
   }
   location <- pairwise_project_paths(location)
-  list(location = location, backend = backend, registry = registry)
+  list(location = location, backend = backend, registry = registry,
+       existing_only = existing_only)
+}
+
+pairwise_claim_ordinary_stage <- function(store, backend) {
+  registry <- pairwise_compatible_project_registry_backend(backend$executable, preparing = TRUE)
+  if (!is.null(registry)) {
+    claim <- pairwise_project_call(registry, "project-claim-ordinary", store)
+    if (!identical(pairwise_base_dir(claim$store), pairwise_base_dir(store))) {
+      pairwise_project_registry_unavailable()
+    }
+    return(invisible(NULL))
+  }
+  if (pairwise_may_have_project_profile()) pairwise_project_registry_unavailable()
+  if (!dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
+    pairwise_config_error("store", "supply a new directory in an existing parent")
+  }
+  draft <- tempfile(".pairwise-ordinary-", tmpdir = store)
+  on.exit(unlink(pairwise_os_path(draft)), add = TRUE)
+  claim <- file.path(store, ".judgmentllm-ordinary-claim-v1")
+  if (!file.create(pairwise_os_path(draft)) ||
+      !suppressWarnings(file.link(pairwise_os_path(draft), pairwise_os_path(claim)))) {
+    pairwise_config_error("store", "the selected directory could not safely claim the ordinary run")
+  }
+  if (pairwise_may_have_project_profile()) pairwise_project_registry_unavailable()
+}
+
+pairwise_may_have_project_profile <- function() {
+  base <- if (.Platform$OS.type == "windows") {
+    powershell <- file.path(Sys.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    result <- tryCatch(processx::run(powershell,
+      c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+        "[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)"),
+      timeout = 5000L, error_on_status = FALSE), error = function(e) NULL)
+    if (is.null(result) || result$status != 0L) return(TRUE)
+    trimws(result$stdout)
+  } else {
+    account <- Sys.info()[["effective_user"]]
+    if (!pairwise_string(account) || !nzchar(account)) return(TRUE)
+    path.expand(paste0("~", account))
+  }
+  if (!pairwise_string(base) || !fs::is_absolute_path(base) || !dir.exists(base) ||
+      file.access(base, 4L) != 0L || (.Platform$OS.type == "unix" && file.access(base, 1L) != 0L)) {
+    return(TRUE)
+  }
+  !is.na(fs::file_info(file.path(base, ".judgmentllm-projects"), follow = FALSE, fail = FALSE)$type)
 }
 
 pairwise_publish_project <- function(project, catalog, run_id, deadline = NULL) {
-  if (!is.null(project)) {
+  if (!is.null(project) && !isTRUE(project$existing_only)) {
     pairwise_project_call(project$registry, "project-publish", project$location$project,
       c(paste0("--catalog=", catalog), paste0("--original-run=", run_id)), deadline)
   }

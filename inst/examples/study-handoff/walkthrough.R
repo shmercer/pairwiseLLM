@@ -55,7 +55,7 @@ if (identical(preview$data$availability, "exact")) {
   print(preview$data$requests[[1L]]$body)
 }
 prepared <- prepare_pairwise_batch(spec, schedule, run_id = "writing-study",
-  store = file.path(study_dir, "batch"), backend_pin = "gemini_comparative_batch_stream")
+  store = file.path(study_dir, "batch"))
 saveRDS(list(reference = prepared$reference, schedule = schedule), file.path(study_dir, "study.rds"))
 print(pairwise_batch_status(prepared$reference)$data$batch)
 

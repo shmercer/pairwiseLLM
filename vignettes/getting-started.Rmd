@@ -397,6 +397,10 @@ small submission demonstration as an adequate design for all 20 samples.
 
 ## Choose the next workflow
 
+For new managed comparisons, use the current verified JudgmentLLM backend.
+Keep the installation recorded with an earlier reference available to reopen
+that original.
+
 | Your goal | Guide or function |
 | --- | --- |
 | More control over data and judging instructions | [Data and prompts](data-and-prompts.html) |

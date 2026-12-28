@@ -113,21 +113,37 @@ prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
     return(pairwise_prepare_decisions_data(config, run_id, store, reference, executable,
                                            progress, deadline))
   }
-  candidate <- tryCatch(pairwise_current_managed_backend(executable, execution_deadline = deadline),
-                        error = function(e) NULL)
-  project <- if (!is.null(candidate) && !is.null(store) && !is.null(reference)) {
-    pairwise_project_location(store, candidate, TRUE, reference, deadline)
+  if (!is.null(reference)) reference <- pairwise_path(reference, "reference")
+  if (is.null(store) && !is.null(reference)) {
+    saved <- pairwise_locate_project_reference(reference, executable, preparing = TRUE,
+                                               deadline = deadline)
+    store <- if (!is.null(saved)) saved$project else if (pairwise_decisions_record_exists(reference)) {
+      pairwise_decisions_read_run_ref(reference)$store
+    } else if (pairwise_decisions_record_exists(paste0(reference, ".prepare.json"))) {
+      pairwise_decisions_read_preparation_intent(paste0(reference, ".prepare.json"))$store
+    } else paste0(reference, ".store")
   }
+  store <- pairwise_study_location(store, NULL, run_id, mode = "batch", create = FALSE)$store
+  reference <- reference %||% paste0(store, ".decisions.json")
+  project <- pairwise_project_location(store, executable, TRUE, reference, deadline)
   if (!is.null(project)) {
     return(pairwise_prepare_decisions_files(config, run_id, schedule_file, reference,
-                                           project, provider, progress, deadline))
+                                           project, provider, progress, deadline, executable))
   }
-  pairwise_prepare_bound_decisions(config, run_id, store, schedule_file, reference,
-                                   executable, provider, progress, deadline)
+  saved <- if (pairwise_decisions_record_exists(reference)) {
+    pairwise_decisions_read_run_ref(reference)
+  } else if (pairwise_decisions_record_exists(paste0(reference, ".prepare.json"))) {
+    pairwise_decisions_read_preparation_intent(paste0(reference, ".prepare.json"))
+  }
+  if (is.null(saved) || !identical(saved$store, pairwise_base_dir(store)) ||
+      (!is.null(run_id) && !identical(saved$run_id, run_id))) {
+    pairwise_config_error("reference", "use the saved reference for this original comparison")
+  }
+  recover_pairwise_decisions_preparation(reference, executable)
 }
 
 pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, reference,
-                                              project, provider, progress, deadline) {
+                                              project, provider, progress, deadline, executable = NULL) {
   workspace <- project$location$workspace
   local_reference <- paste0(workspace, ".decisions.json")
   lock <- pairwise_preparation_lock(local_reference, deadline)
@@ -153,6 +169,10 @@ pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, refe
     pairwise_config_error("pair_presentations", "supply the presentation source bound to the saved schedule")
   }
   proof <- paste0(local_reference, ".study.json")
+  if (isTRUE(project$existing_only) &&
+      (!file.exists(proof) || !file.exists(local_reference) || !dir.exists(workspace))) {
+    pairwise_decisions_run_error("the saved original reference and preparation")
+  }
   authored_presentation <- wire$pair_presentations
   wire$pair_presentations <- NULL
   staged <- pairwise_snapshot_project_sources(wire, workspace, retain = !file.exists(proof))
@@ -180,6 +200,7 @@ pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, refe
   fingerprint <- pairwise_study_fingerprint(staged, list(run_id, checked$sha256, schedule_sha))
   if (file.exists(proof)) pairwise_match_study(proof, fingerprint)
   if (!file.exists(presentation)) {
+    if (isTRUE(project$existing_only)) pairwise_decisions_run_error("the saved presentation source")
     pairwise_write_file(presentation, function(connection) writeBin(source_bytes, connection))
   }
   if (!identical(pairwise_decisions_file_sha(presentation), source_sha)) {
@@ -203,12 +224,12 @@ pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, refe
       !identical(pairwise_decisions_file_sha(local_schedule), schedule_sha)) {
     pairwise_config_error("schedule_file", "the saved original schedule could not be verified")
   }
-  executable <- project$backend$executable
   if (file.exists(local_reference) || file.exists(paste0(local_reference, ".prepare.json"))) {
     prepared <- recover_pairwise_decisions_preparation(local_reference, executable)
   } else {
+    if (isTRUE(project$existing_only)) pairwise_decisions_run_error("the saved original reference")
     prepared <- pairwise_prepare_bound_decisions(local_config, run_id, workspace, local_schedule,
-      local_reference, executable, provider, progress, deadline)
+      local_reference, project$backend$executable, provider, progress, deadline)
   }
   pairwise_publish_project(project, workspace, run_id, deadline)
   prepared$saved_reference <- local_reference
@@ -228,40 +249,19 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
   checked_config <- pairwise_decisions_prepare_config(config, provider)
   config_sha256 <- checked_config$sha256
   pin <- read_backend_pin()
-  jev <- identical(provider, "typesafe")
-  if (!pairwise_backend_explicit(executable)) {
-    executable <- pairwise_probe_current_managed_backend(executable, pin, deadline)$executable
-  }
-  selected <- find_backend_executable(executable)
-  identity <- probe_backend_identity(selected, execution_deadline = deadline)$data
-  managed_pins <- pin[intersect(pairwise_current_managed_roles, names(pin))]
-  matches <- vapply(managed_pins, function(record) {
-    identical(identity$package_payload_sha256, record$package_payload_sha256)
-  }, logical(1L))
-  managed_pin <- if (any(matches)) managed_pins[[which(matches)[[1L]]]]
-  managed <- !is.null(managed_pin)
+  selected <- pairwise_new_managed_backend(executable, pin, deadline)$executable
+  managed_pin <- pin[[pairwise_managed_backend_role]]
   luna_choice <- identical(provider, "openai") && checked_config$single
   if (luna_choice && !identical(managed_pin$bound_luna_choice_version, 1L)) {
     pairwise_config_error("executable", "independent OpenAI Luna Choice requires a JudgmentLLM build that supports this mode")
   }
-  if (jev && !managed && is.null(pin[["jev_comparative_decisions_bound"]])) {
-    pairwise_config_error("provider", "bound Jev requires a reviewed installed backend in the compatibility record")
-  }
-  if (jev && !managed) pairwise_decisions_cut_linux("provider")
-  gemini_role <- if (identical(provider, "gemini")) {
-    if (checked_config$single) {
-      "gemini_comparative_decisions_independent"
-    } else "gemini_comparative_decisions_live"
-  }
   reference <- pairwise_path(reference, "reference")
-  intent <- list(kind = "pairwise_grouped_decisions_preparation", schema_version = if (managed) 4L else if (jev) 3L else 2L,
-    backend = if (managed) managed_pin else switch(provider, typesafe = pin$jev_comparative_decisions_bound,
-                     gemini = pin[[gemini_role]], openai = pin$backend),
+  intent <- list(kind = "pairwise_grouped_decisions_preparation", schema_version = 4L,
+    backend = managed_pin, provider = provider,
     run_id = pairwise_value(run_id, "id", "run_id"),
     store = pairwise_base_dir(store), config = config,
     config_sha256 = config_sha256,
     schedule_file = pairwise_path(schedule_file, "schedule_file"))
-  if (managed || jev) intent$provider <- provider
   intent$schedule_sha256 <- pairwise_decisions_file_sha(intent$schedule_file)
   pairwise_grouped_decisions_schedule(pairwise_read_decisions_schedule(intent$schedule_file))
   backend <- pairwise_decisions_run_backend(intent, selected, deadline)
@@ -270,7 +270,7 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
     pairwise_decisions_run_error("a new reference and preparation intent path")
   }
   pairwise_decisions_require_no_start(intent)
-  if (managed) pairwise_prepare_managed_decisions_store(backend, intent$store, deadline)
+  pairwise_prepare_managed_decisions_store(backend, intent$store, deadline)
   binding_args <- pairwise_decisions_prepare_binding_args(backend, intent, provider, deadline)
   identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"),
                                             execution_deadline = deadline)
@@ -286,7 +286,7 @@ pairwise_prepare_bound_decisions <- function(config, run_id, store, schedule_fil
   pairwise_check_execution_deadline(deadline)
   pairwise_write_decisions_record(intent_path, intent)
   if (!is.null(report)) report("Preparing and sealing the original run")
-  seal <- pairwise_decisions_seal_saved_intent(backend, intent, binding_args, managed, report, deadline)
+  seal <- pairwise_decisions_seal_saved_intent(backend, intent, binding_args, TRUE, report, deadline)
   if ((!identical(provider, "openai") || luna_choice) &&
       !identical(seal, pairwise_decisions_original_preparation_seal(intent, backend, deadline))) {
     pairwise_decisions_run_error("the original preparation proof")
@@ -383,10 +383,8 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
   public_reference <- reference
   project <- NULL
   if (!is.null(store) && (!file.exists(reference) || dir.exists(file.path(store, ".judgmentllm-project-v1")))) {
-    backend <- pairwise_current_managed_backend(executable, execution_deadline = deadline)
-    project <- pairwise_project_location(store, backend, TRUE, reference, deadline)
+    project <- pairwise_project_location(store, executable, TRUE, reference, deadline)
     if (!is.null(project)) {
-      executable <- backend$executable
       store <- project$location$workspace
       reference <- paste0(store, ".decisions.json")
       lock <- pairwise_preparation_lock(reference, deadline)
@@ -419,7 +417,10 @@ pairwise_prepare_decisions_data <- function(spec, run_id, store, reference, exec
       return(prepared)
     }
   }
-  executable <- pairwise_current_managed_backend(executable, execution_deadline = deadline)$executable
+  if (is.null(project) || isTRUE(project$existing_only)) {
+    pairwise_config_error("reference", "use the saved reference for this original comparison")
+  }
+  executable <- project$backend$executable
   pairwise_check_execution_deadline(deadline)
   if (is.null(reference)) {
     home <- pairwise_decisions_data_directory()
@@ -574,7 +575,8 @@ recover_pairwise_decisions_preparation <- function(reference, executable = NULL)
   pairwise_decisions_require_no_start(intent)
   seal <- tryCatch(pairwise_decisions_original_preparation_seal(intent, backend),
     pairwisellm_backend_command_error = function(e) {
-      if (!identical(intent$schema_version, 4L) || !identical(e$category, "not_found")) stop(e)
+      if (!identical(intent$schema_version, 4L) || !identical(e$category, "not_found") ||
+          !identical(intent$backend, read_backend_pin()[[pairwise_managed_backend_role]])) stop(e)
       binding <- pairwise_decisions_prepare_binding_args(backend, intent, intent$provider)
       pairwise_decisions_seal_saved_intent(backend, intent, binding, managed = TRUE)
       pairwise_decisions_original_preparation_seal(intent, backend)

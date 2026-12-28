@@ -18,7 +18,7 @@ prompt <- c("Compare proposals for extending library hours.", "{{ criterion }}",
             "{{ output_instructions }}", "{{ first_response }}", "{{ second_response }}")
 
 # 1. Prepare locally. Run once for a new study directory.
-prepare_study <- function(..., backend_pin = "anthropic_comparative_partitioned_retry") {
+prepare_study <- function(...) {
   if (!dir.create(study_dir, mode = "0700", showWarnings = FALSE))
     stop("Choose a new study directory in an existing private workspace.")
   folder <- normalizePath(study_dir)
@@ -48,14 +48,15 @@ prepare_study <- function(..., backend_pin = "anthropic_comparative_partitioned_
   saveRDS(preview, file.path(folder, "preview.rds"))
   prepared <- prepare_pairwise_batch(spec, schedule, "comparative-study",
                                      file.path(folder, "store"),
-                                     backend_pin = backend_pin, ...)
+                                     ...)
   original_job_count <- prepared$data$batch$jobs
   if (!is.vector(original_job_count, mode = "numeric") || length(original_job_count) != 1L ||
       !is.finite(original_job_count) || original_job_count < 1L ||
       original_job_count != floor(original_job_count)) {
     stop("Preparation did not report a valid original job count.")
   }
-  save_study_file(list(reference = prepared$reference, schedule = schedule, backend_pin = backend_pin,
+  save_study_file(list(reference = prepared$reference, schedule = schedule,
+                       backend_pin = list(...)[["backend_pin"]],
                        original_job_count = original_job_count), "preparation.rds")
   print(prepared$data$batch)
   invisible(preview)

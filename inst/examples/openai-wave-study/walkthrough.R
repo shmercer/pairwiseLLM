@@ -64,7 +64,7 @@ save_study_file <- function(object, name) {
   if (!file.rename(temporary, path)) stop("Could not save ", path)
 }
 
-prepare_study <- function(backend_pin = "openai_comparative_partitioned_retry") {
+prepare_study <- function(...) {
   root <- path.expand(study_dir)
   if (!dir.exists(root)) dir.create(root, recursive = TRUE, mode = "0700")
   root <- normalizePath(root, mustWork = TRUE)
@@ -97,8 +97,7 @@ prepare_study <- function(backend_pin = "openai_comparative_partitioned_retry") 
     execution = pairwise_execution(mode = "batch_native", grouping = "independent",
                                    explanations = FALSE, cache_policy = "off"),
     capture = "full", allow_ties = FALSE, base_dir = root)
-  prepared <- prepare_pairwise_batch(spec, schedule, "invented-bus-stop", f("store"),
-                                    backend_pin = backend_pin)
+  prepared <- prepare_pairwise_batch(spec, schedule, "invented-bus-stop", f("store"), ...)
   save_study_file(list(reference = prepared$reference, schedule = schedule), "preparation.rds")
   study_status()
 }

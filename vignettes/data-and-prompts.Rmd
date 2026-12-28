@@ -128,16 +128,15 @@ spec <- pairwise_spec(
 ```
 
 These steps write local files and check the configuration in R. For offline
-Batch preparation, run the next block yourself with a compatible JudgmentLLM
-installation for ordinary Anthropic Batch. See `?pairwisellm_backend` for how
+Batch preparation, run the next block yourself with the current JudgmentLLM
+installation. See `?pairwisellm_backend` for how
 pairwiseLLM finds that installation and `?prepare_pairwise_batch` for supported
 settings. Preparation and local status need no provider credentials and make
 no provider requests.
 
 ```{r fixed-writing-prepare, eval=FALSE}
 prepared <- prepare_pairwise_batch(
-  spec, schedule, run_id = "courtyard-evidence", store = file.path(study_dir, "batch"),
-  backend_pin = "anthropic_comparative_ordinary"
+  spec, schedule, run_id = "courtyard-evidence", store = file.path(study_dir, "batch")
 )
 saveRDS(list(reference = prepared$reference, schedule = schedule),
         file.path(study_dir, "study.rds"))

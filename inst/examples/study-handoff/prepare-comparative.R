@@ -18,10 +18,9 @@ if (!identical(names(essays), c("essay_id", "essay")) || nrow(essays) != 2L ||
 criteria <- args[[2L]]
 template <- args[[3L]]
 trait_id <- args[[4L]]
-role <- "gemini_comparative_batch_stream"
 setup <- check_setup(provider = "gemini", details = TRUE, quiet = FALSE)
-if (!identical(setup$build$status, "verified") || !role %in% setup$build$roles) {
-  stop("Select the reviewed streamed Gemini Batch console. See ?pairwisellm_backend.",
+if (!identical(setup$build$status, "verified")) {
+  stop("Install the current JudgmentLLM backend with pairwiseLLM::install_backend().",
        call. = FALSE)
 }
 
@@ -72,8 +71,7 @@ saveRDS(preview, file.path(out, "preview.rds"))
 writeLines(preview$data$requests[[1L]]$prompt_text, file.path(out, "preview-reversed.txt"))
 
 prepared <- prepare_pairwise_batch(
-  spec, schedule, run_id = "synthetic-comparative", store = file.path(out, "batch-store"),
-  backend_pin = role
+  spec, schedule, run_id = "synthetic-comparative", store = file.path(out, "batch-store")
 )
 saveRDS(list(reference = prepared$reference, schedule = schedule),
         file.path(out, "preparation.rds"))

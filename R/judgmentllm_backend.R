@@ -52,6 +52,25 @@ pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(
   }, preferred)
 }
 
+pairwise_managed_upgrade <- function() {
+  stop(errorCondition(paste(
+    "New managed comparisons require the current JudgmentLLM backend.",
+    "Run pairwiseLLM::install_backend() and remove or update any older explicit executable selection."
+  ), class = "pairwisellm_managed_backend_unavailable"))
+}
+
+pairwise_new_managed_backend <- function(executable, pin = read_backend_pin(),
+                                         execution_deadline = NULL) {
+  tryCatch(pairwise_discover_managed_backend(executable, function(path) {
+    pairwise_check_backend_identity(path, pin, pairwise_managed_backend_role,
+      "managed preparation", "pairwisellm_managed_backend",
+      execution_deadline = execution_deadline)$backend
+  }), error = function(e) {
+    if (inherits(e, "pairwisellm_execution_deadline")) stop(e)
+    pairwise_managed_upgrade()
+  })
+}
+
 pairwise_probe_current_managed_backend <- function(executable, pin, execution_deadline = NULL) {
   backend <- tryCatch(pairwise_current_managed_backend(executable, pin, execution_deadline = execution_deadline),
     pairwisellm_backend_not_found = function(e) NULL,

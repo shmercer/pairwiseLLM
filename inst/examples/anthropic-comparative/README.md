@@ -22,13 +22,13 @@ retry inspection and selection, and reporting from saved results run offline.
 ```r
 system.file("examples", "anthropic-comparative", package = "pairwiseLLM")
 source("study.R")
-preview <- prepare_study(backend_pin = "anthropic_comparative_retry_wait")
+preview <- prepare_study()
 preview
 study_status()$batch
 ```
 
-For the separate larger-input option, use the preparation step at the end of
-this guide.
+For a larger input, use the current backend with the job limits supported by
+your provider. The notes at the end apply to historical runs.
 
 Inspect the saved inputs, `preview.rds`, and the prepared job plan. The accepted
 job count should be zero. Assess the number of comparisons, provider pricing,
@@ -180,19 +180,9 @@ since the final snapshot already includes original attempts.
 
 ## Larger Anthropic Batch inputs on Pop!_OS
 
-For a new full-capture study that needs the larger encoded job-input envelope
-above 4 MiB and up to 32 MiB per job, use the reviewed
-[JudgmentLLM #276 wheel](https://github.com/shmercer/judgmentLLM/pull/276).
-Use the same example files with your larger inputs and a new study directory.
-Use this preparation in place of the short example's #273 preparation.
-
-```r
-source("study.R")
-preview <- prepare_study(backend_pin = "anthropic_comparative_large_input_retry")
-preview
-study_status()$batch
-```
-
+For an existing run prepared with the
+[JudgmentLLM #276 wheel](https://github.com/shmercer/judgmentLLM/pull/276),
+open its saved preparation and keep that build available.
 Follow the original settlement and offline selection steps above. For #276,
 use `retry_study()` with no arguments for both dispatch and restart, and
 `collect_study()` for accepted retry work.

@@ -87,8 +87,8 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
-\item{backend_pin}{Omit for automatic discovery of the shared study Batch
-wheel, or explicitly select it with \code{"comparative_study_batch"}.
+\item{backend_pin}{Omit to use the current verified backend for new managed
+Batch runs. Saved runs keep their original backend.
 For earlier routes, use \code{"openai_comparative_ordinary"} to prepare a
 single-shard Linux OpenAI Responses run for \code{"gpt-6-luna"} or
 \code{"gpt-6.1-terra"}. Use \code{"anthropic_comparative_ordinary"} for one
