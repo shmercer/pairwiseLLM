@@ -126,7 +126,9 @@ pairwise_recover_study_batch <- function(store, executable, deadline = NULL,
   checked <- pairwise_study_batch_backend(backend$executable, read_backend_pin(),
                                           execution_deadline = deadline)
   args <- pairwise_native_batch_args(original)
-  can_restart <- restart_preparation && is.list(original$prepare_options) &&
+  can_restart <- restart_preparation &&
+    identical(checked$pin, read_backend_pin()[[pairwise_managed_backend_role]]) &&
+    is.list(original$prepare_options) &&
     is.null(names(original$prepare_options)) &&
     all(vapply(original$prepare_options, function(option) {
       pairwise_string(option) && grepl(

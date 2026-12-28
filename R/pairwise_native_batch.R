@@ -256,7 +256,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   pin <- read_backend_pin()
   study <- identical(role, pairwise_study_batch_role)
   if (automatic || study) {
-    study_backend <- pairwise_study_batch_backend(executable, pin, probe = !study)
+    study_backend <- pairwise_study_batch_backend(executable, pin, probe = !study, preparing = TRUE)
     study <- !is.null(study_backend)
   }
   features <- if (study) pairwise_ordinary_backend_features(study_backend$backend)

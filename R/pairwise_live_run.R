@@ -73,6 +73,7 @@ prepare_original_pairwise_live <- function(spec, run_id, store, reference, execu
     pairwise_project_location(public$store, executable, TRUE, public$reference, deadline)
   }
   if (is.null(project)) {
+    if (!dir.exists(public$store)) pairwise_original_live_error("original run location")
     location <- pairwise_study_location(public$store, public$reference, public$run_id, mode = "live")
   } else {
     workspace <- project$location$workspace

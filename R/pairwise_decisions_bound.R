@@ -113,6 +113,10 @@ prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
     return(pairwise_prepare_decisions_data(config, run_id, store, reference, executable,
                                            progress, deadline))
   }
+  require_backend_package("filelock", "1.0.2")
+  provider <- pairwise_value(provider %||% "openai", c("choice", "openai", "gemini", "typesafe"), "provider")
+  config <- pairwise_path(config, "config")
+  checked <- pairwise_decisions_prepare_config(config, provider)
   if (!is.null(reference)) reference <- pairwise_path(reference, "reference")
   if (is.null(store) && !is.null(reference)) {
     saved <- pairwise_locate_project_reference(reference, executable, preparing = TRUE,
@@ -128,7 +132,7 @@ prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
   project <- pairwise_project_location(store, executable, TRUE, reference, deadline)
   if (!is.null(project)) {
     return(pairwise_prepare_decisions_files(config, run_id, schedule_file, reference,
-                                           project, provider, progress, deadline, executable))
+                                           project, provider, progress, deadline, executable, checked))
   }
   saved <- if (pairwise_decisions_record_exists(reference)) {
     pairwise_decisions_read_run_ref(reference)
@@ -136,22 +140,22 @@ prepare_pairwise_decisions_run <- function(config, run_id = NULL, store = NULL,
     pairwise_decisions_read_preparation_intent(paste0(reference, ".prepare.json"))
   }
   if (is.null(saved) || !identical(saved$store, pairwise_base_dir(store)) ||
-      (!is.null(run_id) && !identical(saved$run_id, run_id))) {
+      (!is.null(run_id) && !identical(saved$run_id, run_id)) ||
+      !identical(pairwise_decisions_file_sha(config), saved$config_sha256) ||
+      !identical(pairwise_decisions_file_sha(schedule_file), saved$schedule_sha256)) {
     pairwise_config_error("reference", "use the saved reference for this original comparison")
   }
   recover_pairwise_decisions_preparation(reference, executable)
 }
 
 pairwise_prepare_decisions_files <- function(config, run_id, schedule_file, reference,
-                                              project, provider, progress, deadline, executable = NULL) {
+                                              project, provider, progress, deadline, executable, checked) {
   workspace <- project$location$workspace
   local_reference <- paste0(workspace, ".decisions.json")
   lock <- pairwise_preparation_lock(local_reference, deadline)
   on.exit(filelock::unlock(lock), add = TRUE)
-  config <- pairwise_path(config, "config")
   schedule_file <- pairwise_path(schedule_file, "schedule_file")
   run_id <- pairwise_value(run_id, "id", "run_id")
-  checked <- pairwise_decisions_prepare_config(config, provider %||% "openai")
   wire <- checked$document
   for (name in c("input", "pairs", "pair_presentations")) {
     value <- wire[[name]]

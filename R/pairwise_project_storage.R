@@ -76,24 +76,32 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
        existing_only = existing_only)
 }
 
-pairwise_claim_ordinary_stage <- function(store, backend) {
+pairwise_claim_ordinary_stage <- function(store, backend, existing = FALSE) {
   registry <- pairwise_compatible_project_registry_backend(backend$executable, preparing = TRUE)
   if (!is.null(registry)) {
-    claim <- pairwise_project_call(registry, "project-claim-ordinary", store)
+    claim <- pairwise_project_call(registry, "project-claim-ordinary", store,
+                                  if (existing) "--existing-store")
     if (!identical(pairwise_base_dir(claim$store), pairwise_base_dir(store))) {
       pairwise_project_registry_unavailable()
     }
     return(invisible(NULL))
   }
   if (pairwise_may_have_project_profile()) pairwise_project_registry_unavailable()
-  if (!dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
+  if (!existing && !dir.create(pairwise_os_path(store), mode = "0700", showWarnings = FALSE)) {
     pairwise_config_error("store", "supply a new directory in an existing parent")
+  }
+  claim <- file.path(store, ".judgmentllm-ordinary-claim-v1")
+  info <- fs::file_info(claim, follow = FALSE, fail = FALSE)
+  managed <- file.path(store, c("authority.lock", "authority-v1.json", "authority.sqlite3",
+                                ".judgmentllm-project-v1", "authority/authority.sqlite3"))
+  if (any(file.exists(managed)) || dir.exists(file.path(store, "registry.sqlite3")) ||
+      (!is.na(info$type) && !(isTRUE(info$type == "file") && isTRUE(info$size == 0)))) {
+    pairwise_config_error("store", "open the original saved run at this location")
   }
   draft <- tempfile(".pairwise-ordinary-", tmpdir = store)
   on.exit(unlink(pairwise_os_path(draft)), add = TRUE)
-  claim <- file.path(store, ".judgmentllm-ordinary-claim-v1")
-  if (!file.create(pairwise_os_path(draft)) ||
-      !suppressWarnings(file.link(pairwise_os_path(draft), pairwise_os_path(claim)))) {
+  if (is.na(info$type) && (!file.create(pairwise_os_path(draft)) ||
+      !suppressWarnings(file.link(pairwise_os_path(draft), pairwise_os_path(claim))))) {
     pairwise_config_error("store", "the selected directory could not safely claim the ordinary run")
   }
   if (pairwise_may_have_project_profile()) pairwise_project_registry_unavailable()
@@ -105,7 +113,7 @@ pairwise_may_have_project_profile <- function() {
     result <- tryCatch(processx::run(powershell,
       c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
         "[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)"),
-      timeout = 5000L, error_on_status = FALSE), error = function(e) NULL)
+      env = backend_process_env(), timeout = 5, error_on_status = FALSE), error = function(e) NULL)
     if (is.null(result) || result$status != 0L) return(TRUE)
     trimws(result$stdout)
   } else {
