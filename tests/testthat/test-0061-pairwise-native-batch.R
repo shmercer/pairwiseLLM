@@ -173,7 +173,7 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     views <- lapply(pairs$pair_uid[1:2], function(id) preview_pairwise(study$spec, id, executable)$data)
     commands <- character()
     prepared <- prepare_pairwise_batch(study$spec, pairs, run_id, store, executable)
-    expect_identical(commands, c("installed-identity --json", "--version",
+    expect_identical(commands, c("installed-identity --json", "installed-identity --json", "--version",
                                  if (anthropic) "installed-identity --json",
                                  "batch prepare", "batch crosswalk"))
     ref <- prepared$reference
@@ -206,7 +206,7 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     edited$generation$max_output_tokens <- 4096L
     expect_error(prepare_pairwise_batch(edited, pairs, run_id, store, executable),
                  "choose a new location", class = "pairwisellm_invalid_spec")
-    expect_length(commands, 0L)
+    expect_identical(commands, "installed-identity --json")
     expect_identical(p4_store_snapshot(store), before)
     receipt <- file.path(folder, "original.rds")
     saveRDS(list(pairs = pairs, reference = ref), receipt)
@@ -223,7 +223,8 @@ test_that("the pinned console seals each #39 criterion and prepares each present
     status <- pairwise_batch_status(original$reference, executable)
     expect_identical(status$data$source_manifest_sha256, ref$source_manifest_sha256)
     expect_identical(status, prepared)
-    expect_identical(commands, c("--version", "batch status", "batch crosswalk"))
+    expect_identical(commands, c("--version", "installed-identity --json", "--version",
+                                 "batch status", "batch crosswalk"))
     expect_identical(p4_store_snapshot(store), before)
 
     imported <- import_pairwise_batch_results(original$pairs, ref$run_id, ref$store,

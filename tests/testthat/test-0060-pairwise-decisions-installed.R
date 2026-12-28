@@ -713,7 +713,7 @@ test_that("bound grouped Decisions preserve single-use start and admission after
   # This historical reader cannot prepare the independent H route.
   prepares <- sum(commands == "runs prepare")
   expect_error(prepare("singleton", bad_config),
-               "independent OpenAI Luna Choice requires the reviewed Package H backend",
+               "independent OpenAI Luna Choice requires a JudgmentLLM build that supports this mode",
                class = "pairwisellm_invalid_spec")
   expect_identical(sum(commands == "runs prepare"), prepares)
   expect_false(file.exists(file.path(folder, "singleton.json.prepare.json")))
@@ -764,7 +764,7 @@ test_that("the outgoing V1 and V2 references and pre-proof intent retain their l
   old_v1 <- p3_fresh_recovery(folder, v1, executable, "run")
   old_v2 <- p3_fresh_recovery(folder, v2, executable)
   for (result in list(old_v1, old_v2)) {
-    expect_identical(result$commands, c("--version", "runs status", "results provenance"))
+    expect_identical(result$commands, c("--version", "--version", "runs status", "results provenance"))
     expect_identical(result$evidence$provenance$source_manifest_sha256, seal)
     expect_identical(result$evidence$pairs[names(bound$inputs$pairs)], bound$inputs$pairs)
     expect_length(result$evidence$occurrences, 12L)
@@ -776,7 +776,7 @@ test_that("the outgoing V1 and V2 references and pre-proof intent retain their l
   expect_equal(nrow(audit$model), 0L)
 
   diagnostic <- p3_fresh_recovery(folder, intent_only, executable)
-  expect_identical(diagnostic$commands, c("--version", "runs status"))
+  expect_identical(diagnostic$commands, c("--version", "--version", "runs status"))
   expect_identical(diagnostic$evidence$run_id, "002")
   expect_identical(diagnostic$evidence$store, store)
   expect_identical(diagnostic$evidence$run_status, "submitted")
@@ -847,7 +847,7 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   prepare <- function() prepare_pairwise_decisions_run(bound$config, run_id, store, schedule, ref, executable)
   recover <- function() recover_pairwise_decisions_preparation(ref, executable)
   expect_error(prepare(), class = "pairwisellm_decisions_prepare_response_lost")
-  expect_identical(commands, c("installed-identity --json", "--version",
+  expect_identical(commands, c("--version", "installed-identity --json", "installed-identity --json", "--version",
                                paste0("plan --config=", bound$config), "runs prepare-identity", "runs prepare"))
   expect_identical(original$status, 0L)
   reply <- jsonlite::parse_json(original$stdout)
@@ -871,8 +871,9 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   expect_identical(discovery$run_id, run_id)
   expect_identical(discovery$mode, "live")
   expect_identical(discovery$completed_tasks, 0)
-  expect_true(all(commands[-seq_len(before_discovery)] %in%
-    c("--version", "runs preparation-proof", "runs status")))
+  expect_identical(commands[-seq_len(before_discovery)],
+    c("--version", "installed-identity --json", "--version", "--version",
+      "runs preparation-proof", "runs status"))
   expect_false(file.exists(ref))
   expect_false(file.exists(receipts))
   schedule_bytes <- readBin(schedule, "raw", file.size(schedule))
@@ -999,7 +1000,8 @@ test_that("fresh R proves the lost preparation and publishes its complete origin
   unlink(c(bound$config, bound$inputs$responses, bound$saved$pair_presentations))
   before <- sha(intent_file)
   fresh <- p3_fresh_recovery(folder, ref, executable)
-  expect_identical(fresh$commands, c("--version", "runs preparation-proof", "runs status", "results provenance"))
+  expect_identical(fresh$commands, c("--version", "--version",
+                                    "runs preparation-proof", "runs status", "results provenance"))
   expect_true(file.exists(ref))
   expect_identical(sha(intent_file), before)
   recovered <- fresh$evidence
