@@ -234,7 +234,15 @@ find_backend_executable <- function(executable = NULL) {
     }
   } else {
     resolved <- resolve_backend_file(executable)
-    if (!is.null(resolved)) return(judgment_check_selected(resolved))
+    if (!is.null(resolved)) {
+      return(tryCatch(
+        judgment_check_selected(resolved),
+        error = function(e) stop(errorCondition(
+          "The selected JudgmentLLM installation failed verification. Run install_backend() and clear the old selection. Keep your saved runs.",
+          source = source, installation = TRUE, class = "pairwisellm_backend_not_found"
+        ))
+      ))
+    }
   }
 
   issue <- if (identical(source, "`PATH`")) judgment_install_problem()

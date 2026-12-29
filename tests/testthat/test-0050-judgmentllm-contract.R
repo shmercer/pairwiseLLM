@@ -476,3 +476,20 @@ test_that("bound Jev keys match the pinned printable ASCII rule", {
                paste0("key", intToUtf8(160L)), paste0("key", intToUtf8(8203L)))
   expect_false(any(vapply(invalid, valid, logical(1L))))
 })
+
+test_that("setup reports an unverified explicit managed console without launching it", {
+  root <- withr::local_tempdir()
+  console <- file.path(root, "unverified-console.exe")
+  writeLines("incomplete installation", console)
+  Sys.chmod(console, "0700")
+  local_mocked_bindings(
+    judgment_install_root = function() root,
+    run_backend_process = function(...) stop("unexpected launch")
+  )
+  report <- check_setup(executable = console, quiet = TRUE)
+  expect_identical(report$backend$status, "unusable")
+  expect_match(report$backend$message, "failed verification", fixed = TRUE)
+  expect_match(report$backend$message, "install_backend()", fixed = TRUE)
+  expect_false(grepl("unverified-console", report$backend$message, fixed = TRUE))
+  expect_identical(report$build$status, "not_checked")
+})
