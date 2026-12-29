@@ -37,7 +37,7 @@ pairwise_live_status(reference, executable = NULL)
 
 stop_pairwise_live_run(reference, executable = NULL)
 
-preview_pairwise_live(reference, pair_uid, executable = NULL)
+preview_pairwise_live(reference, pair_uid, executable = NULL, timeout = NULL)
 
 resume_pairwise_live_run(
   reference,

@@ -227,16 +227,18 @@ stop_pairwise_live_run <- function(reference, executable = NULL) {
 #' @rdname prepare_pairwise_live
 #' @param pair_uid Occurrence ID to preview from the original schedule.
 #' @export
-preview_pairwise_live <- function(reference, pair_uid, executable = NULL) {
-  intent <- pairwise_read_original_live(reference, executable)
-  backend <- pairwise_original_live_backend(executable, intent)
-  status <- pairwise_original_live_status(intent, backend)
-  seal <- pairwise_verify_original_live_status(intent, status)
+preview_pairwise_live <- function(reference, pair_uid, executable = NULL, timeout = NULL) {
   pair_uid <- pairwise_value(pair_uid, "id", "pair_uid")
+  deadline <- pairwise_execution_deadline(timeout, reference)
+  selected <- pairwise_original_live_inspection(reference, executable, deadline)
+  intent <- selected$intent
+  backend <- selected$backend
+  status <- pairwise_original_live_status(intent, backend, deadline)
+  seal <- pairwise_verify_original_live_status(intent, status)
   process <- run_backend_process(backend$executable,
     c("runs", "preview", pairwise_native_batch_args(intent),
       paste0("--expected-seal=", seal), paste0("--pair-uid=", pair_uid)),
-    max_stdout_bytes = 16L * 1024L^2 + 4096L)
+    max_stdout_bytes = 16L * 1024L^2 + 4096L, execution_deadline = deadline)
   response <- parse_backend_control(process$stdout, "runs preview")
   if (!identical(process$status, 0L) || !identical(response$status, "ok")) {
     pairwise_backend_command_error("runs preview", process$status, response$error$category)
@@ -333,8 +335,9 @@ read_pairwise_live_run <- function(reference, pairs = NULL, executable = NULL, i
   deadline <- pairwise_execution_deadline(timeout, reference)
   report <- pairwise_operation_progress(progress, "Comparisons")
   if (!is.null(report)) report("Verifying the saved run and original reference")
-  intent <- pairwise_read_original_live(reference, executable)
-  backend <- pairwise_original_live_backend(executable, intent, deadline)
+  selected <- pairwise_original_live_inspection(reference, executable, deadline)
+  intent <- selected$intent
+  backend <- selected$backend
   seal <- pairwise_original_live_seal(intent)
   status <- pairwise_original_live_status(intent, backend, deadline, report)
   if (is.null(seal)) seal <- pairwise_original_live_save_seal(intent, status)
@@ -397,8 +400,35 @@ pairwise_original_live_diagnostic <- function(command, reply, status) {
   }
 }
 
-pairwise_original_live_backend <- function(executable, intent = NULL, execution_deadline = NULL) {
-  backend <- if (is.null(intent)) {
+pairwise_original_live_inspection <- function(reference, executable, deadline) {
+  details <- pairwise_project_reference_details(reference, "live", executable, deadline)
+  intent <- pairwise_read_original_live(details$reference, resolved = TRUE)
+  registry <- details$registry
+  if (!is.null(registry) && !pairwise_backend_explicit(executable)) {
+    pin <- read_backend_pin()
+    roles <- pairwise_saved_backend_roles(pin, intent$backend_payload_sha256)
+    # Reuse the identity receipt only for the preferred current managed
+    # installation. Recheck its launch chain after resolving the saved project.
+    if (identical(registry$managed$package_payload_sha256, pin[[roles[[1L]]]]$package_payload_sha256)) {
+      pairwise_check_execution_deadline(deadline)
+      checked <- tryCatch(find_backend_executable(registry$executable),
+                          pairwisellm_backend_not_found = function(e) NULL)
+      pairwise_check_execution_deadline(deadline)
+      if (!identical(checked, registry$executable) ||
+          !identical(judgment_selected_kit(checked), "current")) registry <- NULL
+    } else registry <- NULL
+  } else {
+    registry <- NULL
+  }
+  backend <- pairwise_original_live_backend(executable, intent, deadline, registry)
+  list(intent = intent, backend = backend)
+}
+
+pairwise_original_live_backend <- function(executable, intent = NULL, execution_deadline = NULL,
+                                           verified_backend = NULL) {
+  backend <- if (!is.null(verified_backend)) {
+    verified_backend
+  } else if (is.null(intent)) {
     pairwise_new_managed_backend(executable, execution_deadline = execution_deadline)
   } else pairwise_current_managed_backend(executable, payload = intent$backend_payload_sha256,
                                            execution_deadline = execution_deadline)
@@ -413,8 +443,8 @@ pairwise_original_live_backend <- function(executable, intent = NULL, execution_
   backend
 }
 
-pairwise_read_original_live <- function(reference, executable = NULL) {
-  reference <- pairwise_project_reference_path(reference, "live", executable)
+pairwise_read_original_live <- function(reference, executable = NULL, resolved = FALSE) {
+  if (!resolved) reference <- pairwise_project_reference_path(reference, "live", executable)
   intent <- pairwise_decisions_read_manifest(reference, limit = 16384L)
   fields <- c("reference_version", "run_id", "store", "reference", "configuration_file_sha256",
               "backend_payload_sha256", "provider", "endpoint", "model", "mode")

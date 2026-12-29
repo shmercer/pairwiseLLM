@@ -289,6 +289,28 @@ judgment_posix_link_target <- function(target, generation, paths, types, links,
 
 judgment_posix_launch_cache <- new.env(parent = emptyenv())
 
+judgment_posix_launch_tree <- function(roots) {
+  # Enumerate one level at a time. Repeated recursive fs scans can terminate R
+  # during discovery. Keep using lstat metadata and never descend into links.
+  levels <- list(fs::file_info(roots, follow = FALSE))
+  directories <- roots
+  while (length(directories)) {
+    children <- unlist(lapply(directories, function(directory) {
+      directory <- judgment_posix_path(directory)
+      if (file.access(directory, mode = 5L) != 0L) {
+        stop("An installed backend directory is unavailable.", call. = FALSE)
+      }
+      list.files(directory, all.files = TRUE, full.names = TRUE, no.. = TRUE)
+    }), use.names = FALSE)
+    if (!length(children)) break
+    info <- fs::file_info(judgment_posix_path(children, for_fs = TRUE), follow = FALSE)
+    if (anyNA(info$type)) stop("An installed backend entry is unavailable.", call. = FALSE)
+    levels[[length(levels) + 1L]] <- info
+    directories <- as.character(info$path[info$type == "directory"])
+  }
+  do.call(rbind, levels)
+}
+
 judgment_posix_launch_hash <- function(console, generation) {
   generation <- as.character(fs::path_abs(generation))
   roots <- file.path(generation, c("env", "python"))
@@ -297,7 +319,7 @@ judgment_posix_launch_hash <- function(console, generation) {
       !judgment_private_path(config, generation, final_file = TRUE) ||
       !judgment_private_path(console, generation, final_file = TRUE)) return(NULL)
 
-  tree <- rbind(fs::file_info(roots, follow = FALSE), fs::dir_info(roots, recurse = TRUE, all = TRUE))
+  tree <- judgment_posix_launch_tree(roots)
   paths <- substring(as.character(tree$path), nchar(generation) + 2L)
   tree <- tree[order(paths, method = "radix"), ]
   paths <- sort(paths, method = "radix")
