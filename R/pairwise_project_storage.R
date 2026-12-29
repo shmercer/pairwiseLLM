@@ -39,7 +39,8 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
     explicit <- pairwise_backend_explicit(executable)
     current <- !is.null(registry) && (!explicit || identical(
       registry$executable, find_backend_executable(executable)))
-    if (current && allow_new) {
+    old_launcher <- current && !judgment_selected_kit(registry$executable) %in% c("current", "external")
+    if (current && allow_new && !old_launcher) {
       backend <- registry
       location <- pairwise_project_call(registry, "project-reserve", store, args, deadline)
     } else {
@@ -54,6 +55,9 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
         registry <- pairwise_compatible_project_registry_backend(executable, deadline)
         if (is.null(registry)) pairwise_project_registry_unavailable()
         pairwise_project_call(registry, "project-find", store, deadline = deadline)$location
+      }
+      if (is.null(location) && allow_new && old_launcher) {
+        stop(errorCondition(judgment_launcher_update(), class = "pairwisellm_managed_backend_unavailable"))
       }
       if (is.null(location) && allow_new && require_managed) pairwise_managed_upgrade()
     }

@@ -493,3 +493,16 @@ test_that("setup reports an unverified explicit managed console without launchin
   expect_false(grepl("unverified-console", report$backend$message, fixed = TRUE))
   expect_identical(report$build$status, "not_checked")
 })
+
+test_that("a managed path cannot redirect explicit selection to an external console", {
+  skip_on_os("windows")
+  root <- withr::local_tempdir()
+  external <- withr::local_tempfile()
+  writeLines("synthetic console", external)
+  Sys.chmod(external, "0700")
+  redirected <- file.path(root, "judgmentllm")
+  expect_true(file.symlink(external, redirected))
+  local_mocked_bindings(judgment_install_root = function() root)
+  expect_identical(find_backend_executable(external), normalizePath(external))
+  expect_error(find_backend_executable(redirected), "failed verification")
+})

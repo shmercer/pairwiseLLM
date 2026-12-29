@@ -5,6 +5,9 @@
 - Run `install_backend()` after updating to get the shared launcher that
   keeps the installation verified when you switch between the CLI and R.
   Your earlier installations and saved runs stay in place.
+  Use `check_setup()$backend$kit` to confirm the current launcher before
+  starting a new managed run. An earlier verified launcher can still read
+  the original study.
 
 - In a new run, use an ordinary writable project location with a compatible
   backend. The project holds a reference and the backend keeps the original

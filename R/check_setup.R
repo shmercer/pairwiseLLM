@@ -31,7 +31,10 @@
 #'     `presence` flags, and `authentication` and `route_access` fields
 #'     that remain `"unknown"`.}
 #'   }
-#' @details Build verification compares the installed package payload
+#' @details When a console is available, `backend$kit` identifies the launcher.
+#'   `current` means the verified installation matches this platform's release.
+#'   Other values are `superseded`, `historical`, `external` and `unverified`.
+#'   Build verification compares the installed package payload
 #'   reported by the console with the bundled `judgmentllm-compatibility.json`
 #'   records. Wheel integrity and workflow-specific compatibility require
 #'   their own checks. Older consoles may support only the version check.
@@ -96,6 +99,8 @@ check_setup <- function(provider = NULL, executable = NULL,
   }
   if (details && !is.null(resolved)) backend$executable <- resolved
   build <- if (identical(backend$status, "available")) {
+    backend$kit <- judgment_selected_kit(resolved)
+    if (identical(backend$kit, "superseded")) backend$message <- judgment_launcher_update()
     setup_build_status(resolved, version, pin, details)
   } else {
     list(status = "not_checked", message = NULL)

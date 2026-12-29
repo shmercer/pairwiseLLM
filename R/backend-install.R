@@ -471,27 +471,60 @@ judgment_verified_launch <- function(generation, root, evidence) {
 
 # A directly selected older console can read its original. Selection by
 # path must not bypass verification inside the shared installation directory.
-judgment_check_selected <- function(console) {
+judgment_check_selected <- function(supplied, console) {
   root <- judgment_install_root()
   if (!dir.exists(root)) return(console)
-  root <- normalizePath(root, winslash = "/", mustWork = TRUE)
   windows <- .Platform$OS.type == "windows"
-  if (!judgment_path_below(console, root, windows)) return(console)
-  generation <- dirname(dirname(dirname(console)))
+  canonical <- normalizePath(root, winslash = "/", mustWork = TRUE)
   same <- function(a, b) if (windows) identical(tolower(a), tolower(b)) else identical(a, b)
-  if (same(dirname(generation), root) && same(console, judgment_console(generation)) &&
-      judgment_private_path(root)) {
-    evidence <- judgment_completion(generation, root)
-    if (!is.null(evidence) && judgment_verified_launch(generation, root, evidence)) return(console)
+  spelling <- path.expand(supplied)
+  if (!windows) spelling <- judgment_posix_path(spelling, for_fs = TRUE)
+  spelling <- as.character(fs::path_abs(spelling))
+  if (!windows) spelling <- judgment_posix_path(spelling)
+  if (judgment_path_below(spelling, c(root, canonical), windows) && !same(spelling, console)) {
+    stop("The selected managed command was redirected.", call. = FALSE)
   }
-  stop("The selected JudgmentLLM installation failed verification. ",
-       "Run install_backend() and clear the old selection. Keep your saved runs.", call. = FALSE)
+  if (!judgment_path_below(console, canonical, windows)) {
+    # Check the original spelling too. Normalizing a redirected command first
+    # would discard the fact that the caller selected a managed installation.
+    if (windows) supplied <- spelling
+    external <- judgment_external_console_path(supplied, root)
+    if (!is.null(external) && same(external, console)) return(console)
+  } else {
+    generation <- dirname(dirname(dirname(console)))
+    if (same(dirname(generation), canonical) && same(console, judgment_console(generation)) &&
+        judgment_private_path(root)) {
+      evidence <- judgment_completion(generation, canonical)
+      if (!is.null(evidence) && judgment_verified_launch(generation, canonical, evidence)) return(console)
+    }
+  }
+  stop("The selected JudgmentLLM installation failed verification.", call. = FALSE)
 }
 
 judgment_current_kit <- function(evidence, release, kit) {
   identical(evidence$schema_version, 2L) &&
     identical(evidence$payload_sha256, release$payload_sha256) &&
     is.character(kit$sha256) && identical(evidence$asset_sha256, kit$sha256)
+}
+
+# Call only after discovery has verified the selected launch chain. The
+# package payload identifies the scientific reader, not its installer.
+judgment_selected_kit <- function(console) {
+  root <- judgment_install_root()
+  if (is.null(console) || !dir.exists(root)) return("external")
+  root <- normalizePath(root, winslash = "/", mustWork = TRUE)
+  if (!judgment_path_below(console, root, .Platform$OS.type == "windows")) return("external")
+  evidence <- judgment_completion(dirname(dirname(dirname(console))), root)
+  if (is.null(evidence)) return("unverified")
+  release <- judgment_release()
+  if (!identical(evidence$payload_sha256, release$payload_sha256)) return("historical")
+  kit <- release$platforms[[judgment_platform()$target]]
+  if (judgment_current_kit(evidence, release, kit)) "current" else "superseded"
+}
+
+judgment_launcher_update <- function() {
+  paste("The selected JudgmentLLM launcher needs an update for new managed runs.",
+        "Run install_backend() and clear the old selection. Keep your saved runs.")
 }
 
 judgment_installations <- function(root = judgment_install_root()) {
