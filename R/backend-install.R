@@ -189,6 +189,11 @@ judgment_private_path <- function(path, private = path, final_file = FALSE,
   if (.Platform$OS.type == "windows") {
     return(judgment_windows_access(path, private, final_file, require_private))
   }
+  is.null(judgment_untrusted_posix_path(path, private, final_file, require_private))
+}
+
+judgment_untrusted_posix_path <- function(path, private = path, final_file = FALSE,
+                                          require_private = TRUE) {
   path <- judgment_posix_path(as.character(fs::path_abs(judgment_posix_path(path, for_fs = TRUE))))
   private <- judgment_posix_path(as.character(fs::path_abs(judgment_posix_path(private, for_fs = TRUE))))
   user <- unname(Sys.info()[["effective_user"]])
@@ -196,17 +201,39 @@ judgment_private_path <- function(path, private = path, final_file = FALSE,
   is_private <- require_private
   repeat {
     info <- judgment_path_info(path)
-    if (is.na(info$type) || info$type != expected || !info$user %in% c(user, "root")) return(FALSE)
+    if (is.na(info$type) || info$type != expected || !info$user %in% c(user, "root")) return(path)
     mode <- as.integer(info$permissions)
     sticky_root <- info$user == "root" && bitwAnd(mode, 512L) != 0L
-    if (bitwAnd(mode, 18L) != 0L && !sticky_root) return(FALSE)
-    if (is_private && (info$user != user || bitwAnd(mode, 63L) != 0L)) return(FALSE)
+    if (bitwAnd(mode, 18L) != 0L && !sticky_root) return(path)
+    if (is_private && (info$user != user || bitwAnd(mode, 63L) != 0L)) return(path)
     if (identical(path, private)) is_private <- FALSE
     parent <- dirname(path)
-    if (identical(path, parent)) return(!is_private)
+    if (identical(path, parent)) return(if (is_private) path else NULL)
     path <- parent
     expected <- "directory"
   }
+}
+
+judgment_create_posix_install_root <- function(root) {
+  unusable <- function(path) {
+    stop(paste0("JudgmentLLM cannot safely use the installation path ", shQuote(path), ". ",
+                "Set R_USER_DATA_DIR to a fresh location directly under your home directory ",
+                "and run install_backend() again."), call. = FALSE)
+  }
+  ancestor <- root
+  while (is.na(judgment_path_info(ancestor)$type) &&
+         !identical(ancestor, dirname(ancestor))) {
+    ancestor <- dirname(ancestor)
+  }
+  if (!identical(ancestor, root)) {
+    bad <- judgment_untrusted_posix_path(ancestor, require_private = FALSE)
+    if (!is.null(bad)) unusable(bad)
+    previous_umask <- Sys.umask("0077")
+    on.exit(Sys.umask(previous_umask), add = TRUE)
+    dir.create(root, recursive = TRUE, mode = "0700", showWarnings = FALSE)
+  }
+  bad <- judgment_untrusted_posix_path(root)
+  if (!is.null(bad)) unusable(bad)
 }
 
 judgment_trusted_legacy <- function(console, resolved = NULL) {
@@ -628,8 +655,8 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
     if (!judgment_windows_access(root, operation = "root")) {
       stop("Could not securely create the private JudgmentLLM installation folder.", call. = FALSE)
     }
-  } else dir.create(root, recursive = TRUE, mode = "0700", showWarnings = FALSE)
-  if (!judgment_private_path(root)) stop("The per-user JudgmentLLM folder must be private.", call. = FALSE)
+    if (!judgment_private_path(root)) stop("The per-user JudgmentLLM folder must be private.", call. = FALSE)
+  } else judgment_create_posix_install_root(root)
   lock_path <- file.path(root, ".install.lock")
   safe_lock <- if (windows) judgment_windows_access(lock_path, root, final_file = TRUE, operation = "lock")
     else if (file.exists(lock_path) || fs::is_link(lock_path)) judgment_private_path(lock_path, root, final_file = TRUE)

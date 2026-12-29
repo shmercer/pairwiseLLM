@@ -2,6 +2,10 @@
 
 ## Install and reopen runs
 
+- The POSIX installer creates its private backend folders under a trusted
+  data location. If a directory in the selected path is unsafe, setup names
+  it and explains how to select a fresh user data location.
+
 - Run `install_backend()` after updating to get the shared launcher that
   keeps the installation verified when you switch between the CLI and R.
   Your earlier installations and saved runs stay in place.
