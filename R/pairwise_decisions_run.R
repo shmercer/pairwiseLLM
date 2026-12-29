@@ -63,6 +63,7 @@ write_pairwise_decisions_run_ref <- function(run_id, store, source_manifest_sha2
 #' @rdname write_pairwise_decisions_run_ref
 #' @export
 pairwise_decisions_status <- function(reference, executable = NULL, source_manifest_sha256 = NULL) {
+  reference <- pairwise_project_reference_path(reference, "decisions", executable)
   if (pairwise_has_ordinary_decisions_reference(reference)) {
     intent <- pairwise_read_ordinary_decisions(reference)
     seal <- pairwise_saved_ordinary_decisions_seal(intent, source_manifest_sha256)
@@ -84,6 +85,7 @@ pairwise_decisions_status <- function(reference, executable = NULL, source_manif
 #'   submissions on the original mock service after a stop.
 #' @export
 stop_pairwise_decisions_run <- function(reference, executable = NULL) {
+  reference <- pairwise_project_reference_path(reference, "decisions", executable)
   if (pairwise_has_ordinary_decisions_reference(reference)) {
     intent <- pairwise_read_ordinary_decisions(reference)
     backend <- pairwise_ordinary_decisions_backend(executable, intent)$backend
@@ -106,6 +108,7 @@ stop_pairwise_decisions_run <- function(reference, executable = NULL) {
 #' @rdname write_pairwise_decisions_run_ref
 #' @export
 recover_pairwise_decisions_run <- function(reference, executable = NULL, source_manifest_sha256 = NULL) {
+  reference <- pairwise_project_reference_path(reference, "decisions", executable)
   if (pairwise_has_ordinary_decisions_reference(reference)) {
     intent <- pairwise_read_ordinary_decisions(reference)
     pending <- identical(intent$schema_version, 2L) &&
@@ -174,7 +177,7 @@ pairwise_decisions_run_error <- function(part) {
 }
 
 pairwise_decisions_read_run_ref <- function(reference, read_bytes = pairwise_decisions_read_bytes) {
-  ref <- pairwise_decisions_read_manifest(pairwise_path(reference, "reference"), read_bytes = read_bytes)
+  ref <- pairwise_decisions_read_manifest(reference, read_bytes = read_bytes)
   pairwise_decisions_validate_run_ref(ref)
 }
 

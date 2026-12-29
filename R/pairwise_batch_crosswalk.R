@@ -101,16 +101,17 @@ pairwise_read_batch_crosswalk <- function(path, artifact, row_count, fail, proje
                                           archive = FALSE, execution_deadline = NULL,
                                           on_progress = NULL) {
   os_path <- pairwise_os_path(path)
+  native <- windows_retained_path(os_path)
   if (!archive) {
-    resolved <- tryCatch(normalizePath(os_path, winslash = "/", mustWork = TRUE),
+    resolved <- tryCatch(windows_retained_real_path(os_path),
                          warning = function(w) NULL, error = function(e) NULL)
     if (!identical(pairwise_path_utf8(resolved), path)) fail()
   }
   if (!isTRUE(backend_file_type(os_path) == "file") ||
-      !isTRUE(file.size(os_path) == artifact$byte_length)) fail()
+      !isTRUE(file.size(native) == artifact$byte_length)) fail()
   # Hash and decode the same bytes, even if the original file is replaced
   # during the read. The scratch connection is private and removed on close.
-  input <- file(os_path, "rb")
+  input <- file(native, "rb")
   on.exit(close(input), add = TRUE)
   snapshot <- file(open = "w+b")
   on.exit(close(snapshot), add = TRUE)

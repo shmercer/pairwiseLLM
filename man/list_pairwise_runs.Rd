@@ -11,8 +11,8 @@ list_pairwise_runs(
 )
 }
 \arguments{
-\item{path}{An existing project or original run directory. Omit to search
-the ordinary Decisions data folder.}
+\item{path}{A project or original run directory. Omit to see local saved
+project runs and the default Decisions folder.}
 
 \item{backend}{\code{NULL} for ordinary \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} discovery, or
 the installed JudgmentLLM console path.}
@@ -27,6 +27,11 @@ tasks, interruption and unresolved outcome indicators, and diagnostic.
 interruption for this run, and \code{NA} when no such evidence is available.
 It is separate from the current outcome of provider requests. Task counts
 describe execution. Use scientific coverage to count admitted judgments.
+For projects that use private storage, \code{saved_original} is the local
+identifier, \code{authority_bytes} shows retained bytes, and \code{recovery_path}
+selects the original when its private record is available.
+Provide the former path to locate a missing project. Opening the
+recovery path does not start or resubmit work.
 }
 \description{
 Find recognized saved references in a project. Choose a verified location

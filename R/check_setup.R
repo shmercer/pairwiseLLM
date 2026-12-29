@@ -4,6 +4,7 @@
 #' identity. Use a trusted installation. Discovery follows
 #' [pairwisellm_backend()] and keeps an explicit selection when a probe fails.
 #' Without a selection, it prefers a trusted managed installation.
+#' An installed JudgmentLLM 0.1.0a3 can still be selected for an earlier run.
 #'
 #' @param provider Optional provider ID for a local API-key presence check.
 #'   Use `"openai"`, `"anthropic"`, `"gemini"`, `"vertex"`, `"together"`,
@@ -30,7 +31,10 @@
 #'     `presence` flags, and `authentication` and `route_access` fields
 #'     that remain `"unknown"`.}
 #'   }
-#' @details Build verification compares the installed package payload
+#' @details When a console is available, `backend$kit` identifies the launcher.
+#'   `current` means the verified installation matches this platform's release.
+#'   Other values are `superseded`, `historical`, `external` and `unverified`.
+#'   Build verification compares the installed package payload
 #'   reported by the console with the bundled `judgmentllm-compatibility.json`
 #'   records. Wheel integrity and workflow-specific compatibility require
 #'   their own checks. Older consoles may support only the version check.
@@ -78,7 +82,7 @@ check_setup <- function(provider = NULL, executable = NULL,
       pairwise_probe_current_managed_backend(executable, pin)
     }
     resolved <- managed$executable %||% find_backend_executable(executable)
-    managed$version %||% probe_backend_version(resolved, pin$backend$version)
+    managed$version %||% probe_backend_version(resolved, pairwise_supported_backend_versions(pin))
   }, pairwisellm_backend_not_found = identity,
      pairwisellm_backend_dependency_missing = identity,
      pairwisellm_backend_process_error = identity,
@@ -95,6 +99,8 @@ check_setup <- function(provider = NULL, executable = NULL,
   }
   if (details && !is.null(resolved)) backend$executable <- resolved
   build <- if (identical(backend$status, "available")) {
+    backend$kit <- judgment_selected_kit(resolved)
+    if (identical(backend$kit, "superseded")) backend$message <- judgment_launcher_update()
     setup_build_status(resolved, version, pin, details)
   } else {
     list(status = "not_checked", message = NULL)
@@ -124,6 +130,9 @@ setup_backend_status <- function(version) {
                 version = version))
   }
   if (inherits(version, "pairwisellm_backend_not_found")) {
+    if (isTRUE(version$installation)) {
+      return(list(status = "unusable", message = conditionMessage(version), version = NULL))
+    }
     missing <- identical(version$source, "`PATH`")
     description <- if (missing) {
       "No JudgmentLLM installation was found."

@@ -8,7 +8,7 @@ vignette: >
 ---
 
 Install the coordinated R packages with the
-[shared setup guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+[JudgmentLLM 0.1.0a4 setup guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md).
 The installed editable script starts with
 invented responses. Open a copy in ordinary RStudio and run one section at a time.
 
@@ -16,13 +16,21 @@ invented responses. Open a copy in ordinary RStudio and run one section at a tim
 system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")
 ```
 
-Copy the installed file into a private study folder. Set `lesson` to
+Use the setup guide's copy command to open a versioned copy in your study
+folder and keep any earlier edits. Set `lesson` to
 `"local"` to prepare and inspect two named generative originals. Choose
 `"live"`, `"bulk_live"` or `"batch_native"`. Choose `"native_choice"`
 to prepare the named native Choice original. Use `"synthetic"` for the
 offline mock or `"reopen"` in a fresh R session to reopen exact selected
 cuts and export. The default runs only the design. Set `study_path` to
 the same folder if you restart R from another directory.
+
+With a backend that supports project references, choose the run location in your
+project. JudgmentLLM manages the private record automatically. Keep the reference
+for reopening on the same computer. If the reference is missing, call
+`list_pairwise_runs()` in a fresh R session and select the saved original.
+The `recovery_path` column shows how to reopen it when the private record is
+available. Share assessment evidence through an explicit export.
 
 ### Plan a study
 

@@ -1,3 +1,6 @@
 OBJECTS =
 
-all:
+all: windows-retained-file.exe
+
+windows-retained-file.exe: windows-retained-file.c
+	$(CC) $(CFLAGS) $(LDFLAGS) -municode -o $@ $<

@@ -105,8 +105,11 @@ pairwise_batch_research_error <- function(part) {
 pairwise_batch_read_bytes <- function(path, limit, archive = TRUE) {
   path <- pairwise_os_path(path)
   tryCatch({
-    regular <- if (archive) backend_file_type(path) == "file" else utils::file_test("-f", path)
-    if (isTRUE(regular)) readBin(path, "raw", n = limit + 1)
+    native <- windows_retained_path(path)
+    regular <- if (archive || !identical(native, path)) {
+      backend_file_type(path) == "file"
+    } else utils::file_test("-f", path)
+    if (isTRUE(regular)) readBin(native, "raw", n = limit + 1)
   }, warning = function(w) NULL, error = function(e) NULL)
 }
 
@@ -118,9 +121,12 @@ pairwise_batch_copy_verified <- function(path, artifact, snapshot, fail, inspect
                                          archive = TRUE) {
   path <- pairwise_os_path(path)
   ok <- tryCatch({
-    regular <- if (archive) backend_file_type(path) == "file" else utils::file_test("-f", path)
-    if (!isTRUE(regular) || !isTRUE(file.size(path) == artifact$byte_length)) fail()
-    con <- file(path, "rb")
+    native <- windows_retained_path(path)
+    regular <- if (archive || !identical(native, path)) {
+      backend_file_type(path) == "file"
+    } else utils::file_test("-f", path)
+    if (!isTRUE(regular) || !isTRUE(file.size(native) == artifact$byte_length)) fail()
+    con <- file(native, "rb")
     on.exit(close(con))
     pairwise_batch_copy_bytes(con, snapshot, artifact$byte_length, fail, inspect)
     if (length(readBin(con, "raw", n = 1L))) fail()

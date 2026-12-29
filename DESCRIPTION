@@ -1,6 +1,6 @@
 Package: pairwiseLLM
 Title: Pairwise Comparison Tools for Large Language Model-Based Writing Evaluation
-Version: 1.6.0.9000
+Version: 1.6.0.9001
 Authors@R: 
     person("Sterett H.", "Mercer", , "sterett.mercer@ubc.ca", role = c("aut", "cre", "cph"),
            comment = c(ORCID = "0000-0002-7940-4221"))
@@ -210,8 +210,10 @@ Collate:
     'pairwise_decisions_run.R'
     'pairwise_decisions_schedule.R'
     'pairwise_files.R'
+    'windows-retained-path.R'
     'pairwise_live_import.R'
     'pairwise_live_retry.R'
+    'pairwise_project_storage.R'
     'pairwise_live_run.R'
     'pairwise_native_batch.R'
     'pairwise_native_batch_anthropic.R'

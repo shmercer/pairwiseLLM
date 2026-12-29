@@ -129,6 +129,7 @@ pairwise_saved_retry <- function(reference, selection, executable, inspect, time
   pairwise_check_execution_deadline(deadline)
   report <- pairwise_operation_progress(progress, "Comparison retry")
   if (decisions) {
+    reference <- pairwise_project_reference_path(reference, "decisions", executable)
     if (pairwise_has_ordinary_decisions_reference(reference)) {
       intent <- pairwise_read_ordinary_decisions(reference)
       backend <- pairwise_ordinary_decisions_backend(executable, intent,
@@ -145,7 +146,7 @@ pairwise_saved_retry <- function(reference, selection, executable, inspect, time
     }
     operation <- "retry-decisions"
   } else {
-    intent <- pairwise_read_original_live(reference)
+    intent <- pairwise_read_original_live(reference, executable)
     if (!isTRUE(intent$managed_live_retry)) {
       pairwise_config_error("reference", "this saved run supports original continuation only")
     }

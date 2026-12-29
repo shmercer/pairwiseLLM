@@ -52,3 +52,4 @@
 ^tests/testthat/fixtures/warm-start-features/__pycache__$
 ^study$
 ^\.posit$
+^src/windows-retained-file\.exe$

@@ -108,8 +108,7 @@ installed copy with `system.file("examples", "openai-wave-study",
 Select the lines inside each numbered section as needed. Sourcing the
 file or rendering this guide leaves the transport steps inactive.
 
-For this Linux OpenAI Responses route, prepare with
-`backend_pin = "openai_comparative_expanded_waves"` and save a
+For this OpenAI Responses route, use the current managed backend and save a
 `preparation.rds` list with the original `reference` and `schedule`.
 Inspect the job count before submission. The current backend envelope
 allows up to 512 requests or 32 MiB per job. The synthetic proof covers
@@ -193,9 +192,9 @@ keeps one active retry selection in the study directory.
 
 ### Wait for a registered retry selection
 
-For a new run on Linux with the reviewed JudgmentLLM #272 console, start
-with `prepare_study(backend_pin = "openai_comparative_retry_wait")`. Follow
-the steps above to settle the original jobs and save your selection. The
+For an existing run prepared with the JudgmentLLM #272 console, reopen the
+saved preparation with that console. Follow the steps above to settle the
+original jobs and save your selection. The
 three-presentation schedule fits in one retry job at normal limits. In a
 study with enough verified expirations to span multiple retry jobs, run
 these steps with your saved selection.

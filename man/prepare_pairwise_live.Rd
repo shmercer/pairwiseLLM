@@ -66,7 +66,7 @@ an explicit \code{"live"} or \code{"bulk_live"} mode and an authored fixed sched
 
 \item{run_id}{A new character run ID.}
 
-\item{store}{The original local store. For a new managed store, use a private empty directory.}
+\item{store}{The project folder for the run. A compatible backend keeps the original run in private local storage.}
 
 \item{reference}{Path to a new run reference file, or to the saved reference
 when inspecting or continuing. Keep its configuration and seal beside it.}

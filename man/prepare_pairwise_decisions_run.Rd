@@ -39,16 +39,17 @@ Gemini or Jev in live or managed bulk-live.}
 \item{run_id}{Caller-selected unused run ID. A typed specification can
 use an automatically assigned ID.}
 
-\item{store}{Existing local JudgmentLLM store. Omit with a typed
-specification to create a private store for that run.}
+\item{store}{Writable project folder for the run. Omit with a typed
+specification to use the package's default location. A compatible
+JudgmentLLM installation keeps the original in private local storage.}
 
 \item{schedule_file}{Original schedule from \code{\link[=write_pairwise_decisions_schedule]{write_pairwise_decisions_schedule()}}.
 The config must use the corresponding bound presentation file.
 Omit for a typed specification.}
 
-\item{reference}{Path for the new sealed run reference. Keep it with the
-schedule and the intent saved at this path with \code{.prepare.json} appended.
-With a typed specification, omit to use the local pairwiseLLM data folder.}
+\item{reference}{Path for the sealed run reference. With private project
+storage, the schedule and preparation record stay with the original.
+With a typed specification, omit to use the default project reference.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
@@ -61,7 +62,7 @@ grouped live or independent live or managed bulk-live \verb{jev-1.14.0}
 Choice. Install the exact \code{jev_comparative_decisions_bound} build with
 its \code{typesafe} extra. Grouped managed bulk-live fails before reservation.}
 
-\item{progress}{With the reviewed managed backend, \code{TRUE} shows advisory
+\item{progress}{With a compatible JudgmentLLM installation, \code{TRUE} shows advisory
 local progress and \code{FALSE} suppresses it. The default \code{NULL} requests
 progress in interactive R. The earlier bound Jev build reports start and
 finish events on POSIX.}

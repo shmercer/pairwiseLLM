@@ -84,7 +84,7 @@
 #'   `verify_pairwise_batch_result_cut()` returns a versioned reference with the
 #'   bundle ID, exact audit manifest digest and reviewed installed reader identity.
 #' @details Study imports can reopen original, partial or cumulative cuts using
-#'   their saved references offline. With the coordinated managed backend,
+#'   their saved references offline. With a compatible managed backend,
 #'   omitting `result_cut` reopens a single verified saved cut or asks you to
 #'   select one. Set `publish_current = TRUE` to publish the current local
 #'   evidence, which can include a verified failed job and no judgments. The
@@ -216,7 +216,7 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
   if (study && !saved) {
     backend <- pairwise_study_batch_backend(executable, pin, ref = ref)$backend
     if (!publish_current &&
-        identical(ref$backend$package_payload_sha256, judgment_release()$payload_sha256)) {
+        pairwise_managed_saved_cut_payload(backend$managed$package_payload_sha256)) {
       directory <- pairwise_batch_run_directory(ref$store, ref$run_id)
       ids <- sub("[.]json$", "", list.files(file.path(directory, "batch", "audits"),
                                              pattern = "^[0-9a-f]{64}[.]json$"))
@@ -614,8 +614,8 @@ pairwise_batch_source_manifest <- function(run_directory, run_id, seal = NULL, m
     # JudgmentLLM's Batch preparation metadata limit is independent of R snapshots.
     limit <- 4L * 1024L * 1024L
     if (!isTRUE(backend_file_type(path) == "file") ||
-        !identical(normalizePath(path, winslash = "/", mustWork = FALSE), path)) fail()
-    size <- file.size(path)
+        !identical(pairwise_saved_run_real_path(path), path)) fail()
+    size <- file.size(windows_retained_path(path))
     if (!isTRUE(size <= limit)) fail()
   }
   bytes <- pairwise_batch_read_bytes(path, limit, archive = FALSE)

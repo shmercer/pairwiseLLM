@@ -249,3 +249,12 @@ test_that("public setup reports keep opaque console values private", {
     }
   }
 })
+
+test_that("generic console discovery supports both reviewed release versions", {
+  versions <- pairwise_supported_backend_versions(read_backend_pin())
+  expect_identical(versions, c("0.1.0a4", "0.1.0a3"))
+  expect_identical(check_backend_version("judgmentllm 0.1.0a3\n", versions), "0.1.0a3")
+  expect_identical(check_backend_version("judgmentllm 0.1.0a4\n", versions), "0.1.0a4")
+  expect_error(check_backend_version("judgmentllm 0.1.0a5\n", versions),
+               class = "pairwisellm_unsupported_backend_version")
+})

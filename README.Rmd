@@ -4,7 +4,7 @@ editor_options:
   chunk_output_type: console
 ---
 
-<!-- README-source-md5: e8e5603b3207486d86d207bef8b94afa -->
+<!-- README-source-md5: ac442f0ef4558de68a8b14c22cf7cc16 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -38,7 +38,9 @@ library(pairwiseLLM)
 `pairwiseLLM` helps you compare writing samples two at a time and turn those
 comparisons into relative writing-quality scores. You choose the aspect of
 writing to assess (the **trait**); a large language model (LLM) judges each pair.
-You can also explore the analysis with the package's bundled example results.
+You can also explore the analysis with the package's bundled example results. For new runs using project references,
+your selected project folder holds a reference and the backend retains the
+assessment record privately. Export the results you intend to share.
 
 ## Choose your starting point
 
@@ -50,12 +52,12 @@ using the [installation commands](#installation) and try the
 to work with your own data. The [published documentation](https://shmercer.github.io/pairwiseLLM/)
 covers v1.6.0.
 
-**Coordinated study build.** Follow the
-[shared installation guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md),
+**Use JudgmentLLM 0.1.0a4 with pairwiseLLM 1.6.0.9001.** Follow the
+[installation guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md),
 then run `pairwiseLLM::install_backend()` if the shared backend is missing.
 Start with [Compare your own responses](vignettes/researcher-comparison.Rmd).
 
-| I want to… | Start here in the development checkout |
+| I want to… | Start here |
 | --- | --- |
 | Run an editable offline Decisions study and reopen its cut | [RStudio study rehearsal](inst/examples/study-handoff/README.md#offline-decisions-from-plan-to-saved-results-in-rstudio) |
 | Prepare a Gemini Batch comparison and inspect the request offline | [Gemini writing comparison walkthrough](inst/examples/study-handoff/README.md) |
@@ -216,7 +218,7 @@ decision[c("better_id", "p_sample_1", "p_sample_2")]
 
 These are provider probabilities for this pair and presentation order; they are
 not established probabilities that the assessment is correct. BT scoring
-continues to use the binary winner. See the [dated live qualification](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html#decision-model-live-qualification)
+continues to use the binary winner. See the [model and endpoint checks](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html#decision-model-live-qualification)
 and [recovery guide](https://shmercer.github.io/pairwiseLLM/articles/provider-controls-and-recovery.html#decision-models-save-resume-and-inspect)
 for tested models, safe resumption, and practical limits.
 

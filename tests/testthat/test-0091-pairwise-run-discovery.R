@@ -1,9 +1,44 @@
+test_that("only independent legacy Batch receipts can reopen if project storage is unavailable", {
+  store <- pairwise_base_dir(withr::local_tempdir())
+  receipt <- file.path(store, "pairwise-batch.json")
+  file.create(file.path(store, "authority.sqlite3"))
+  pin <- read_backend_pin()
+  ref <- list(kind = pairwise_native_batch_routes$openai$kind, schema_version = 1L,
+    backend = pin$managed_study_backend_h_release, run_id = "original",
+    store = store, source_manifest_sha256 = strrep("a", 64L),
+    schedule_sha256 = strrep("b", 64L), crosswalk_sha256 = strrep("c", 64L))
+  write_pairwise_wire(ref, receipt)
+  code <- "project_authority_unavailable"
+  local_mocked_bindings(pairwise_project_location = function(...) {
+    stop(errorCondition("Private project storage is unavailable.",
+      class = "pairwisellm_project_storage_error", code = code))
+  })
+  expect_identical(pairwise_verify_native_batch_reference(receipt), ref)
+  expect_identical(pairwise_verify_native_batch_reference(ref), ref)
+
+  dir.create(file.path(store, ".judgmentllm-project-v1"))
+  expect_error(pairwise_verify_native_batch_reference(store), class = "pairwisellm_project_storage_error")
+  unlink(file.path(store, ".judgmentllm-project-v1"), recursive = TRUE)
+
+  modern <- ref
+  modern$backend <- pin$managed_project_storage_candidate
+  unlink(receipt)
+  write_pairwise_wire(modern, receipt)
+  expect_error(pairwise_verify_native_batch_reference(store), class = "pairwisellm_project_storage_error")
+  unlink(receipt)
+  write_pairwise_wire(ref, receipt)
+
+  code <- "project_binding_conflict"
+  expect_error(pairwise_verify_native_batch_reference(store), class = "pairwisellm_project_storage_error")
+})
+
 test_that("empty projects and unreadable or malformed records do not require a console", {
   project <- pairwise_base_dir(withr::local_tempdir())
   missing_console <- file.path(project, "missing-console")
   empty <- list_pairwise_runs(project, backend = missing_console)
   expect_identical(nrow(empty), 0L)
-  expect_named(empty, c("location", "verification", "status", "run_id", "provider", "model",
+  expect_named(empty, c("saved_original", "recovery_path", "authority_bytes",
+    "location", "verification", "status", "run_id", "provider", "model",
     "mode", "created_at", "planned_tasks", "completed_tasks", "interrupted",
     "provider_outcome_unresolved", "detail"))
 

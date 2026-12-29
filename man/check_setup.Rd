@@ -48,8 +48,12 @@ Find the selected console offline and check its version and installed build
 identity. Use a trusted installation. Discovery follows
 \code{\link[=pairwisellm_backend]{pairwisellm_backend()}} and keeps an explicit selection when a probe fails.
 Without a selection, it prefers a trusted managed installation.
+An installed JudgmentLLM 0.1.0a3 can still be selected for an earlier run.
 }
 \details{
+When a console is available, \code{backend$kit} identifies the launcher.
+\code{current} means the verified installation matches this platform's release.
+Other values are \code{superseded}, \code{historical}, \code{external} and \code{unverified}.
 Build verification compares the installed package payload
 reported by the console with the bundled \code{judgmentllm-compatibility.json}
 records. Wheel integrity and workflow-specific compatibility require

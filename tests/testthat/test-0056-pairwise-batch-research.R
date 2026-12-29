@@ -243,12 +243,15 @@ test_that("replay rejects symlinked members even when the targets match the orig
     path <- file.path(destination, name)
     target <- file.path(folder, name)
     expect_true(file.rename(path, target))
+    target_hash <- digest::digest(target, algo = "sha256", file = TRUE)
     linked <- suppressWarnings(file.symlink(target, path))
     if (.Platform$OS.type == "windows" && !isTRUE(linked)) skip("File symlinks are unavailable.")
     expect_true(linked)
     expect_error(replay_pairwise_batch_results(destination, seal),
                  class = "pairwisellm_unverified_batch_research")
-    unlink(path)
+    fs::file_delete(path)
+    expect_false(file.exists(path))
+    expect_identical(digest::digest(target, algo = "sha256", file = TRUE), target_hash)
     expect_true(file.rename(target, path))
   }
 })

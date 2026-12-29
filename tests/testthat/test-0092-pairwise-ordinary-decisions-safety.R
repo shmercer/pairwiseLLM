@@ -26,7 +26,10 @@ test_that("the installed managed example reopens its export and reuses the origi
   executable <- Sys.getenv("PACKAGE_E_MANAGED_TEST_CONSOLE")
   skip_if(!nzchar(executable), "Use the exact installed managed console.")
   withr::local_options(list(pairwisellm.backend = executable))
-  root <- withr::local_tempdir(tmpdir = path.expand("~"))
+  # The mock uses a standalone managed store under a private test parent.
+  root <- tempfile(tmpdir = path.expand("~"))
+  stopifnot(dir.create(root, mode = "0700"))
+  withr::defer(unlink(root, recursive = TRUE))
   folder <- file.path(root, "study")
   example <- new.env()
   sys.source(system.file("examples", "study-handoff", "synthetic-study.R", package = "pairwiseLLM",
@@ -45,10 +48,36 @@ test_that("the installed managed example reopens its export and reuses the origi
   second <- run_pairwise_decisions(input$spec, "other-study", store, other_ref, progress = FALSE)
   expect_identical(second$run_status, "completed")
   expect_false(identical(second$reference$source_manifest_sha256, cut$provenance$source_manifest_sha256))
+  # The example moves the detached handoff into its archive. Its saved
+  # digest verifies those bytes, but the new path has no publication binding.
+  unbound <- expect_error(recover_pairwise_decisions_result_cut(reference = reference,
+    destination = cut$provenance$destination), class = "pairwisellm_backend_command_error")
+  expect_identical(unbound$category, "not_found")
   recovered <- recover_pairwise_decisions_result_cut(reference = reference,
-    destination = cut$provenance$destination)
+    destination = cut$provenance$destination, handoff_sha256 = digest)
   expect_identical(recovered$provenance$handoff_sha256, digest)
   expect_identical(recovered$scientific, cut$scientific)
+  usage <- pairwise_request_usage(cut)
+  expect_equal(nrow(usage), 8L)
+  expect_false(anyDuplicated(usage$attempt_id) > 0L)
+  expect_identical(pairwise_request_usage(recovered), usage)
+  reserved <- file.path(root, "reserved")
+  published <- publish_pairwise_decisions_result_cut(reference = reference, destination = reserved)
+  bound <- recover_pairwise_decisions_result_cut(reference = reference, destination = reserved)
+  expect_identical(bound$provenance$handoff_sha256, published$provenance$handoff_sha256)
+  expect_identical(bound$scientific, cut$scientific)
+  expect_identical(pairwise_request_usage(bound), usage)
+  if (.Platform$OS.type == "unix") {
+    shared <- file.path(root, "shared-export")
+    expect_true(dir.create(shared))
+    expect_true(Sys.chmod(shared, "0775", use_umask = FALSE))
+    refused <- expect_error(publish_pairwise_decisions_result_cut(reference = reference, destination = shared),
+                            class = "pairwisellm_backend_command_error")
+    expect_identical(refused$category, "validation")
+    expect_match(conditionMessage(refused), "Keep the original run and receipt", fixed = TRUE)
+    expect_equal(as.integer(file.info(shared)$mode), as.integer(as.octmode("0775")))
+    expect_length(list.files(shared, all.files = TRUE, no.. = TRUE), 0L)
+  }
   wrong <- file.path(root, "wrong-handoff")
   publish_pairwise_decisions_result_cut(reference = other_ref, destination = wrong)
   expect_error(recover_pairwise_decisions_result_cut(reference = reference, destination = wrong))

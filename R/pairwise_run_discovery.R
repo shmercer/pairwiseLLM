@@ -3,8 +3,8 @@
 #' Find recognized saved references in a project. Choose a verified location
 #' explicitly when reopening a run with its existing reader.
 #'
-#' @param path An existing project or original run directory. Omit to search
-#'   the ordinary Decisions data folder.
+#' @param path A project or original run directory. Omit to see local saved
+#'   project runs and the default Decisions folder.
 #' @param backend `NULL` for ordinary [pairwisellm_backend()] discovery, or
 #'   the installed JudgmentLLM console path.
 #' @param progress Show local discovery progress. `NULL` follows interactive R.
@@ -15,6 +15,11 @@
 #'   interruption for this run, and `NA` when no such evidence is available.
 #'   It is separate from the current outcome of provider requests. Task counts
 #'   describe execution. Use scientific coverage to count admitted judgments.
+#'   For projects that use private storage, `saved_original` is the local
+#'   identifier, `authority_bytes` shows retained bytes, and `recovery_path`
+#'   selects the original when its private record is available.
+#'   Provide the former path to locate a missing project. Opening the
+#'   recovery path does not start or resubmit work.
 #' @details Discovery is local and does not contact providers, collect, resume,
 #'   retry, or select a run. It visits at most 2,048 directories up to four
 #'   levels below `path`, without following child directory links. An original
@@ -40,13 +45,16 @@
 #' @export
 list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backend = NULL,
                                progress = NULL) {
+  projects <- pairwise_project_rows(if (!missing(path)) path, backend)
   if (missing(path) && !dir.exists(path)) {
-    row <- pairwise_saved_run_row()
-    return(row[FALSE, names(row) != ".store", drop = FALSE])
+    return(projects[, names(projects) != ".store", drop = FALSE])
   }
   report <- pairwise_operation_progress(progress, "Comparisons")
   require_backend_package("fs")
   root <- pairwise_saved_run_real_path(pairwise_path(path, "path"))
+  if ((is.na(root) || !dir.exists(root)) && nrow(projects)) {
+    return(projects[, names(projects) != ".store", drop = FALSE])
+  }
   if (is.na(root) || !dir.exists(root) || identical(dirname(root), root)) {
     stop("Supply an existing project or run directory in `path`.", call. = FALSE)
   }
@@ -54,8 +62,7 @@ list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backe
   candidates <- pairwise_saved_run_locations(root, report)
   if (!length(candidates)) {
     if (!is.null(report)) report("Discovery complete")
-    empty <- pairwise_saved_run_row()
-    return(empty[FALSE, names(empty) != ".store", drop = FALSE])
+    return(projects[, names(projects) != ".store", drop = FALSE])
   }
 
   console <- if (is.list(backend)) backend[["executable"]] else backend
@@ -69,7 +76,7 @@ list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backe
     pairwise_saved_run_inspect(candidates[[i]], root, selected, automatic)
   })
   rows <- Filter(Negate(is.null), rows)
-  result <- if (length(rows)) do.call(rbind, rows) else pairwise_saved_run_row()[FALSE, ]
+  result <- if (length(rows)) rbind(do.call(rbind, rows), projects) else projects
   verified <- which(result$verification == "verified")
   duplicates <- verified[duplicated(result[verified, c(".store", "run_id")])]
   result <- result[!seq_len(nrow(result)) %in% duplicates, names(result) != ".store", drop = FALSE]
@@ -79,7 +86,7 @@ list_pairwise_runs <- function(path = pairwise_decisions_data_directory(), backe
 }
 
 pairwise_saved_run_real_path <- function(path) {
-  tryCatch(pairwise_path_utf8(normalizePath(pairwise_os_path(path), winslash = "/", mustWork = TRUE)),
+  tryCatch(pairwise_path_utf8(windows_retained_real_path(pairwise_os_path(path))),
            error = function(e) NA_character_, warning = function(w) NA_character_)
 }
 
@@ -138,7 +145,8 @@ pairwise_saved_run_locations <- function(root, progress = NULL) {
 
 pairwise_saved_run_row <- function(location = NA_character_, verification = "unverifiable",
                                    detail = NA_character_) {
-  data.frame(location = location, verification = verification, status = NA_character_,
+  data.frame(saved_original = NA_character_, recovery_path = NA_character_,
+             authority_bytes = NA_real_, location = location, verification = verification, status = NA_character_,
     run_id = NA_character_, provider = NA_character_, model = NA_character_, mode = NA_character_,
     created_at = NA_character_, planned_tasks = NA_real_, completed_tasks = NA_real_,
     interrupted = NA, provider_outcome_unresolved = NA, detail = detail, .store = NA_character_)
@@ -203,7 +211,7 @@ pairwise_saved_run_inspect <- function(candidate, root, backend, automatic = FAL
     if (batch) {
       pairwise_saved_batch_status(store, backend, automatic)
     } else if (live) {
-      intent <- pairwise_read_original_live(candidate)
+      intent <- pairwise_read_original_live(candidate, console)
       seal <- pairwise_original_live_seal(intent)
       checked <- pairwise_original_live_backend(console, intent)
       report <- pairwise_original_live_status(intent, checked)

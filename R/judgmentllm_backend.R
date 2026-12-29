@@ -31,7 +31,7 @@ pairwisellm_backend <- function(executable = NULL, managed = FALSE) {
   if (managed) {
     return(pairwise_current_managed_backend(executable, pin))
   }
-  backend <- check_installed_backend(executable, pin)
+  backend <- check_installed_backend(executable, pin, versions = pairwise_supported_backend_versions(pin))
   backend
 }
 
@@ -52,6 +52,27 @@ pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(
   }, preferred)
 }
 
+pairwise_managed_upgrade <- function() {
+  issue <- judgment_install_problem()
+  if (!is.null(issue)) stop(errorCondition(issue, class = "pairwisellm_managed_backend_unavailable"))
+  stop(errorCondition(paste(
+    "New managed comparisons require the current JudgmentLLM backend.",
+    "Run pairwiseLLM::install_backend() and remove or update any older explicit executable selection."
+  ), class = "pairwisellm_managed_backend_unavailable"))
+}
+
+pairwise_new_managed_backend <- function(executable, pin = read_backend_pin(),
+                                         execution_deadline = NULL) {
+  tryCatch(pairwise_discover_managed_backend(executable, function(path) {
+    pairwise_check_backend_identity(path, pin, pairwise_managed_backend_role,
+      "managed preparation", "pairwisellm_managed_backend",
+      execution_deadline = execution_deadline)$backend
+  }), error = function(e) {
+    if (inherits(e, "pairwisellm_execution_deadline")) stop(e)
+    pairwise_managed_upgrade()
+  })
+}
+
 pairwise_probe_current_managed_backend <- function(executable, pin, execution_deadline = NULL) {
   backend <- tryCatch(pairwise_current_managed_backend(executable, pin, execution_deadline = execution_deadline),
     pairwisellm_backend_not_found = function(e) NULL,
@@ -66,9 +87,14 @@ pairwise_probe_current_managed_backend <- function(executable, pin, execution_de
   backend
 }
 
-check_installed_backend <- function(executable, pin, execution_deadline = NULL) {
+pairwise_supported_backend_versions <- function(pin) {
+  unique(c(pin[[pairwise_managed_backend_role]]$version, pin$backend$version))
+}
+
+check_installed_backend <- function(executable, pin, execution_deadline = NULL,
+                                    versions = pin$backend$version) {
   executable <- find_backend_executable(executable)
-  version <- probe_backend_version(executable, pin$backend$version, execution_deadline)
+  version <- probe_backend_version(executable, versions, execution_deadline)
   list(executable = executable, version = version, schemas = pin$schemas)
 }
 
@@ -208,9 +234,20 @@ find_backend_executable <- function(executable = NULL) {
     }
   } else {
     resolved <- resolve_backend_file(executable)
-    if (!is.null(resolved)) return(resolved)
+    if (!is.null(resolved)) {
+      return(tryCatch(
+        judgment_check_selected(executable, resolved),
+        error = function(e) stop(errorCondition(
+          "The selected JudgmentLLM installation failed verification. Run install_backend() and clear the old selection. Keep your saved runs.",
+          source = source, installation = TRUE, class = "pairwisellm_backend_not_found"
+        ))
+      ))
+    }
   }
 
+  issue <- if (identical(source, "`PATH`")) judgment_install_problem()
+  if (!is.null(issue)) stop(errorCondition(issue, source = source, installation = TRUE,
+    class = "pairwisellm_backend_not_found"))
   stop(errorCondition(
     sprintf(paste0("No usable JudgmentLLM executable found via %s. ",
                    "Set `pairwisellm_backend(executable = ...)` to the console ",
@@ -283,6 +320,10 @@ resolve_backend_file <- function(path) {
 backend_file_type <- function(path) {
   # fs converts unmarked paths to UTF-8. On POSIX give its stat call bytes.
   if (.Platform$OS.type == "unix") Encoding(path) <- "bytes"
+  native <- windows_retained_path(path)
+  if (!identical(native, path)) {
+    return(if (windows_retained_regular(native)) "file" else NA_character_)
+  }
   fs::file_info(path, fail = FALSE, follow = FALSE)$type
 }
 

@@ -59,7 +59,6 @@ run_pairwise_decisions <- function(spec, run_id = NULL, store = NULL, reference 
     pairwise_config_error("spec", "use explicit synthetic live Decisions with independently scheduled pairs and full capture")
   }
   pairwise_require_ordinary_decisions_jsonl(tolower(tools::file_ext(wire$pairs)))
-  checked <- pairwise_sealed_synthetic_backend(executable)
   run_id <- pairwise_value(run_id, "id", "run_id")
   store <- pairwise_base_dir(store)
   reference <- pairwise_path(reference, "reference")
@@ -67,18 +66,25 @@ run_pairwise_decisions <- function(spec, run_id = NULL, store = NULL, reference 
       !identical(pairwise_base_dir(dirname(reference)), dirname(reference))) {
     pairwise_config_error("reference", "choose a new .decisions-run.json file in its original directory")
   }
+  if (pairwise_decisions_record_exists(reference) ||
+      pairwise_decisions_record_exists(paste0(reference, ".seal.json"))) {
+    pairwise_decisions_run_error("a new ordinary Decisions reference path. Reopen the saved original")
+  }
+  checked <- pairwise_sealed_synthetic_backend(executable)
   backend <- checked$backend
-  if (!is.null(backend$managed)) pairwise_prepare_managed_decisions_store(backend, store)
+  if (!is.null(backend$managed) &&
+      !identical(checked$pin, read_backend_pin()[[pairwise_managed_backend_role]])) {
+    pairwise_managed_upgrade()
+  }
+  if (is.null(backend$managed)) {
+    pairwise_claim_ordinary_stage(store, backend, existing = TRUE)
+  } else pairwise_prepare_managed_decisions_store(backend, store)
   config <- pairwise_ordinary_decisions_config_path(reference)
   write_pairwise_spec(spec, config)
   intent <- list(kind = "pairwise_ordinary_decisions_run", schema_version = 2L,
     run_id = run_id, store = store, reference = reference, model = wire$model,
     config_sha256 = pairwise_decisions_file_sha(config),
     backend_payload_sha256 = checked$identity$package_payload_sha256)
-  if (pairwise_decisions_record_exists(reference) ||
-      pairwise_decisions_record_exists(pairwise_ordinary_decisions_seal_path(intent))) {
-    pairwise_decisions_run_error("a new ordinary Decisions reference path")
-  }
   identity <- pairwise_decisions_run_query(backend, intent, c("runs", "prepare-identity"))
   if (!pairwise_decisions_reply_store_matches(identity, intent$store) ||
       !identical(identity$data[["preparation_identity_version"]], backend$schemas$decisions_preparation_identity) ||

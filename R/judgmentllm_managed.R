@@ -1,7 +1,11 @@
-pairwise_managed_backend_role <- "managed_study_backend_h_release"
-pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_h_release_preview", "managed_study_backend_h", "managed_study_backend_g3",
+pairwise_managed_backend_role <- "managed_project_storage_candidate"
+pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_h_release", "managed_study_backend_h_release_preview", "managed_study_backend_h", "managed_study_backend_g3",
                                     "managed_study_backend_package_g")
 pairwise_managed_backend_roles <- c(pairwise_current_managed_roles,
+                                   "managed_project_storage_4d03baa",
+                                   "managed_project_storage_a3",
+                                   "managed_project_storage_preceding",
+                                   "managed_project_storage_reviewed",
                                    "managed_study_backend_h_36989eb",
                                    "managed_study_backend_h_c17e829",
                                    "managed_study_backend_g4",
@@ -119,6 +123,18 @@ pairwise_managed_decisions_publication <- function(ref, backend, destination, cu
             if (recover_bound) "--recover" else if (is.null(cut_id)) "--snapshot" else
               paste0("--cut-id=", cut_id), "--json")
   on_error <- function(report, status) {
+    if (identical(status, 2L) && identical(report$status, "error") &&
+        identical(report$run_id, ref$run_id) && identical(report$error$category, "validation") &&
+        pairwise_string(report$error$message) &&
+        startsWith(report$error$message, "Decisions export directory is not trusted.")) {
+      stop(errorCondition(
+        paste("The export folder or a parent failed a permission or link check.",
+              "Keep the original run and receipt. For a new export use a private folder.",
+              "For an existing export, keep the files unchanged and ask for recovery help."),
+        class = "pairwisellm_backend_command_error", command = "results publish-decisions",
+        exit_status = status, category = "validation", reference = reference,
+        run_id = ref$run_id, store = ref$store, destination = destination))
+    }
     if (!identical(status, 1L) || !identical(report$status, "error") ||
         !identical(report$error$category, "execution") || !identical(report$run_id, ref$run_id)) return()
     failure <- if (is.list(report$data)) report$data$storage_failure
@@ -169,4 +185,15 @@ pairwise_managed_cut_reference <- function(path, ref, opened) {
     run = ref, destination = opened$cut$directory, handoff_sha256 = opened$handoff_sha256,
     bundle_id = opened$receipt$bundle_id)
   pairwise_write_decisions_record(path, record)
+}
+
+
+pairwise_managed_saved_cut_payload <- function(payload) {
+  roles <- c(pairwise_managed_backend_role, "managed_project_storage_4d03baa",
+             "managed_project_storage_a3", "managed_project_storage_preceding",
+             "managed_project_storage_reviewed", "managed_study_backend_h_release")
+  pins <- read_backend_pin()
+  any(vapply(pins[intersect(roles, names(pins))], function(pin) {
+    identical(payload, pin$package_payload_sha256)
+  }, logical(1)))
 }

@@ -10,12 +10,16 @@ pairwise_saved_study_batch_role <- function(ref, pin) {
 pairwise_is_study_batch <- function(ref, pin) length(pairwise_saved_study_batch_role(ref, pin)) == 1L
 
 pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = NULL,
-                                         execution_deadline = NULL) {
+                                         execution_deadline = NULL, preparing = FALSE) {
   role <- if (is.null(ref)) pairwise_study_batch_role else pairwise_saved_study_batch_role(ref, pin)
   if (length(role) != 1L) pairwise_native_batch_error("the saved study Batch backend identity")
   if (is.null(ref)) {
     if (!pairwise_backend_explicit(executable)) {
-      executable <- pairwise_probe_current_managed_backend(executable, pin, execution_deadline)$executable
+      current <- if (preparing) {
+        tryCatch(pairwise_new_managed_backend(executable, pin, execution_deadline),
+                 pairwisellm_managed_backend_unavailable = function(e) NULL)
+      } else pairwise_probe_current_managed_backend(executable, pin, execution_deadline)
+      if (!is.null(current)) executable <- current$executable
     }
     executable <- find_backend_executable(executable)
     report <- probe_backend_identity(executable, execution_deadline = execution_deadline)
@@ -23,7 +27,11 @@ pairwise_study_batch_backend <- function(executable, pin, probe = FALSE, ref = N
     matches <- roles[vapply(pin[roles], function(candidate) {
       !is.null(candidate) && identical(report$data[["package_payload_sha256"]], candidate$package_payload_sha256)
     }, logical(1L))]
-    if (length(matches)) role <- matches[[1L]] else if (probe) return(NULL)
+    if (preparing) {
+      if (pairwise_managed_backend_role %in% matches) role <- pairwise_managed_backend_role
+      else if (length(matches) || !probe) pairwise_managed_upgrade()
+      else return(NULL)
+    } else if (length(matches)) role <- matches[[1L]] else if (probe) return(NULL)
   }
   pairwise_check_batch_backend_identity(executable, pin, role, "study-scale comparative Batch",
                                          execution_deadline = execution_deadline)

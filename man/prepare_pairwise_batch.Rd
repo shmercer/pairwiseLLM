@@ -83,12 +83,12 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 
 \item{run_id}{Exact character ID for the original JudgmentLLM run.}
 
-\item{store}{New local store directory in an existing parent.}
+\item{store}{Writable project folder in an existing parent. A compatible backend keeps the original run in private local storage.}
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
-\item{backend_pin}{Omit for automatic discovery of the shared study Batch
-wheel, or explicitly select it with \code{"comparative_study_batch"}.
+\item{backend_pin}{Omit to use the current verified backend for new managed
+Batch runs. Saved runs keep their original backend.
 For earlier routes, use \code{"openai_comparative_ordinary"} to prepare a
 single-shard Linux OpenAI Responses run for \code{"gpt-6-luna"} or
 \code{"gpt-6.1-terra"}. Use \code{"anthropic_comparative_ordinary"} for one
@@ -208,7 +208,7 @@ For the shared study wheel, see the editable
 script. Use \code{\link[=make_pairwise_batch_schedule]{make_pairwise_batch_schedule()}} for a fixed study with
 repetitions and reversed presentations. Use the normally configured
 provider key for ordinary submission and eligible continuation.
-Choose a private local store. An unsupported managed location raises
+Choose a writable project folder. An unsupported managed location raises
 \code{pairwisellm_managed_storage_unsupported} with the backend's storage advice.
 
 For an editable Anthropic comparative example, open

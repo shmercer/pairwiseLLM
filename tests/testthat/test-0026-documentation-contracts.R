@@ -270,7 +270,7 @@ test_that("release documentation keeps navigation and citation contracts", {
   })
 
   version <- unname(description[1L, "Version"])
-  stable_version <- sub("[.]9000$", "", version)
+  stable_version <- sub("[.]9[0-9]{3}$", "", version)
   citation <- paste(readLines(file.path(root, "inst", "CITATION")), collapse = "\n")
   codemeta <- jsonlite::fromJSON(file.path(root, "codemeta.json"))
   news <- readLines(file.path(root, "NEWS.md"))
@@ -281,7 +281,7 @@ test_that("release documentation keeps navigation and citation contracts", {
   expect_identical(codemeta$citation$description, paste("R package version", version))
   news_headings <- news[grepl("^# ", news)]
   if (!identical(version, stable_version)) {
-    expect_identical(news_headings[[1L]], "# pairwiseLLM (development version)")
+    expect_identical(news_headings[[1L]], paste("# pairwiseLLM", version))
     news_headings <- news_headings[-1L]
   }
   expect_identical(news_headings[[1L]], paste("# pairwiseLLM", stable_version))
