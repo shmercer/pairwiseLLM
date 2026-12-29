@@ -21,7 +21,8 @@ pairwise_project_call <- function(backend, command, store, extra = character(), 
 }
 
 pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, reference = NULL,
-                                      deadline = NULL, allow_new = TRUE, require_managed = TRUE) {
+                                      deadline = NULL, allow_new = TRUE, require_managed = TRUE,
+                                      batch = FALSE) {
   store <- pairwise_path(store, "store")
   existing_only <- FALSE
   has_marker <- dir.exists(file.path(store, ".judgmentllm-project-v1"))
@@ -42,6 +43,17 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
     old_launcher <- current && !judgment_selected_kit(registry$executable) %in% c("current", "external")
     if (current && allow_new && !old_launcher) {
       backend <- registry
+      if (batch) {
+        target <- pairwise_project_call(registry, "project-find", store,
+                                        "--for-batch-preparation", deadline)
+        if (is.null(target$original)) {
+          if (!pairwise_string(target$selection)) pairwise_project_registry_unavailable()
+          return(list(selection = target$selection, path = store, registry = registry,
+                      backend = backend, existing_only = FALSE))
+        }
+        if (!pairwise_string(target$original)) pairwise_project_registry_unavailable()
+        args <- c(args, paste0("--expected-original=", target$original))
+      }
       location <- pairwise_project_call(registry, "project-reserve", store, args, deadline)
     } else {
       existing_only <- TRUE
@@ -78,6 +90,36 @@ pairwise_project_location <- function(store, backend = NULL, prepare = FALSE, re
   location <- pairwise_project_paths(location)
   list(location = location, backend = backend, registry = registry,
        existing_only = existing_only)
+}
+
+pairwise_reserve_validated_batch <- function(project, wire, run_id, options, schedule_bytes) {
+  stage <- pairwise_tempdir()
+  on.exit(unlink(stage, recursive = TRUE), add = TRUE)
+  config <- file.path(stage, "batch.json")
+  write_pairwise_wire(wire, config)
+  args <- c("batch", "prepare", "--json", paste0("--config=", config),
+            paste0("--store=", project$path), paste0("--run=", run_id),
+            "--reserve-project-slot=pairwise", paste0("--project-selection=", project$selection),
+            paste0("--project-pairs-sha256=", digest::digest(schedule_bytes, algo = "sha256", serialize = FALSE)),
+            options)
+  result <- run_backend_process(project$registry$executable, args, timeout = Inf)
+  report <- parse_backend_control(result$stdout, "batch prepare")
+  if (!identical(result$status, 0L) || !identical(report$status, "ok")) {
+    stop(errorCondition(report$error$message %||% "Could not validate the Batch preparation.",
+      class = "pairwisellm_backend_command_error", command = "batch prepare",
+      category = report$error$category, code = report$data$project_storage$code))
+  }
+  location <- report$data
+  if (!identical(location$project_storage_version, 1L) ||
+      !identical(location$owner, "pairwise") || !identical(location$slot, "pairwise") ||
+      !identical(location$state, "reserved") || !pairwise_string(location$workspace) ||
+      !identical(location$admitted_run_id, run_id) ||
+      !pairwise_string(location$original) || !pairwise_string(location$project)) {
+    pairwise_project_registry_unavailable()
+  }
+  project$location <- pairwise_project_paths(location)
+  project$selection <- NULL
+  project
 }
 
 pairwise_claim_ordinary_stage <- function(store, backend, existing = FALSE) {
@@ -192,7 +234,7 @@ pairwise_compatible_project_registry_backend <- function(executable, deadline = 
   paths <- c(executable, tryCatch(find_backend_executable(), pairwisellm_backend_not_found = function(e) NULL),
     Filter(Negate(is.null), lapply(candidates, judgment_automatic_console, candidates)))
   roles <- c(pairwise_managed_backend_role,
-             if (!preparing) c("managed_project_storage_4d03baa", "managed_project_storage_a3",
+             if (!preparing) c("managed_project_storage_a4", "managed_project_storage_4d03baa", "managed_project_storage_a3",
                                "managed_project_storage_preceding"))
   roles <- intersect(roles, names(pin))
   previous <- NULL
