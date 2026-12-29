@@ -445,31 +445,89 @@ judgment_managed_launch_hash <- function(console, generation) {
   }, error = function(e) NULL, warning = function(w) NULL)
 }
 
+# Installation metadata identifies the launcher kit separately from the
+# Python payload. A launcher-only update leaves the payload unchanged.
+judgment_completion <- function(generation, root) {
+  record <- file.path(generation, "complete.json")
+  if (!file.exists(record) || !judgment_private_path(record, root, final_file = TRUE) ||
+      file.info(record)$size > 8192L) return(NULL)
+  evidence <- tryCatch(jsonlite::read_json(record), error = function(e) NULL)
+  if (is.list(evidence)) evidence
+}
+
+judgment_verified_launch <- function(generation, root, evidence) {
+  console <- judgment_console(generation)
+  if (!file.exists(console) || !judgment_private_path(console, root, final_file = TRUE)) return(FALSE)
+  if (!(identical(evidence$schema_version, 1L) || identical(evidence$schema_version, 2L)) ||
+      !identical(evidence$generation, basename(generation)) ||
+      !identical(evidence$console_sha256, judgment_hash(console))) return(FALSE)
+  if (identical(evidence$schema_version, 2L)) {
+    observed <- judgment_managed_launch_hash(console, generation)
+    if (is.null(observed) || !identical(observed, evidence$launch_sha256)) return(FALSE)
+  } else if (.Platform$OS.type != "windows" ||
+             !judgment_windows_access(console, generation, final_file = TRUE, chain = TRUE)) return(FALSE)
+  TRUE
+}
+
+# A directly selected older console can read its original. Selection by
+# path must not bypass verification inside the shared installation directory.
+judgment_check_selected <- function(console) {
+  root <- judgment_install_root()
+  if (!dir.exists(root)) return(console)
+  root <- normalizePath(root, winslash = "/", mustWork = TRUE)
+  windows <- .Platform$OS.type == "windows"
+  if (!judgment_path_below(console, root, windows)) return(console)
+  generation <- dirname(dirname(dirname(console)))
+  same <- function(a, b) if (windows) identical(tolower(a), tolower(b)) else identical(a, b)
+  if (same(dirname(generation), root) && same(console, judgment_console(generation)) &&
+      judgment_private_path(root)) {
+    evidence <- judgment_completion(generation, root)
+    if (!is.null(evidence) && judgment_verified_launch(generation, root, evidence)) return(console)
+  }
+  stop("The selected JudgmentLLM installation failed verification. ",
+       "Run install_backend() and clear the old selection. Keep your saved runs.", call. = FALSE)
+}
+
+judgment_current_kit <- function(evidence, release, kit) {
+  identical(evidence$schema_version, 2L) &&
+    identical(evidence$payload_sha256, release$payload_sha256) &&
+    is.character(kit$sha256) && identical(evidence$asset_sha256, kit$sha256)
+}
+
+judgment_installations <- function(root = judgment_install_root()) {
+  current <- historical <- character()
+  issue <- NULL
+  if (dir.exists(root) && judgment_private_path(root)) {
+    release <- judgment_release()
+    kit <- release$platforms[[judgment_platform()$target]]
+    for (generation in list.dirs(root, full.names = TRUE, recursive = FALSE)) {
+      evidence <- judgment_completion(generation, root)
+      if (is.null(evidence)) next
+      same <- identical(evidence$payload_sha256, release$payload_sha256)
+      if (!judgment_verified_launch(generation, root, evidence)) {
+        if (same) issue <- "The installed JudgmentLLM files failed verification."
+      } else if (judgment_current_kit(evidence, release, kit)) {
+        current <- c(current, judgment_console(generation))
+      } else if (same) {
+        if (is.null(issue)) issue <- "The installed JudgmentLLM launcher needs an update."
+      } else {
+        # Earlier scientific producers can still read their own originals.
+        historical <- c(historical, judgment_console(generation))
+      }
+    }
+  }
+  list(current = current, historical = historical, issue = if (!length(current)) issue)
+}
+
 judgment_registered_consoles <- function(root = judgment_install_root()) {
-  if (!dir.exists(root) || !judgment_private_path(root)) return(character())
-  candidates <- list.dirs(root, full.names = TRUE, recursive = FALSE)
-  preferred <- judgment_release()$payload_sha256
-  verified <- lapply(candidates, function(generation) {
-    record <- file.path(generation, "complete.json")
-    console <- judgment_console(generation)
-    if (!file.exists(record) || !file.exists(console) ||
-        !judgment_private_path(record, root, final_file = TRUE) ||
-        !judgment_private_path(console, root, final_file = TRUE) ||
-        file.info(record)$size > 8192) return(NULL)
-    evidence <- tryCatch(jsonlite::fromJSON(record), error = function(e) NULL)
-    if (!isTRUE(evidence$schema_version %in% c(1L, 2L)) ||
-        !identical(evidence$generation, basename(generation)) ||
-        !identical(evidence$console_sha256, judgment_hash(console))) return(NULL)
-    if (identical(evidence$schema_version, 2L)) {
-      observed <- judgment_managed_launch_hash(console, generation)
-      if (is.null(observed) || !identical(observed, evidence$launch_sha256)) return(NULL)
-    } else if (.Platform$OS.type != "windows" ||
-               !judgment_windows_access(console, generation, final_file = TRUE, chain = TRUE)) return(NULL)
-    list(console = console, preferred = identical(evidence$payload_sha256, preferred))
-  })
-  verified <- Filter(Negate(is.null), verified)
-  ordered <- order(vapply(verified, `[[`, logical(1L), "preferred"), decreasing = TRUE)
-  vapply(verified[ordered], `[[`, "", "console")
+  verified <- judgment_installations(root)
+  c(verified$current, verified$historical)
+}
+
+judgment_install_problem <- function() {
+  issue <- judgment_installations()$issue
+  if (!is.null(issue)) paste(issue, "Run install_backend() from either R package.",
+                            "Keep your existing installation and saved runs.")
 }
 
 judgment_download <- function(url, destination, size) {
@@ -547,7 +605,7 @@ install_backend <- function(bundle = NULL, release_url = NULL) {
   lock <- filelock::lock(lock_path, timeout = 600000)
   if (is.null(lock)) stop("Another backend installation is still running. Try again later.", call. = FALSE)
   on.exit(filelock::unlock(lock), add = TRUE)
-  for (console in judgment_registered_consoles(root)) {
+  for (console in judgment_installations(root)$current) {
     identity <- tryCatch(judgment_installed_identity(console, release, kit), error = function(e) NULL)
     if (!is.null(identity)) {
       message("Compatible JudgmentLLM installation already available.")

@@ -125,6 +125,9 @@ setup_backend_status <- function(version) {
                 version = version))
   }
   if (inherits(version, "pairwisellm_backend_not_found")) {
+    if (isTRUE(version$installation)) {
+      return(list(status = "unusable", message = conditionMessage(version), version = NULL))
+    }
     missing <- identical(version$source, "`PATH`")
     description <- if (missing) {
       "No JudgmentLLM installation was found."

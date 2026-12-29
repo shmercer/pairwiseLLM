@@ -53,6 +53,8 @@ pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(
 }
 
 pairwise_managed_upgrade <- function() {
+  issue <- judgment_install_problem()
+  if (!is.null(issue)) stop(errorCondition(issue, class = "pairwisellm_managed_backend_unavailable"))
   stop(errorCondition(paste(
     "New managed comparisons require the current JudgmentLLM backend.",
     "Run pairwiseLLM::install_backend() and remove or update any older explicit executable selection."
@@ -232,9 +234,12 @@ find_backend_executable <- function(executable = NULL) {
     }
   } else {
     resolved <- resolve_backend_file(executable)
-    if (!is.null(resolved)) return(resolved)
+    if (!is.null(resolved)) return(judgment_check_selected(resolved))
   }
 
+  issue <- if (identical(source, "`PATH`")) judgment_install_problem()
+  if (!is.null(issue)) stop(errorCondition(issue, source = source, installation = TRUE,
+    class = "pairwisellm_backend_not_found"))
   stop(errorCondition(
     sprintf(paste0("No usable JudgmentLLM executable found via %s. ",
                    "Set `pairwisellm_backend(executable = ...)` to the console ",

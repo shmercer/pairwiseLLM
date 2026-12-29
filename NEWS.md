@@ -2,6 +2,10 @@
 
 ## Install and reopen runs
 
+- Run `install_backend()` after updating to get the shared launcher that
+  keeps the installation verified when you switch between the CLI and R.
+  Your earlier installations and saved runs stay in place.
+
 - In a new run, use an ordinary writable project location with a compatible
   backend. The project holds a reference and the backend keeps the original
   record in private local storage. Earlier direct stores remain available.
