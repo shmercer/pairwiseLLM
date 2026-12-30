@@ -591,13 +591,16 @@ test_that("comparative Batch inspection separates failed jobs, member results an
                     source_manifest_sha256 = seal, rows = links)
   backend <- list(executable = "offline-fixture", schemas = list(batch_crosswalk = 1L, normalized_result = 1L))
   inspected <- 0L
+  opened <- list(reference = cut, crosswalk_rows = crosswalk, backend = backend,
+    bundle = list(run_directory = ref$store,
+      manifest = list(schema_version = 5L, cut = list(result_high_water_mark = 2L, fact_high_water_mark = 5L))))
   local_mocked_bindings(
     pairwise_read_native_batch_ref = function(...) ref,
     pairwise_study_batch_backend = function(...) list(backend = backend),
-    pairwise_publish_study_cut = function(...) cut,
-    pairwise_open_batch_result_cut = function(...) list(reference = cut, crosswalk_rows = crosswalk,
-      backend = backend, bundle = list(run_directory = ref$store,
-        manifest = list(schema_version = 5L, cut = list(result_high_water_mark = 2L, fact_high_water_mark = 5L)))),
+    pairwise_publish_study_cut = function(..., open_cut = FALSE) {
+      if (open_cut) opened else cut
+    },
+    pairwise_open_batch_result_cut = function(...) opened,
     pairwise_batch_source_manifest = function(...) list(manifest = source),
     pairwise_verify_native_batch_manifest = function(...) invisible(NULL),
     pairwise_verify_native_batch_crosswalk = function(...) invisible(NULL),

@@ -110,7 +110,9 @@ plan_pairwise <- function(spec, executable = NULL, schedule = NULL, progress = N
 
 #' @rdname validate_pairwise
 #' @details For a saved preparation, pass up to 16 occurrence IDs to obtain
-#'   one preview per ID in input order.
+#'   one preview per ID in input order. When using a managed backend, saved Batch
+#'   preview has no elapsed limit unless `timeout` is supplied. The limit covers
+#'   discovery, original preparation verification and preview.
 #' @export
 preview_pairwise <- function(spec, pair_uid, executable = NULL, prepared = FALSE,
                              progress = NULL, timeout = NULL) {
@@ -129,6 +131,8 @@ preview_pairwise <- function(spec, pair_uid, executable = NULL, prepared = FALSE
   }
   if (prepared && !inherits(spec, "pairwise_spec")) {
     deadline <- pairwise_execution_deadline(timeout, spec)
+    report_progress <- pairwise_operation_progress(progress, "Batch preview")
+    if (!is.null(report_progress)) report_progress("Checking the saved preparation")
     ref <- pairwise_verify_native_batch_reference(spec, executable, deadline)
     pin <- read_backend_pin()
     if (!pairwise_is_study_batch(ref, pin)) {
@@ -144,10 +148,13 @@ preview_pairwise <- function(spec, pair_uid, executable = NULL, prepared = FALSE
     selectors <- if (combined) paste0("--selectors-json=", jsonlite::toJSON(
       list(selectors = lapply(pair_uid, function(uid) list(pair_uid = uid))), auto_unbox = TRUE))
     else paste0("--pair-uid=", pair_uid)
+    if (!is.null(report_progress)) report_progress("Verifying the selected requests")
     process <- run_backend_process(backend$executable,
       c("runs", "preview", pairwise_native_batch_args(ref),
         paste0("--expected-seal=", ref$source_manifest_sha256), selectors),
-      max_stdout_bytes = 16L * 1024L^2 + 4096L, execution_deadline = deadline)
+      timeout = if (is.null(backend$managed)) 30 else Inf,
+      max_stdout_bytes = 16L * 1024L^2 + 4096L, execution_deadline = deadline,
+      wait_callback = if (!is.null(report_progress)) function() report_progress())
     response <- parse_backend_control(process$stdout, "runs preview")
     if (!identical(process$status, 0L) || !identical(response$status, "ok")) {
       pairwise_backend_command_error("runs preview", process$status, response$error$category)
