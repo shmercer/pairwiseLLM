@@ -2,6 +2,9 @@
 
 ## Install and reopen runs
 
+- Repeated discovery on Linux avoids a recursive dependency scan that could
+  terminate the R session.
+
 - The POSIX installer creates its private backend folders under a trusted
   data location. If a directory in the selected path is unsafe, setup names
   it and explains how to select a fresh user data location.
