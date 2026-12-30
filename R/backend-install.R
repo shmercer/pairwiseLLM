@@ -289,6 +289,106 @@ judgment_posix_link_target <- function(target, generation, paths, types, links,
 
 judgment_posix_launch_cache <- new.env(parent = emptyenv())
 
+judgment_launch_digest <- function(generation) {
+  cache <- judgment_posix_launch_cache
+  entries <- cache$entries
+  entry <- entries[[generation]] %||% new.env(parent = emptyenv())
+  entries[[generation]] <- NULL
+  entries <- c(setNames(list(entry), generation), entries)
+  cache$entries <- head(entries, 8L)
+  entry
+}
+
+# Nested public operations share one verification scope. Retain per-generation
+# fingerprints only until the owning call exits, including errors and interrupts.
+judgment_backend_operation <- new.env(parent = emptyenv())
+
+judgment_begin_backend_operation <- function() {
+  if (!is.null(judgment_backend_operation$launches)) return(FALSE)
+  judgment_backend_operation$launches <- new.env(parent = emptyenv())
+  TRUE
+}
+
+judgment_end_backend_operation <- function(owner) {
+  if (owner) judgment_backend_operation$launches <- NULL
+}
+
+judgment_launch_cache <- function(generation) {
+  launches <- judgment_backend_operation$launches
+  if (is.null(launches)) return(NULL)
+  if (!exists(generation, envir = launches, inherits = FALSE)) {
+    assign(generation, new.env(parent = emptyenv()), envir = launches)
+  }
+  get(generation, envir = launches, inherits = FALSE)
+}
+
+judgment_has_inspection_protocol <- function(identity) {
+  release <- judgment_release()
+  identical(release$inspection_identity_version, 1L) &&
+    identical(identity$package_payload_sha256, release$payload_sha256)
+}
+
+# Project the versioned offline snapshot into the existing single-query
+# envelopes so every caller still applies its own role and runtime checks.
+judgment_backend_information <- function(executable, args, timeout, output_limit, run) {
+  if (is.null(judgment_backend_operation$launches) || .Platform$OS.type != "unix") return(NULL)
+  release <- judgment_release()
+  if (!identical(release$inspection_identity_version, 1L)) return(NULL)
+  root <- judgment_install_root()
+  if (!dir.exists(root)) return(NULL)
+  root <- normalizePath(root, winslash = "/", mustWork = TRUE)
+  generation <- dirname(dirname(dirname(executable)))
+  if (!identical(dirname(generation), root) ||
+      !identical(executable, judgment_console(generation))) return(NULL)
+  evidence <- judgment_completion(generation, root)
+  if (!judgment_current_kit(evidence, release, release$platforms[[judgment_platform()$target]])) return(NULL)
+  if (!judgment_private_path(root) || !judgment_verified_launch(generation, root, evidence, allow_scoped = TRUE)) {
+    stop("The selected JudgmentLLM installation failed verification.", call. = FALSE)
+  }
+  cache <- judgment_launch_cache(generation)
+  snapshot <- cache$information
+  if (is.null(snapshot)) {
+    # The snapshot includes the existing managed verification. Keep its
+    # usual allowance within the caller's overall execution deadline.
+    reply <- run(c("inspection-identity", "--json"), max(timeout, 30), 16384L)
+    envelope <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL,
+                         warning = function(w) NULL)
+    data <- envelope$data
+    if (!identical(reply$status, 0L) || !identical(envelope$schema_version, 1L) ||
+        !identical(envelope$command, "inspection-identity") ||
+        !identical(envelope$status, "ok") || !is.null(envelope$error) ||
+        !is.null(envelope$run_id) || !is.null(envelope$run_status) || length(envelope$artifacts) ||
+        !identical(data$inspection_identity_version, 1L) ||
+        !identical(data$installed$package_version, release$backend_version) ||
+        !identical(data$managed$package_version, release$backend_version) ||
+        !identical(data$installed$package_payload_sha256, release$payload_sha256) ||
+        !identical(data$managed$package_payload_sha256, release$payload_sha256) ||
+        !identical(data$execution$capability_contract_version, 1L) ||
+        !is.list(data$protocols) ||
+        !all(vapply(data$protocols, function(x) is.character(x) && length(x) == 1L &&
+                    !is.na(x) && nzchar(x), logical(1L)))) {
+      stop("Could not verify the reviewed JudgmentLLM inspection identity.", call. = FALSE)
+    }
+    snapshot <- cache$information <- envelope
+  }
+  data <- snapshot$data
+  stdout <- if (identical(args, "--version")) {
+    paste0("judgmentllm ", data$installed$package_version, "\n")
+  } else if (identical(args, "--capabilities")) {
+    jsonlite::toJSON(data$protocols, auto_unbox = TRUE, null = "null")
+  } else {
+    snapshot$command <- args[[1L]]
+    snapshot$artifacts <- as.list(setNames(character(), character()))
+    snapshot$data <- if (identical(args[[1L]], "capabilities")) data$execution else
+      if ("--managed" %in% args) data$managed else data$installed
+    jsonlite::toJSON(snapshot, auto_unbox = TRUE, null = "null")
+  }
+  if (nchar(stdout, type = "bytes") > output_limit) {
+    stop("The reviewed JudgmentLLM inspection identity exceeds the response limit.", call. = FALSE)
+  }
+  list(status = 0L, stdout = as.character(stdout), stderr = "")
+}
+
 judgment_posix_launch_tree <- function(roots) {
   # Enumerate one level at a time. Repeated recursive fs scans can terminate R
   # during discovery. Keep using lstat metadata and never descend into links.
@@ -319,6 +419,19 @@ judgment_posix_launch_hash <- function(console, generation) {
       !judgment_private_path(config, generation, final_file = TRUE) ||
       !judgment_private_path(console, generation, final_file = TRUE)) return(NULL)
 
+  cache <- judgment_launch_digest(generation)
+  if (!is.null(cache$tree_paths)) {
+    # Directory inode and change time are part of the fingerprint. A changed
+    # directory forces rediscovery, including entries absent from this list.
+    paths <- judgment_posix_path(cache$tree_paths, for_fs = TRUE)
+    tree <- fs::file_info(paths, fail = FALSE, follow = FALSE)
+    if (identical(cache$stat, judgment_launch_stat(tree)) &&
+        identical(cache$links, Sys.readlink(cache$tree_paths[cache$link]))) {
+      return(cache$hash)
+    }
+  }
+  scope <- judgment_launch_cache(generation)
+  if (!is.null(scope)) scope$information <- NULL
   tree <- judgment_posix_launch_tree(roots)
   paths <- substring(as.character(tree$path), nchar(generation) + 2L)
   tree <- tree[order(paths, method = "radix"), ]
@@ -355,20 +468,25 @@ judgment_posix_launch_hash <- function(console, generation) {
       !identical(types[match(interpreter, paths)], "file") ||
       !identical(read_setting("include-system-site-packages", config_lines), "false")) return(NULL)
 
-  # Keep one generation's verified digest per R session. Scan metadata and
-  # links every time, including inode and ctime for replacements or edits.
-  stamp <- list(paths = paths, types = types, links = links,
-                stat = tree[c("size", "device_id", "inode", "change_time", "modification_time")])
-  cache <- judgment_posix_launch_cache
-  if (identical(cache$generation, generation) && identical(cache$stamp, stamp)) return(cache$hash)
   hashes <- rep("", length(paths))
   hashes[link] <- unname(links)
   hashes[types == "file"] <- vapply(as.character(tree$path[types == "file"]), judgment_hash, "")
   hash <- digest::digest(list(paths, types, hashes), algo = "sha256")
-  cache$generation <- generation
-  cache$stamp <- stamp
+  cache$tree_paths <- as.character(tree$path)
+  cache$stat <- judgment_launch_stat(tree)
+  cache$link <- link
+  cache$links <- unname(links)
   cache$hash <- hash
   hash
+}
+
+judgment_launch_stat <- function(tree) {
+  stat <- as.list(tree[c("type", "permissions", "user", "group", "size", "device_id", "inode")])
+  # fs derives identical epoch times with different zone attributes for a
+  # combined lstat and a directory walk. Compare their exact numeric values.
+  stat$change_time <- as.numeric(tree$change_time)
+  stat$modification_time <- as.numeric(tree$modification_time)
+  stat
 }
 
 judgment_native_output_default <- function(provider, endpoint, mode) {
@@ -377,8 +495,11 @@ judgment_native_output_default <- function(provider, endpoint, mode) {
 }
 
 judgment_backend_candidates <- function(legacy) {
-  registered <- judgment_registered_consoles()
-  structure(unique(c(registered, legacy)), registered = registered)
+  defer <- .Platform$OS.type == "unix" &&
+    identical(judgment_release()$inspection_identity_version, 1L)
+  installations <- judgment_installations(verify = !defer)
+  registered <- c(installations$current, installations$historical)
+  structure(unique(c(registered, legacy)), registered = registered, verify_registered = defer)
 }
 
 judgment_path_below <- function(path, roots, windows) {
@@ -467,7 +588,14 @@ judgment_external_console_path <- function(path, root = judgment_install_root())
 }
 
 judgment_automatic_console <- function(path, candidates) {
-  if (path %in% attr(candidates, "registered", exact = TRUE)) return(resolve_backend_file(path))
+  if (path %in% attr(candidates, "registered", exact = TRUE)) {
+    resolved <- resolve_backend_file(path)
+    if (is.null(resolved) || !isTRUE(attr(candidates, "verify_registered", exact = TRUE))) {
+      return(resolved)
+    }
+    return(tryCatch(judgment_check_selected(path, resolved), error = function(e) NULL,
+                    warning = function(w) NULL))
+  }
   external <- tryCatch(judgment_external_console_path(path),
                        error = function(e) NULL, warning = function(w) NULL)
   if (is.null(external) || !judgment_trusted_legacy(path, external)) return(NULL)
@@ -504,18 +632,39 @@ judgment_completion <- function(generation, root) {
   if (is.list(evidence)) evidence
 }
 
-judgment_verified_launch <- function(generation, root, evidence) {
+judgment_verified_launch <- function(generation, root, evidence, allow_scoped = FALSE) {
   console <- judgment_console(generation)
   if (!file.exists(console) || !judgment_private_path(console, root, final_file = TRUE)) return(FALSE)
   if (!(identical(evidence$schema_version, 1L) || identical(evidence$schema_version, 2L)) ||
       !identical(evidence$generation, basename(generation)) ||
       !identical(evidence$console_sha256, judgment_hash(console))) return(FALSE)
+  scope <- if (.Platform$OS.type == "unix") judgment_launch_cache(generation)
+  release <- if (!is.null(scope) && allow_scoped) judgment_release()
+  scoped <- identical(release$inspection_identity_version, 1L) &&
+    judgment_current_kit(evidence, release, release$platforms[[judgment_platform()$target]])
+  if (scoped && identical(scope$selection$evidence, evidence) &&
+      identical(scope$selection$root, root)) return(TRUE)
   if (identical(evidence$schema_version, 2L)) {
     observed <- judgment_managed_launch_hash(console, generation)
     if (is.null(observed) || !identical(observed, evidence$launch_sha256)) return(FALSE)
   } else if (.Platform$OS.type != "windows" ||
              !judgment_windows_access(console, generation, final_file = TRUE, chain = TRUE)) return(FALSE)
+  if (scoped) scope$selection <- list(root = root, evidence = evidence)
   TRUE
+}
+
+# A positive scope entry may serve nested read-only discovery. Before every
+# real subprocess, recheck the fingerprint and completion record so a change
+# between a progress callback, identity lookup and dispatch cannot be hidden.
+judgment_verify_process_launch <- function(requested, resolved) {
+  launches <- judgment_backend_operation$launches
+  if (is.null(launches) || .Platform$OS.type != "unix") return(TRUE)
+  generation <- dirname(dirname(dirname(requested)))
+  entry <- get0(generation, envir = launches, inherits = FALSE)$selection
+  if (is.null(entry) || !identical(requested, judgment_console(generation))) return(TRUE)
+  evidence <- judgment_completion(generation, entry$root)
+  identical(requested, resolved) && identical(evidence, entry$evidence) &&
+    judgment_private_path(entry$root) && judgment_verified_launch(generation, entry$root, evidence)
 }
 
 # A directly selected older console can read its original. Selection by
@@ -544,7 +693,7 @@ judgment_check_selected <- function(supplied, console) {
     if (same(dirname(generation), canonical) && same(console, judgment_console(generation)) &&
         judgment_private_path(root)) {
       evidence <- judgment_completion(generation, canonical)
-      if (!is.null(evidence) && judgment_verified_launch(generation, canonical, evidence)) return(console)
+      if (!is.null(evidence) && judgment_verified_launch(generation, canonical, evidence, allow_scoped = TRUE)) return(console)
     }
   }
   stop("The selected JudgmentLLM installation failed verification.", call. = FALSE)
@@ -576,7 +725,7 @@ judgment_launcher_update <- function() {
         "Run install_backend() and clear the old selection. Keep your saved runs.")
 }
 
-judgment_installations <- function(root = judgment_install_root()) {
+judgment_installations <- function(root = judgment_install_root(), verify = TRUE) {
   current <- historical <- character()
   issue <- NULL
   if (dir.exists(root) && judgment_private_path(root)) {
@@ -586,7 +735,7 @@ judgment_installations <- function(root = judgment_install_root()) {
       evidence <- judgment_completion(generation, root)
       if (is.null(evidence)) next
       same <- identical(evidence$payload_sha256, release$payload_sha256)
-      if (!judgment_verified_launch(generation, root, evidence)) {
+      if (verify && !judgment_verified_launch(generation, root, evidence)) {
         if (same) issue <- "The installed JudgmentLLM files failed verification."
       } else if (judgment_current_kit(evidence, release, kit)) {
         current <- c(current, judgment_console(generation))

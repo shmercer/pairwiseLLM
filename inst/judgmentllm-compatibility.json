@@ -1409,5 +1409,78 @@
     "managed_runtime_contract_version": 1,
     "ordinary_capability_contract_version": 1,
     "bound_luna_choice_version": 1
+  },
+  "managed_project_storage_s2_predecessor": {
+    "name": "judgmentllm",
+    "version": "0.1.0a4",
+    "repository": "https://github.com/shmercer/judgmentLLM",
+    "commit": "a008b3272a2fc4876ff32b2e0c9e1ab961f46a72",
+    "tree": "c0c6a62163de63c96547534557c5daf156a0fc84",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a4-py3-none-any.whl",
+    "wheel_sha256": "8c8bd2a2d7265754388fce474850dff9ac28c2db06335ed200219942748d5504",
+    "package_payload_sha256": "5d5209422e6e73dc773e7a062ac85d4a0196b955919621ed370b4903a6097313",
+    "installed_identity_version": 1,
+    "managed_installation_version": 1,
+    "result_cut_version": 1,
+    "terminal_outcomes_version": 1,
+    "decisions_snapshot_version": 5,
+    "sealed_synthetic_decisions_version": 1,
+    "cache_preview_version": 1,
+    "named_batch_audit_verification_version": 1,
+    "runtimes": {
+      "linux": {
+        "profile_id": "677af50db0ccbf82930385b7ff095e283b2283b050e90587009c7d56dbb38655",
+        "archive_sha256": "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7"
+      },
+      "darwin": {
+        "profile_id": "c626038578da843e86810b054ec692e0eec98e4bc9f8197da3a6a1030a7a289c",
+        "archive_sha256": "d642d077d284f2cb95c9ddef23f186257f3383ea6a8d249c54cb4129f6f0a88e"
+      },
+      "win32": {
+        "profile_id": "4e2aeddad0a8de89d50fc3aee82ae4055b69302f2fb158a4f40f2426e549b99c",
+        "archive_sha256": "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82"
+      }
+    },
+    "managed_runtime_contract_version": 1,
+    "ordinary_capability_contract_version": 1,
+    "bound_luna_choice_version": 1
+  },
+  "managed_project_storage_d2_predecessor": {
+    "name": "judgmentllm",
+    "version": "0.1.0a4",
+    "repository": "https://github.com/shmercer/judgmentLLM",
+    "commit": "fc815bb66eb7edd29d9ca8925636410f6edaf3aa",
+    "tree": "7c71a8ad30a5f36532bdc193b2e416a22a7203c2",
+    "uv_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+    "wheel": "judgmentllm-0.1.0a4-py3-none-any.whl",
+    "wheel_sha256": "3436b82b1ed3538abd3cf556212885c3a78250757a59a46f1365766e5f8b014d",
+    "package_payload_sha256": "d646d322da9d92dbce4a3dd61aacee94c7633826c035db6c2e59c53b0d219b24",
+    "installed_identity_version": 1,
+    "managed_installation_version": 1,
+    "result_cut_version": 1,
+    "terminal_outcomes_version": 1,
+    "decisions_snapshot_version": 5,
+    "sealed_synthetic_decisions_version": 1,
+    "cache_preview_version": 1,
+    "named_batch_audit_verification_version": 1,
+    "runtimes": {
+      "linux": {
+        "profile_id": "677af50db0ccbf82930385b7ff095e283b2283b050e90587009c7d56dbb38655",
+        "archive_sha256": "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7"
+      },
+      "darwin": {
+        "profile_id": "c626038578da843e86810b054ec692e0eec98e4bc9f8197da3a6a1030a7a289c",
+        "archive_sha256": "d642d077d284f2cb95c9ddef23f186257f3383ea6a8d249c54cb4129f6f0a88e"
+      },
+      "win32": {
+        "profile_id": "4e2aeddad0a8de89d50fc3aee82ae4055b69302f2fb158a4f40f2426e549b99c",
+        "archive_sha256": "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82"
+      }
+    },
+    "managed_runtime_contract_version": 1,
+    "ordinary_capability_contract_version": 1,
+    "bound_luna_choice_version": 1,
+    "sealed_generative_live_predecessor": "fd9c64783a4d2aa6be49a4c50328d3b169811903131021743bb44975f1e5ec6f"
   }
 }

@@ -158,11 +158,15 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
                                                           "openai_comparative_expanded_waves"),
                                           reference = NULL, result_cut = NULL, progress = NULL,
                                           publish_current = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   publish_current <- pairwise_value(publish_current, "logical", "publish_current")
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   report_progress <- pairwise_batch_read_progress(progress)
   with_reference <- !is.null(reference)
   saved <- with_reference && !is.null(result_cut)
+  requested_cut_id <- if (saved && pairwise_string(result_cut)) result_cut
+  opened <- NULL
   pin <- read_backend_pin()
   study <- FALSE
   if (with_reference) {
@@ -175,17 +179,13 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
     ref <- reference
     study <- pairwise_is_study_batch(ref, pin)
     if (is.null(pairs) && study) pairs <- pairwise_saved_batch_pairs(ref)
-    if (pairwise_string(result_cut)) {
-      result_cut <- verify_pairwise_batch_result_cut(ref, result_cut, executable)
-      saved <- TRUE
-    }
     wave_role <- pairwise_anthropic_reference_wave_role(ref, pin)
     if (identical(pairwise_openai_batch_role(ref, pin), "openai_comparative_expanded_waves")) {
       wave_role <- "openai_comparative_expanded_waves"
     }
     if (!saved && !is.null(wave_role)) {
       backend_pin <- wave_role
-    } else if (saved || !study) {
+    } else if ((saved || !study) && is.null(requested_cut_id)) {
       pairwise_check_saved_batch_result_cut(result_cut, ref)
     }
     run_id <- ref$run_id
@@ -221,26 +221,30 @@ import_pairwise_batch_results <- function(pairs = NULL, run_id, store, source_ma
       ids <- sub("[.]json$", "", list.files(file.path(directory, "batch", "audits"),
                                              pattern = "^[0-9a-f]{64}[.]json$"))
       verified <- Filter(Negate(is.null), lapply(ids, function(id) {
-        tryCatch(verify_pairwise_batch_result_cut(ref, id, executable), error = function(e) NULL)
+        tryCatch(pairwise_open_batch_result_cut(ref, id, executable, NULL,
+          allow_partitioned_reader = TRUE), error = function(e) NULL)
       }))
       if (length(verified) > 1L) {
-        verified_ids <- vapply(verified, `[[`, "", "bundle_id")
+        verified_ids <- vapply(verified, function(item) item$reference$bundle_id, "")
         pairwise_config_error("result_cut", paste("choose a saved cut:", paste(verified_ids, collapse = ", ")))
       }
-      result_cut <- if (length(verified)) verified[[1L]]
+      opened <- if (length(verified)) verified[[1L]]
       else pairwise_config_error("result_cut", "collect the original Batch before selecting a verified result cut")
     } else {
       if (!is.null(report_progress)) report_progress("Publishing the saved local evidence")
-      result_cut <- pairwise_publish_study_cut(ref, backend,
-        wait_callback = if (!is.null(report_progress)) function() report_progress())
+      opened <- pairwise_publish_study_cut(ref, backend,
+        wait_callback = if (!is.null(report_progress)) function() report_progress(),
+        open_cut = TRUE)
     }
     saved <- TRUE
   }
   if (saved) {
     if (!is.null(report_progress)) report_progress("Verifying the saved result cut and crosswalk")
-    opened <- pairwise_open_batch_result_cut(ref, result_cut$bundle_id, executable,
-                                             result_cut$crosswalk_store, saved = result_cut,
-                                             allow_partitioned_reader = TRUE)
+    if (is.null(opened)) {
+      selected <- if (is.null(requested_cut_id)) result_cut
+      opened <- pairwise_open_batch_result_cut(ref, requested_cut_id %||% selected$bundle_id,
+        executable, selected$crosswalk_store, saved = selected, allow_partitioned_reader = TRUE)
+    }
     bundle <- opened$bundle
     backend <- opened$backend
     waves <- pairwise_openai_waves_reference(ref, pin)

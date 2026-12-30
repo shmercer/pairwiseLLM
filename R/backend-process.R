@@ -1,3 +1,15 @@
+run_backend_information <- function(executable, args, timeout = 5, max_output_bytes = 4096L,
+                                    execution_deadline = NULL) {
+  run <- function(command, limit, bytes) {
+    run_backend_process(executable, command, timeout = limit, max_output_bytes = bytes,
+                        execution_deadline = execution_deadline)
+  }
+  pairwise_check_execution_deadline(execution_deadline)
+  response <- judgment_backend_information(executable, args, timeout, max_output_bytes, run)
+  pairwise_check_execution_deadline(execution_deadline)
+  response %||% run(args, timeout, max_output_bytes)
+}
+
 backend_process_env <- function() {
   env <- c(
     PATH = Sys.getenv("PATH"), TMPDIR = tempdir(),
@@ -162,8 +174,10 @@ run_backend_process <- function(executable, args, timeout = 30, max_output_bytes
       "pairwisellm_backend_launch_failed"
     )
   }
+  requested <- executable
   executable <- resolve_backend_file(executable)
-  if (is.null(executable) || !backend_launcher_format(executable)) launch_error()
+  if (is.null(executable) || !backend_launcher_format(executable) ||
+      !judgment_verify_process_launch(requested, executable)) launch_error()
   unix <- .Platform$OS.type == "unix"
   stopifnot(is.null(stderr_callback) || is.function(stderr_callback),
             is.null(wait_callback) || is.function(wait_callback))

@@ -100,6 +100,8 @@
 #' @export
 submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL, progress = NULL,
                                    deadline_seconds = NULL) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   pairwise_validate_batch_deadline(deadline_seconds)
   deadline <- pairwise_execution_deadline(deadline_seconds, reference)
   ref <- pairwise_verify_native_batch_reference(reference, executable, deadline)

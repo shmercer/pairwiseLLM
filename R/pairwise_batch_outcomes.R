@@ -57,6 +57,8 @@
 #' @export
 inspect_pairwise_batch <- function(pairs = NULL, reference, result_cut = NULL, original_cut = NULL,
                                    executable = NULL, quiet = !interactive()) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   quiet <- pairwise_value(quiet, "logical", "quiet")
   ref <- pairwise_verify_native_batch_reference(reference, executable)
   pin <- read_backend_pin()

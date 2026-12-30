@@ -210,6 +210,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
                                    max_job_requests = NULL, max_job_input_bytes = NULL,
                                    queue_input_tokens = NULL, queue_utilization_percent = NULL,
                                    progress = NULL, batch_capacity = NULL, automatic_retry = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   automatic_retry <- pairwise_value(automatic_retry, "logical", "automatic_retry")
   if (!is.null(progress)) progress <- pairwise_value(progress, "logical", "progress")
   progress_report <- pairwise_operation_progress(progress, "Batch")
@@ -487,6 +489,8 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
 #' @rdname prepare_pairwise_batch
 #' @export
 pairwise_batch_status <- function(reference, executable = NULL, original_job_offset = NULL) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   ref <- pairwise_verify_native_batch_reference(reference, executable)
   pin <- read_backend_pin()
   if (pairwise_is_study_batch(ref, pin)) {

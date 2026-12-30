@@ -89,6 +89,9 @@ informational and requires no storage settings.
 Validate, plan, and preview pairwise comparisons offline
 }
 \details{
+For a saved preparation, pass up to 16 occurrence IDs to obtain
+one preview per ID in input order.
+
 These operations call only the installed CLI's offline commands.
 They use the restricted launcher environment and temporary configuration
 and template files, which are removed on return. The preview result

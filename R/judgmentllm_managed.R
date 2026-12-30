@@ -2,8 +2,8 @@ pairwise_managed_backend_role <- "managed_project_storage_candidate"
 pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_study_backend_h_release", "managed_study_backend_h_release_preview", "managed_study_backend_h", "managed_study_backend_g3",
                                     "managed_study_backend_package_g")
 pairwise_managed_backend_roles <- c(pairwise_current_managed_roles,
-                                   "managed_project_storage_a4",
-                                   "managed_project_storage_4d03baa",
+                                   "managed_project_storage_s2_predecessor", "managed_project_storage_a4",
+                                 "managed_project_storage_d2_predecessor", "managed_project_storage_4d03baa",
                                    "managed_project_storage_a3",
                                    "managed_project_storage_preceding",
                                    "managed_project_storage_reviewed",
@@ -20,7 +20,7 @@ pairwise_managed_backend_roles <- c(pairwise_current_managed_roles,
 pairwise_ordinary_backend_features <- function(backend, execution_deadline = NULL) {
   if (is.null(backend$managed) ||
       !identical(backend$ordinary_capability_contract_version, 1L)) return(character())
-  process <- run_backend_process(backend$executable, c("capabilities", "--json"), timeout = 5,
+  process <- run_backend_information(backend$executable, c("capabilities", "--json"), timeout = 5,
                                  execution_deadline = execution_deadline)
   if (!identical(process$status, 0L)) return(character())
   report <- tryCatch(parse_backend_control(process$stdout, "capabilities"),
@@ -39,7 +39,7 @@ pairwise_ordinary_cache_feature <- function(provider, mode) {
 
 pairwise_verify_managed_backend <- function(backend, pin = read_backend_pin()[[pairwise_managed_backend_role]],
                                              execution_deadline = NULL) {
-  process <- run_backend_process(backend$executable, c("installed-identity", "--managed", "--json"),
+  process <- run_backend_information(backend$executable, c("installed-identity", "--managed", "--json"),
                                  timeout = 30, max_output_bytes = 4096L,
                                  execution_deadline = execution_deadline)
   report <- if (identical(process$status, 0L)) {
@@ -190,7 +190,8 @@ pairwise_managed_cut_reference <- function(path, ref, opened) {
 
 
 pairwise_managed_saved_cut_payload <- function(payload) {
-  roles <- c(pairwise_managed_backend_role, "managed_project_storage_4d03baa",
+  roles <- c(pairwise_managed_backend_role, "managed_project_storage_s2_predecessor", "managed_project_storage_a4",
+             "managed_project_storage_d2_predecessor", "managed_project_storage_4d03baa",
              "managed_project_storage_a3", "managed_project_storage_preceding",
              "managed_project_storage_reviewed", "managed_study_backend_h_release")
   pins <- read_backend_pin()
