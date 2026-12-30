@@ -141,15 +141,26 @@ pairwise_publish_project <- function(project, catalog, run_id, deadline = NULL) 
 }
 
 pairwise_project_reference_path <- function(reference, kind, executable = NULL) {
+  pairwise_project_reference_details(reference, kind, executable)$reference
+}
+
+pairwise_project_reference_details <- function(reference, kind, executable = NULL, deadline = NULL) {
+  pairwise_check_execution_deadline(deadline)
   reference <- pairwise_path(reference, "reference")
   if (dir.exists(reference)) {
-    project <- pairwise_project_location(reference, executable)
+    project <- pairwise_project_location(reference, executable, deadline = deadline)
     location <- project$location
+    registry <- project$registry
   } else {
-    location <- pairwise_locate_project_reference(reference, executable)
+    project <- pairwise_locate_project_reference(reference, executable, deadline = deadline,
+                                                 with_registry = TRUE)
+    location <- project$location
+    registry <- project$registry
   }
-  if (is.null(location)) return(reference)
-  paste0(location$workspace, if (kind == "live") ".live.json" else ".decisions.json")
+  if (!is.null(location)) {
+    reference <- paste0(location$workspace, if (kind == "live") ".live.json" else ".decisions.json")
+  }
+  list(reference = reference, registry = registry)
 }
 
 pairwise_project_registry_unavailable <- function() {
@@ -158,7 +169,7 @@ pairwise_project_registry_unavailable <- function() {
 }
 
 pairwise_locate_project_reference <- function(reference, executable = NULL, preparing = FALSE,
-                                              deadline = NULL) {
+                                              deadline = NULL, with_registry = FALSE) {
   backend <- pairwise_compatible_project_registry_backend(executable, deadline, preparing)
   if (is.null(backend)) {
     info <- file.info(reference)
@@ -182,15 +193,18 @@ pairwise_locate_project_reference <- function(reference, executable = NULL, prep
       !pairwise_string(location$workspace) || !pairwise_string(location$project)) {
     pairwise_config_error("reference", "open the original through the local saved-run list")
   }
-  pairwise_project_paths(location)
+  location <- pairwise_project_paths(location)
+  if (with_registry) list(location = location, registry = backend) else location
 }
 
 pairwise_compatible_project_registry_backend <- function(executable, deadline = NULL,
                                                          preparing = FALSE) {
   pin <- read_backend_pin()
   candidates <- pairwise_backend_path_candidates()
-  paths <- c(executable, tryCatch(find_backend_executable(), pairwisellm_backend_not_found = function(e) NULL),
-    Filter(Negate(is.null), lapply(candidates, judgment_automatic_console, candidates)))
+  configured <- if (pairwise_backend_explicit(NULL)) {
+    tryCatch(find_backend_executable(), pairwisellm_backend_not_found = function(e) NULL)
+  }
+  paths <- c(executable, configured, lapply(candidates, judgment_automatic_console, candidates))
   roles <- c(pairwise_managed_backend_role,
              if (!preparing) c("managed_project_storage_4d03baa", "managed_project_storage_a3",
                                "managed_project_storage_preceding"))

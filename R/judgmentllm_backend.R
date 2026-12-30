@@ -37,12 +37,7 @@ pairwisellm_backend <- function(executable = NULL, managed = FALSE) {
 
 pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(), payload = NULL,
                                                execution_deadline = NULL) {
-  roles <- intersect(pairwise_current_managed_roles, names(pin))
-  if (!is.null(payload)) {
-    roles <- intersect(pairwise_managed_backend_roles, names(pin))
-    roles <- roles[vapply(pin[roles], function(record) identical(record$package_payload_sha256, payload), logical(1L))]
-    if (!length(roles)) pairwise_original_live_error("backend identity")
-  }
+  roles <- pairwise_saved_backend_roles(pin, payload)
   preferred <- function(backend) {
     identical(backend$managed$package_payload_sha256, pin[[roles[[1L]]]]$package_payload_sha256)
   }
@@ -50,6 +45,16 @@ pairwise_current_managed_backend <- function(executable, pin = read_backend_pin(
     pairwise_check_backend_identity(path, pin, roles, "managed execution", "pairwisellm_managed_backend",
       execution_deadline = execution_deadline)$backend
   }, preferred)
+}
+
+pairwise_saved_backend_roles <- function(pin, payload) {
+  roles <- intersect(pairwise_current_managed_roles, names(pin))
+  if (!is.null(payload)) {
+    roles <- intersect(pairwise_managed_backend_roles, names(pin))
+    roles <- roles[vapply(pin[roles], function(record) identical(record$package_payload_sha256, payload), logical(1L))]
+    if (!length(roles)) pairwise_original_live_error("backend identity")
+  }
+  roles
 }
 
 pairwise_managed_upgrade <- function() {
