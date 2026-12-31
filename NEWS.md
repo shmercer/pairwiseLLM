@@ -1,5 +1,7 @@
 # pairwiseLLM 1.6.0.9001
 
+- Managed OpenAI and Gemini Batch collection and resumption now accept `original_only = TRUE`. A held create stays unresolved while identified originals are collected.
+
 ## Install and reopen runs
 
 - Repeated discovery on Linux avoids a recursive dependency scan that could

@@ -110,7 +110,8 @@ and retain or recover the first original create receipt.}
 to \code{TRUE} to authorize one bounded download for the original accepted
 job. Use a single pass with \code{wait_seconds = NULL} and \code{advance_waves = FALSE}.}
 
-\item{original_only}{On an Anthropic study run, require original-only
+\item{original_only}{On a managed OpenAI or Gemini run, collect
+only originally accepted jobs. Keep wave advancement off. On an Anthropic study run, require original-only
 collection under the execution lock. The backend refuses a registered
 retry before provider activity.}
 }

@@ -31,7 +31,8 @@ use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend
 
 \item{pairs}{Original scientific schedule, required for Anthropic Messages.}
 
-\item{original_only}{Require Anthropic study original work under the
+\item{original_only}{On a managed OpenAI or Gemini run, resume
+only originally accepted jobs. Keep wave advancement off. Require Anthropic study original work under the
 backend's original-only guard. A registered retry causes a refusal.}
 
 \item{progress}{Show study Batch resume progress. The default uses
