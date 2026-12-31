@@ -227,21 +227,31 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   store <- location$store
   project <- pairwise_project_location(store, executable, TRUE,
     allow_new = automatic || identical(role, pairwise_study_batch_role),
-    require_managed = identical(role, pairwise_study_batch_role))
-  if (!is.null(project)) store <- project$location$workspace
-  if (named || !is.null(project)) {
+    require_managed = identical(role, pairwise_study_batch_role), batch = TRUE)
+  fresh_project <- !is.null(project$selection)
+  authored_wire <- wire
+  admitted <- project$location$admitted_run_id
+  if (!is.null(admitted)) {
+    if (!is.null(location$explicit_id) && !identical(location$explicit_id, admitted)) {
+      pairwise_config_error("run_id", "use the identifier recorded in the original Batch reservation")
+    }
+    run_id <- admitted
+  }
+  if (!is.null(project) && !fresh_project) store <- project$location$workspace
+  if (!fresh_project && (named || !is.null(project))) {
     lock <- pairwise_preparation_lock(store)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  if (!is.null(project)) wire <- pairwise_snapshot_project_sources(wire, store,
+  if (!is.null(project) && !fresh_project) wire <- pairwise_snapshot_project_sources(wire, store,
     retain = !file.exists(file.path(store, "pairwise-batch-study.json")))
-  options <- list(pairwise_batch_schedule(pairs), role, max_job_requests, max_job_input_bytes,
+  schedule <- pairwise_batch_schedule(pairs)
+  options <- list(schedule, role, max_job_requests, max_job_input_bytes,
                   queue_input_tokens, queue_utilization_percent, batch_capacity, automatic_retry)
   fingerprint <- pairwise_study_fingerprint(wire, options)
   proof <- file.path(store, "pairwise-batch-study.json")
-  reused_storage <- !is.null(project) && !isTRUE(project$existing_only) &&
+  reused_storage <- !is.null(project) && !fresh_project && !isTRUE(project$existing_only) &&
     pairwise_recover_unstarted_batch(store, project$backend)
-  if (dir.exists(store) && !reused_storage) {
+  if (!fresh_project && dir.exists(store) && !reused_storage) {
     pairwise_match_study(proof, fingerprint)
     ref <- if (!is.null(project) && !isTRUE(project$existing_only) &&
                !file.exists(file.path(store, "pairwise-batch.json"))) {
@@ -328,9 +338,7 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   if (anthropic_waves && !identical(anthropic_wave_role, pairwise_anthropic_wave_retry_role) && !full) {
     pairwise_config_error("spec", "use full capture for Anthropic Messages original waves")
   }
-  materials <- pairwise_native_batch_source_commitments(wire, waves = waves || study)
   run_id <- pairwise_value(run_id, "id", "run_id")
-  schedule <- pairwise_batch_schedule(pairs)
   bytes <- pairwise_batch_schedule_bytes(schedule)
   if (!length(schedule) || !identical(pairwise_batch_read_bytes(wire$pairs, length(bytes), archive = FALSE),
                                       bytes)) {
@@ -367,6 +375,21 @@ prepare_pairwise_batch <- function(spec, pairs, run_id = NULL, store = NULL, exe
   } else {
     pairwisellm_backend(executable)
   }
+  if (fresh_project) {
+    project <- pairwise_reserve_validated_batch(project, wire, run_id, study_args, bytes)
+    store <- project$location$workspace
+    lock <- pairwise_preparation_lock(store)
+    on.exit(filelock::unlock(lock), add = TRUE)
+    if (file.exists(store)) pairwise_config_error("store", "the original is already being prepared; reopen the same project")
+    execution <- wire$execution
+    wire <- pairwise_snapshot_project_sources(authored_wire, store)
+    fingerprint <- pairwise_study_fingerprint(wire, options)
+    wire$execution <- execution
+    if (!identical(pairwise_batch_read_bytes(wire$pairs, length(bytes), archive = FALSE), bytes)) {
+      pairwise_config_error("pairs", "the authored schedule changed; inspect the saved reservation")
+    }
+  }
+  materials <- pairwise_native_batch_source_commitments(wire, waves = waves || study)
   store <- pairwise_path(store, "store")
   if (!reused_storage) {
     if (is.null(project)) {
@@ -718,7 +741,10 @@ pairwise_native_batch_check_spec <- function(wire, ordinary_anthropic = FALSE, o
     pairwise_config_error("spec", "use a V3 native Batch route for a supported comparative model")
   }
   if (ordinary) {
-    if (isTRUE(wire$allow_ties) || isTRUE(wire$execution$explanations) ||
+    if (isTRUE(wire$allow_ties)) {
+      pairwise_config_error("allow_ties", "set to FALSE for forced-choice native Batch")
+    }
+    if (isTRUE(wire$execution$explanations) ||
         !identical(wire$execution$grouping %||% "independent", "independent")) {
       pairwise_config_error("spec", "use independent forced choices")
     }
