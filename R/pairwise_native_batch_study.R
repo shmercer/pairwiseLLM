@@ -262,7 +262,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   provider <- manifest$generation$provider
   if (!is.null(pairs)) pairwise_batch_verify_schedule(manifest, pairwise_batch_schedule(pairs))
   original_anthropic <- original_only && provider == "anthropic"
-  if (original_only && advance_waves) {
+  if (original_only && !original_anthropic && advance_waves) {
     pairwise_config_error("original_only", "use original-only collection without wave advancement")
   }
   if (original_only && !original_anthropic &&
