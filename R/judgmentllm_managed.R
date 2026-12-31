@@ -4,6 +4,7 @@ pairwise_current_managed_roles <- c(pairwise_managed_backend_role, "managed_stud
 pairwise_managed_backend_roles <- c(pairwise_current_managed_roles,
                                    "managed_project_storage_s2_predecessor", "managed_project_storage_a4",
                                    "managed_project_storage_d2",
+                                   "managed_project_storage_study_composed",
                                    "managed_project_storage_study_rehearsal",
                                    "managed_project_storage_d2_rehearsal",
                                  "managed_project_storage_d2_predecessor", "managed_project_storage_4d03baa",
@@ -195,6 +196,7 @@ pairwise_managed_cut_reference <- function(path, ref, opened) {
 pairwise_managed_saved_cut_payload <- function(payload) {
   roles <- c(pairwise_managed_backend_role, "managed_project_storage_s2_predecessor", "managed_project_storage_a4",
              "managed_project_storage_d2",
+             "managed_project_storage_study_composed",
              "managed_project_storage_study_rehearsal",
              "managed_project_storage_d2_rehearsal",
              "managed_project_storage_d2_predecessor", "managed_project_storage_4d03baa",
