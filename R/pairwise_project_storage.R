@@ -249,6 +249,7 @@ pairwise_compatible_project_registry_backend <- function(executable, deadline = 
   selected <- c(executable, configured)
   roles <- c(pairwise_managed_backend_role,
              if (!preparing) c("managed_project_storage_s2_predecessor", "managed_project_storage_a4",
+                               "managed_project_storage_d2_rehearsal",
                                "managed_project_storage_d2_predecessor",
                                "managed_project_storage_4d03baa", "managed_project_storage_a3",
                                "managed_project_storage_preceding"))
