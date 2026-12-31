@@ -432,7 +432,7 @@ pairwise_original_live_backend <- function(executable, intent = NULL, execution_
     pairwise_new_managed_backend(executable, execution_deadline = execution_deadline)
   } else pairwise_current_managed_backend(executable, payload = intent$backend_payload_sha256,
                                            execution_deadline = execution_deadline)
-  process <- run_backend_process(backend$executable, "--capabilities",
+  process <- run_backend_information(backend$executable, "--capabilities",
                                  timeout = 5, max_output_bytes = 4096L,
                                  execution_deadline = execution_deadline)
   protocols <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)

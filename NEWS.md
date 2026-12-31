@@ -35,6 +35,8 @@
   Batch exports show verified execution outcomes alongside scientific judgments.
 - Use `import_pairwise_batch_results(publish_current = TRUE)` to save an exact
   cut of local evidence after a terminal Batch job error.
+- Saved managed Batch previews report progress while verifying larger runs and
+  honor an optional elapsed time limit across backend discovery and verification.
 - Explicit Batch caching uses the capability reported by a verified managed
   backend, preserving preparation on compatible earlier study builds.
 - Verify the Windows launch chain when private Python directories carry an

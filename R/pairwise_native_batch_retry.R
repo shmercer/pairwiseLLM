@@ -296,7 +296,7 @@ retry_pairwise_batch <- function(reference, result_cut = NULL, pair_uids = NULL,
     retry_capability <- if (anthropic) "anthropic-messages-expiration-retry-v1" else "openai-responses-wave-retry-v1"
     wait_capability <- if (anthropic) "anthropic-messages-wave-retry-wait-v1" else "openai-responses-wave-retry-wait-v1"
   }
-  capability <- run_backend_process(backend$executable, "--capabilities", timeout = 5)
+  capability <- run_backend_information(backend$executable, "--capabilities", timeout = 5)
   advertised <- tryCatch(jsonlite::parse_json(capability$stdout), error = function(e) NULL)
   if (!identical(capability$status, 0L) || !pairwise_batch_array(advertised) ||
       !all(vapply(advertised, pairwise_string, logical(1L))) ||
@@ -866,7 +866,7 @@ pairwise_study_gemini_retry_inspection <- function(backend, args, ref, cut, link
 }
 
 pairwise_managed_retry_capable <- function(backend, execution_deadline = NULL) {
-  capability <- run_backend_process(backend$executable, "--capabilities", timeout = 5,
+  capability <- run_backend_information(backend$executable, "--capabilities", timeout = 5,
                                     execution_deadline = execution_deadline)
   advertised <- tryCatch(jsonlite::parse_json(capability$stdout), error = function(e) NULL)
   identical(capability$status, 0L) && pairwise_batch_array(advertised) &&

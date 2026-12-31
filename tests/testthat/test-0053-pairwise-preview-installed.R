@@ -713,3 +713,50 @@ test_that("storage advisories summarize available capacity in decimal units", {
   estimate$forecast_shortage <- FALSE
   expect_no_message(pairwiseLLM:::pairwise_storage_advisory(estimate))
 })
+test_that("saved Pairwise previews keep valid IDs outside the combined bounds", {
+  reference <- list(source_manifest_sha256 = strrep("a", 64))
+  commands <- list()
+  deadlines <- list()
+  reply <- NULL
+  local_mocked_bindings(
+    pairwise_verify_native_batch_reference = function(...) reference,
+    read_backend_pin = function(...) list(),
+    pairwise_is_study_batch = function(...) TRUE,
+    pairwise_study_batch_backend = function(...) list(backend = list(executable = "fixture", managed = list())),
+    judgment_has_inspection_protocol = function(...) TRUE,
+    pairwise_native_batch_args = function(...) character(),
+    pairwise_verify_batch_preview_report = function(report, ref, uid) {
+      expect_identical(report$pair_uid, uid)
+      report
+    },
+    parse_backend_control = function(...) reply,
+    run_backend_process = function(executable, args, ..., execution_deadline) {
+      commands[[length(commands) + 1L]] <<- args
+      deadlines[[length(deadlines) + 1L]] <<- execution_deadline
+      combined <- grep("^--selectors-json=", args, value = TRUE)
+      data <- if (length(combined)) {
+        selection <- jsonlite::fromJSON(sub("^--selectors-json=", "", combined), simplifyVector = FALSE)
+        list(prepared_preview_selection_version = 1L, reports = selection$selectors)
+      } else list(pair_uid = sub("^--pair-uid=", "", grep("^--pair-uid=", args, value = TRUE)))
+      reply <<- list(status = "ok", data = data)
+      list(status = 0L, stdout = "")
+    }
+  )
+  preview <- function(ids) {
+    commands <<- list()
+    deadlines <<- list()
+    result <- preview_pairwise(reference, ids, prepared = TRUE)
+    expect_identical(unname(vapply(result, function(item) item$data$pair_uid, "")), ids)
+    expect_true(all(vapply(deadlines, identical, FALSE, deadlines[[1L]])))
+    commands
+  }
+  combined <- preview(c("first", "again", "first"))
+  expect_length(combined, 1L)
+  expect_true(any(startsWith(combined[[1L]], "--selectors-json=")))
+  long <- preview(c(strrep("x", 257L), "again"))
+  expect_length(long, 2L)
+  expect_true(all(vapply(long, function(args) any(startsWith(args, "--pair-uid=")), FALSE)))
+  wide <- preview(rep(strrep(intToUtf8(0x1F642), 256L), 16L))
+  expect_length(wide, 16L)
+  expect_true(all(vapply(wide, function(args) any(startsWith(args, "--pair-uid=")), FALSE)))
+})

@@ -1,6 +1,7 @@
 {
   "backend_version": "0.1.0a4",
   "dependency_lock_sha256": "01a11b5fb0bfbd0d738c41cb8947be2b87632645053ed3030311337b0f674469",
+  "inspection_identity_version": 1,
   "native_output_defaults": {
     "anthropic/messages": {
       "batch_native": "anthropic.messages.output_config.format",
@@ -16,48 +17,48 @@
       "live": "openai.responses.text.format"
     }
   },
-  "payload_sha256": "5d5209422e6e73dc773e7a062ac85d4a0196b955919621ed370b4903a6097313",
+  "payload_sha256": "f438b2f15eaf354e4a68949c2bc332d70c7abad4b613e2d6f316566cdec40716",
   "platforms": {
     "linux-x86_64": {
       "asset": "judgmentllm-0.1.0a4-linux-x86_64.zip",
-      "bytes": 135909811,
+      "bytes": 135919638,
       "interpreter": "python/bin/python3.12",
       "runtime_archive": "cpython-3.12.16+20261211-x86_64-unknown-linux-gnu-install_only.tar.gz",
       "runtime_profile": "677af50db0ccbf82930385b7ff095e283b2283b050e90587009c7d56dbb38655",
       "runtime_sha256": "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7",
-      "sha256": "5f043525c0dd83b144ba993a3d173e20bd703aa49e556b05fc997b80910fa205"
+      "sha256": "a4647e1a85c26dcbde53dff050f22921380aef2127555a8499b0b74c0f5a6359"
     },
     "macos-arm64": {
       "asset": "judgmentllm-0.1.0a4-macos-arm64.zip",
-      "bytes": 58424918,
+      "bytes": 58434741,
       "interpreter": "python/bin/python3.12",
       "runtime_archive": "cpython-3.12.15+20261021-aarch64-apple-darwin-install_only_stripped.tar.gz",
       "runtime_profile": "4e25decc4b663e8bf12cbf1b9dc09ebad5d8934866ddcb5f8538dfebb99a6b3e",
       "runtime_sha256": "7b8d00b751db21cea87dc551a8f8165147c5fbc5251d5537d7e5497dde00a219",
-      "sha256": "4fd3823e19452e1a14192c65dd9bc1a5df2b8c6bc71b67b7f85fbfec87ac7e8a"
+      "sha256": "8481aeed46ef4656f967f1a1e340687b5dd7e240aa37e87a00b45bd228cb0d69"
     },
     "macos-x86_64": {
       "asset": "judgmentllm-0.1.0a4-macos-x86_64.zip",
-      "bytes": 50667761,
+      "bytes": 50677587,
       "interpreter": "python/bin/python3.12",
       "runtime_archive": "cpython-3.12.16+20261211-x86_64-apple-darwin-install_only.tar.gz",
       "runtime_profile": "c626038578da843e86810b054ec692e0eec98e4bc9f8197da3a6a1030a7a289c",
       "runtime_sha256": "d642d077d284f2cb95c9ddef23f186257f3383ea6a8d249c54cb4129f6f0a88e",
-      "sha256": "a1448cc8a4b283f4b849d1cc03f20303541132e62dda9b68a10794d17083faf2"
+      "sha256": "9b8c3f41a1eb2b24dbfe8f9126b54e75b3e7d74d6a04cdeb5db1336c0854f51e"
     },
     "windows-x86_64": {
       "asset": "judgmentllm-0.1.0a4-windows-x86_64.zip",
-      "bytes": 65427337,
+      "bytes": 65437162,
       "interpreter": "python/python.exe",
       "runtime_archive": "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz",
       "runtime_profile": "4e2aeddad0a8de89d50fc3aee82ae4055b69302f2fb158a4f40f2426e549b99c",
       "runtime_sha256": "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82",
-      "sha256": "7515b72a9bbe6a314c03b41fd65c7e49fa6774fe4a1ca2f9d0f27dd1ec37621c"
+      "sha256": "32c6bc01214d0247c26fdbef37b248a7b160bb634ecc439ae7f85831d27f075a"
     }
   },
-  "producer_commit": "a008b3272a2fc4876ff32b2e0c9e1ab961f46a72",
-  "producer_tree": "c0c6a62163de63c96547534557c5daf156a0fc84",
+  "producer_commit": "49ca5f593903decb66e698b9bef6d6eb85b4f62d",
+  "producer_tree": "fc8c63b1569a98804384c9d3aa3fc095155bef35",
   "release_url": "https://github.com/shmercer/judgmentLLM/releases/download/v0.1.0a4",
   "schema_version": 1,
-  "wheel_sha256": "8c8bd2a2d7265754388fce474850dff9ac28c2db06335ed200219942748d5504"
+  "wheel_sha256": "7b83d952e2efec33d88fedc93ca5b1d6715d9b9423465fd4dcafb5bb69b94b2b"
 }

@@ -64,6 +64,8 @@
 #' @export
 check_setup <- function(provider = NULL, executable = NULL,
                         quiet = !interactive(), details = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   if (!is.null(provider) &&
       !(backend_json_string(provider) && provider %in% c(names(llm_api_key_variables), "ollama"))) {
     stop("Select one exact provider ID. See ?check_setup for the available IDs.", call. = FALSE)

@@ -246,13 +246,20 @@ pairwise_compatible_project_registry_backend <- function(executable, deadline = 
   configured <- if (pairwise_backend_explicit(NULL)) {
     tryCatch(find_backend_executable(), pairwisellm_backend_not_found = function(e) NULL)
   }
-  paths <- c(executable, configured, lapply(candidates, judgment_automatic_console, candidates))
+  selected <- c(executable, configured)
   roles <- c(pairwise_managed_backend_role,
-             if (!preparing) c("managed_project_storage_a4", "managed_project_storage_4d03baa", "managed_project_storage_a3",
+             if (!preparing) c("managed_project_storage_s2_predecessor", "managed_project_storage_a4",
+                               "managed_project_storage_d2_rehearsal",
+                               "managed_project_storage_d2_predecessor",
+                               "managed_project_storage_4d03baa", "managed_project_storage_a3",
                                "managed_project_storage_preceding"))
   roles <- intersect(roles, names(pin))
   previous <- NULL
-  for (path in unique(unlist(paths, use.names = FALSE))) {
+  seen <- character()
+  for (candidate in unique(c(selected, candidates))) {
+    path <- if (candidate %in% selected) candidate else judgment_automatic_console(candidate, candidates)
+    if (is.null(path) || path %in% seen) next
+    seen <- c(seen, path)
     backend <- tryCatch(pairwise_check_backend_identity(path, pin, roles,
       "project reference lookup", "pairwisellm_project_registry",
       execution_deadline = deadline)$backend,

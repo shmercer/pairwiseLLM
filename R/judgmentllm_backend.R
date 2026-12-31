@@ -26,6 +26,8 @@
 #' @md
 #' @export
 pairwisellm_backend <- function(executable = NULL, managed = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   managed <- pairwise_value(managed, "logical", "managed")
   pin <- read_backend_pin()
   if (managed) {
@@ -104,7 +106,7 @@ check_installed_backend <- function(executable, pin, execution_deadline = NULL,
 }
 
 probe_backend_version <- function(executable, expected, execution_deadline = NULL) {
-  result <- run_backend_process(
+  result <- run_backend_information(
     executable, "--version", timeout = 5, max_output_bytes = 4096L,
     execution_deadline = execution_deadline
   )
@@ -168,7 +170,7 @@ pairwise_check_backend_identity <- function(executable, pin, role, purpose, erro
 probe_backend_identity <- function(executable, include_unknown = FALSE, execution_deadline = NULL) {
   command <- "installed-identity"
   report <- tryCatch({
-    result <- run_backend_process(executable, c(command, "--json"),
+    result <- run_backend_information(executable, c(command, "--json"),
                                   timeout = 5, max_output_bytes = 4096L,
                                   execution_deadline = execution_deadline)
     if (identical(result$status, 0L)) {

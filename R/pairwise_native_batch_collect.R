@@ -179,6 +179,8 @@ collect_pairwise_batch <- function(reference, executable = NULL, wait_seconds = 
                                    progress = NULL, pairs = NULL, create_proof = NULL,
                                    advance_waves = FALSE, gemini_retry_download = FALSE,
                                    original_only = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   deadline_supplied <- !missing(deadline_seconds)
   credential_supplied <- !missing(credential)
   credential <- match.arg(credential)
