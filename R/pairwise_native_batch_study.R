@@ -273,7 +273,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   local <- target$status$data$batch
   if (action %in% c("collect", "resume") && isTRUE(local$local_stop) &&
       local$accepted_jobs == 0L) {
-    cut <- pairwise_publish_study_cut(ref, backend,
+    cut <- if (!original_only || original_anthropic) pairwise_publish_study_cut(ref, backend,
       wait_callback = if (!is.null(progress_report)) function() progress_report(),
       execution_deadline = execution_deadline)
     held <- local$unresolved_operations > 0L
@@ -331,7 +331,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   result[[paste0(switch(action, submit = "submission", collect = "collection", resume = "resume"),
     "_backend")]] <- checked$pin
   if (action != "submit") {
-    if (original_only && !original_anthropic && data$batch$jobs > manifest$batch_shard_count) {
+    if (original_only && !original_anthropic) {
       return(result)
     }
     if (!is.null(progress_report) && data$batch$accepted_jobs > 0L) {
