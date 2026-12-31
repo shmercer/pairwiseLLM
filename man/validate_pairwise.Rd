@@ -90,7 +90,8 @@ Validate, plan, and preview pairwise comparisons offline
 }
 \details{
 For a saved preparation, pass up to 16 occurrence IDs to obtain
-one preview per ID in input order. When using a managed backend, saved Batch
+one preview per ID in input order. A selection that exceeds the combined
+request bounds is inspected one request at a time. When using a managed backend, saved Batch
 preview has no elapsed limit unless \code{timeout} is supplied. The limit covers
 discovery, original preparation verification and preview.
 

@@ -110,7 +110,8 @@ plan_pairwise <- function(spec, executable = NULL, schedule = NULL, progress = N
 
 #' @rdname validate_pairwise
 #' @details For a saved preparation, pass up to 16 occurrence IDs to obtain
-#'   one preview per ID in input order. When using a managed backend, saved Batch
+#'   one preview per ID in input order. A selection that exceeds the combined
+#'   request bounds is inspected one request at a time. When using a managed backend, saved Batch
 #'   preview has no elapsed limit unless `timeout` is supplied. The limit covers
 #'   discovery, original preparation verification and preview.
 #' @export
@@ -139,30 +140,36 @@ preview_pairwise <- function(spec, pair_uid, executable = NULL, prepared = FALSE
       pairwise_config_error("spec", "supply a sealed managed Batch reference from prepare_pairwise_batch()")
     }
     backend <- pairwise_study_batch_backend(executable, pin, ref = ref, execution_deadline = deadline)$backend
-    combined <- multiple && judgment_has_inspection_protocol(backend$managed)
-    if (multiple && !combined) {
-      return(lapply(pair_uid, function(uid) preview_pairwise(
-        spec, uid, executable = executable, prepared = TRUE, progress = progress,
-        timeout = pairwise_check_execution_deadline(deadline))))
+    selection <- NULL
+    if (multiple && judgment_has_inspection_protocol(backend$managed) &&
+        all(nchar(pair_uid, type = "chars") <= 256L)) {
+      selection <- enc2utf8(jsonlite::toJSON(
+        list(selectors = lapply(pair_uid, function(uid) list(pair_uid = uid))), auto_unbox = TRUE))
     }
-    selectors <- if (combined) paste0("--selectors-json=", jsonlite::toJSON(
-      list(selectors = lapply(pair_uid, function(uid) list(pair_uid = uid))), auto_unbox = TRUE))
-    else paste0("--pair-uid=", pair_uid)
     if (!is.null(report_progress)) report_progress("Verifying the selected requests")
-    process <- run_backend_process(backend$executable,
-      c("runs", "preview", pairwise_native_batch_args(ref),
-        paste0("--expected-seal=", ref$source_manifest_sha256), selectors),
-      timeout = if (is.null(backend$managed)) 30 else Inf,
-      max_stdout_bytes = 16L * 1024L^2 + 4096L, execution_deadline = deadline,
-      wait_callback = if (!is.null(report_progress)) function() report_progress())
-    response <- parse_backend_control(process$stdout, "runs preview")
-    if (!identical(process$status, 0L) || !identical(response$status, "ok")) {
-      pairwise_backend_command_error("runs preview", process$status, response$error$category)
+    query <- function(selectors) {
+      process <- run_backend_process(backend$executable,
+        c("runs", "preview", pairwise_native_batch_args(ref),
+          paste0("--expected-seal=", ref$source_manifest_sha256), selectors),
+        timeout = if (is.null(backend$managed)) 30 else Inf,
+        max_stdout_bytes = 16L * 1024L^2 + 4096L, execution_deadline = deadline,
+        wait_callback = if (!is.null(report_progress)) function() report_progress())
+      response <- parse_backend_control(process$stdout, "runs preview")
+      if (!identical(process$status, 0L) || !identical(response$status, "ok")) {
+        pairwise_backend_command_error("runs preview", process$status, response$error$category)
+      }
+      response
     }
-    if (!combined) {
-      response$data <- pairwise_verify_batch_preview_report(response$data, ref, pair_uid)
-      return(response)
+    if (is.null(selection) || nchar(selection, type = "bytes") > 16384L) {
+      scalar <- function(uid) {
+        response <- query(paste0("--pair-uid=", uid))
+        response$data <- pairwise_verify_batch_preview_report(response$data, ref, uid)
+        response
+      }
+      if (multiple) return(lapply(pair_uid, scalar))
+      return(scalar(pair_uid))
     }
+    response <- query(paste0("--selectors-json=", selection))
     reports <- response$data$reports
     if (!identical(response$data$prepared_preview_selection_version, 1L) ||
         !pairwise_batch_array(reports) || length(reports) != length(pair_uid)) {
