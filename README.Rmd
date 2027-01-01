@@ -4,7 +4,7 @@ editor_options:
   chunk_output_type: console
 ---
 
-<!-- README-source-md5: ac442f0ef4558de68a8b14c22cf7cc16 -->
+<!-- README-source-md5: 3c1efeee1d4b506cdde9f65df47d7336 -->
 
 <img src="man/figures/pairwiseLLM-banner.jpg"
      alt="pairwiseLLM: comparing two writing samples" width="100%">
@@ -44,41 +44,21 @@ assessment record privately. Export the results you intend to share.
 
 ## Choose your starting point
 
-**Stable v1.6.0 for routine use.** Install the
-[published release](https://github.com/shmercer/pairwiseLLM/releases/tag/v1.6.0)
-using the [installation commands](#installation) and try the
-[offline example](#try-an-offline-example). Then follow
-[Getting Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
-to work with your own data. The [published documentation](https://shmercer.github.io/pairwiseLLM/)
-covers v1.6.0.
+### JudgmentLLM workflows
 
-**Use JudgmentLLM 0.1.0a4 with pairwiseLLM 1.6.0.9001.** Follow the
-[installation guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md),
-then run `pairwiseLLM::install_backend()` if the shared backend is missing.
-Start with [Compare your own responses](vignettes/researcher-comparison.Rmd).
+Use the shared backend to preview fixed comparisons, run them live or with
+provider Batch, and reopen the saved original. Start with
+[Compare your own responses](vignettes/researcher-comparison.Rmd) and
+[setup, providers and prompts](vignettes/judgmentllm-settings.Rmd). These
+guides describe the coordinated release candidate, whose package versions
+and platform downloads will be supplied with the release.
 
-| I want to… | Start here |
-| --- | --- |
-| Run an editable offline Decisions study and reopen its cut | [RStudio study rehearsal](inst/examples/study-handoff/README.md#offline-decisions-from-plan-to-saved-results-in-rstudio) |
-| Prepare a Gemini Batch comparison and inspect the request offline | [Gemini writing comparison walkthrough](inst/examples/study-handoff/README.md) |
-| Prepare and recover a native Jev study with an authored presentation schedule | [Native Jev walkthrough](vignettes/provider-controls-and-recovery.Rmd#native-jev-1140-prepare-run-and-recover) |
-| Run and review an Anthropic comparative Batch study | [Anthropic comparative study walkthrough](inst/examples/anthropic-comparative/README.md) |
-| Run OpenAI comparative Batch in waves and export results | [OpenAI wave study walkthrough](inst/examples/openai-wave-study/README.md) |
+### Existing workflows (v1.6.0)
 
-For saved managed Batch runs, record a local stop with `stop_pairwise_batch()`.
-Use `cancel_pairwise_batch()` to request cancellation of verified OpenAI or
-Anthropic jobs. Collect from the same saved reference to verify a named cut.
-For managed live and bulk-live, use `stop_pairwise_live_run()`. The
-[generative workflow](inst/examples/study-handoff/generative-workflow.md)
-describes what may still arrive after a stop.
-
-In an installed development package, locate the bundled guides with
-`system.file("examples", package = "pairwiseLLM")`. If the installation includes
-vignettes, open *Provider Controls and Recovery* from the package vignette
-index for the Jev walkthrough. Start with offline preparation. Only run
-submission or live execution when you intend to send study data and incur
-provider charges. See [developer installation and migration](#developer-installation-and-migration)
-for development installs and technical references.
+Start with the [published v1.6.0 release](https://github.com/shmercer/pairwiseLLM/releases/tag/v1.6.0),
+the [offline example](#try-an-offline-example), and
+[Getting Started](vignettes/getting-started.Rmd). Continue with the existing
+provider, estimation, adaptive pairing, linking and calibration guides below.
 
 ## Installation
 
@@ -156,23 +136,23 @@ workflow; it does not validate an LLM or an assessment.
 
 Cloud comparisons send your sample text and prompt to the selected provider
 and can incur charges. Configure only that provider's key. The
-[Getting Started guide](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html)
+[Getting Started guide](vignettes/getting-started.Rmd)
 walks through credentials, a small live run, failures, and saving results.
 
 ## Choose your next step
 
 | I want to… | Start with |
 | --- | --- |
-| Run my first analysis | [Getting Started](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html) |
-| Prepare data or change the judging instructions | [Data and prompts](https://shmercer.github.io/pairwiseLLM/articles/data-and-prompts.html) |
-| Choose comparisons as a run progresses | [Adaptive pairing](https://shmercer.github.io/pairwiseLLM/articles/adaptive-pairing.html) |
-| Fit Bayesian scores to comparisons already collected | [Bayesian BTL](https://shmercer.github.io/pairwiseLLM/articles/bayesian-btl.html) |
-| Convert Bayesian scores to rubric levels | [Rubric calibration](https://shmercer.github.io/pairwiseLLM/articles/rubric-calibration.html) |
-| Place separate cohorts on a shared scale | [Adaptive linking](https://shmercer.github.io/pairwiseLLM/articles/adaptive-linking.html) |
-| Submit and resume large fixed-pair jobs | [Batch workflows](https://shmercer.github.io/pairwiseLLM/articles/advanced-batch-workflows.html) |
-| Estimate costs or recover interrupted work | [Provider controls and recovery](https://shmercer.github.io/pairwiseLLM/articles/provider-controls-and-recovery.html) |
+| Run my first analysis | [Getting Started](vignettes/getting-started.Rmd) |
+| Prepare data or change the judging instructions | [Data and prompts](vignettes/data-and-prompts.Rmd) |
+| Choose comparisons as a run progresses | [Adaptive pairing](vignettes/adaptive-pairing.Rmd) |
+| Fit Bayesian scores to comparisons already collected | [Bayesian BTL](vignettes/bayesian-btl.Rmd) |
+| Convert Bayesian scores to rubric levels | [Rubric calibration](vignettes/rubric-calibration.Rmd) |
+| Place separate cohorts on a shared scale | [Adaptive linking](vignettes/adaptive-linking.Rmd) |
+| Submit and resume large fixed-pair jobs | [Batch workflows](vignettes/advanced-batch-workflows.Rmd) |
+| Estimate costs or recover interrupted work | [Provider controls and recovery](vignettes/provider-controls-and-recovery.Rmd) |
 
-## Providers and optional setup
+## Providers and optional setup for v1.6.0
 
 A **backend** is the service that runs your chosen model. Live requests return
 as they are processed; provider batch jobs are submitted for later retrieval.
@@ -191,7 +171,7 @@ fixed number-of-pairs threshold.
 
 Gemini Developer API and Vertex use separate credentials. Ollama needs a local
 server and model installation. Model availability and supported controls can
-change; see [Backends and Tested Model Configurations](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html)
+change; see [Backends and Tested Model Configurations](vignettes/model-compatibility.Rmd)
 for dated evidence and official catalogs. The package does not maintain an
 exhaustive model allowlist or a current pricing catalog.
 
@@ -218,59 +198,59 @@ decision[c("better_id", "p_sample_1", "p_sample_2")]
 
 These are provider probabilities for this pair and presentation order; they are
 not established probabilities that the assessment is correct. BT scoring
-continues to use the binary winner. See the [model and endpoint checks](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html#decision-model-live-qualification)
-and [recovery guide](https://shmercer.github.io/pairwiseLLM/articles/provider-controls-and-recovery.html#decision-models-save-resume-and-inspect)
+continues to use the binary winner. See the [model and endpoint checks](vignettes/model-compatibility.Rmd#decision-model-live-qualification)
+and [recovery guide](vignettes/provider-controls-and-recovery.Rmd#decision-models-save-resume-and-inspect)
 for tested models, safe resumption, and practical limits.
 
-## All guides and statistical background
+## Existing guides and statistical background
 
 Practical guides show what to run and how to read the output. Design articles
 explain the estimators, selection rules, assumptions, and stopping criteria.
 
 ### First steps
 
-- [Getting Started with pairwiseLLM](https://shmercer.github.io/pairwiseLLM/articles/getting-started.html) —
+- [Getting Started with pairwiseLLM](vignettes/getting-started.Rmd) —
   try an offline example, interpret scores, then collect your own comparisons.
 
 ### Data, providers, and batch workflows
 
-- [Data Schemas and Prompt Management](https://shmercer.github.io/pairwiseLLM/articles/data-and-prompts.html) —
+- [Data Schemas and Prompt Management](vignettes/data-and-prompts.Rmd) —
   understand data transitions and manage built-in or custom prompt templates.
-- [Provider Controls and Recovery](https://shmercer.github.io/pairwiseLLM/articles/provider-controls-and-recovery.html) —
+- [Provider Controls and Recovery](vignettes/provider-controls-and-recovery.Rmd) —
   configure provider-specific controls and recover from partial or failed jobs.
-- [Backends and Tested Model Configurations](https://shmercer.github.io/pairwiseLLM/articles/model-compatibility.html) —
+- [Backends and Tested Model Configurations](vignettes/model-compatibility.Rmd) —
   distinguish implemented backends, accepted identifiers, tested configurations, and availability.
-- [Advanced: Submitting and Polling Multiple Batches](https://shmercer.github.io/pairwiseLLM/articles/advanced-batch-workflows.html) —
+- [Advanced: Submitting and Polling Multiple Batches](vignettes/advanced-batch-workflows.Rmd) —
   split, submit, resume, and combine multi-batch jobs.
 
 ### Adaptive ranking and linking
 
-- [Guide: Adaptive Pairing](https://shmercer.github.io/pairwiseLLM/articles/adaptive-pairing.html) —
+- [Guide: Adaptive Pairing](vignettes/adaptive-pairing.Rmd) —
   run, inspect, save, and resume an adaptive within-set ranking.
-- [Guide: Adaptive Warm Start](https://shmercer.github.io/pairwiseLLM/articles/adaptive-warm-start.html) —
+- [Guide: Adaptive Warm Start](vignettes/adaptive-warm-start.Rmd) —
   follow an offline example from writing features through model validation and
   predictions to BTL/TrueSkill starting scores; compare the two ensemble approaches.
-- [Design: Adaptive Pairing](https://shmercer.github.io/pairwiseLLM/articles/within-set-adaptive-design.html) —
+- [Design: Adaptive Pairing](vignettes/within-set-adaptive-design.Rmd) —
   understand the within-set selection, refitting, and stopping design.
-- [Guide: Adaptive Linking](https://shmercer.github.io/pairwiseLLM/articles/adaptive-linking.html) —
+- [Guide: Adaptive Linking](vignettes/adaptive-linking.Rmd) —
   place separately ranked sets on a common scale with a practical hub-and-spoke workflow.
-- [Guide: Linking Saved Comparisons](https://shmercer.github.io/pairwiseLLM/articles/linking-sessions.html) —
+- [Guide: Linking Saved Comparisons](vignettes/linking-sessions.Rmd) —
   fit a link with saved comparisons, inspect the scores, and save or resume your work.
-- [Design: Adaptive Linking](https://shmercer.github.io/pairwiseLLM/articles/adaptive-linking-design.html) —
+- [Design: Adaptive Linking](vignettes/adaptive-linking-design.Rmd) —
   understand the three linking models, their assumptions, and uncertainty.
 
 ### Modeling and bias
 
-- [Guide: CJ Estimation, Reliability, and Evaluation](https://shmercer.github.io/pairwiseLLM/articles/adaptive-cj-workflow.html) —
+- [Guide: CJ Estimation, Reliability, and Evaluation](vignettes/adaptive-cj-workflow.Rmd) —
   distinguish adaptive selection, estimator choices, SSR and EAP reliability,
   score recovery, scale dispersion, bootstrap correction, and held-out prediction.
-- [Guide: BT Bootstrap Bias Correction](https://shmercer.github.io/pairwiseLLM/articles/bt-bootstrap.html) —
+- [Guide: BT Bootstrap Bias Correction](vignettes/bt-bootstrap.Rmd) —
   simulate fixed or adaptive schedules and inspect corrected scores and Monte Carlo error.
-- [Guide: Rubric Calibration](https://shmercer.github.io/pairwiseLLM/articles/rubric-calibration.html) —
+- [Guide: Rubric Calibration](vignettes/rubric-calibration.Rmd) —
   convert completed CJ results to distribution-matched levels or human rubric categories.
-- [Standalone Bayesian BTL with CmdStan](https://shmercer.github.io/pairwiseLLM/articles/bayesian-btl.html) —
+- [Standalone Bayesian BTL with CmdStan](vignettes/bayesian-btl.Rmd) —
   fit and diagnose Bayesian Bradley–Terry–Luce models outside the adaptive workflow.
-- [Prompt Template Positional Bias Testing](https://shmercer.github.io/pairwiseLLM/articles/prompt-template-bias.html) —
+- [Prompt Template Positional Bias Testing](vignettes/prompt-template-bias.Rmd) —
   evaluate forward/reverse consistency and positional preference.
 
 ## Research Studies Using pairwiseLLM
@@ -303,66 +283,15 @@ https://doi.org/10.2139/ssrn.7549240
 Compares using human-scored examples to guide direct LLM scoring or to convert
 pairwise comparisons into rubric scores. Pairwise comparisons better preserved
 differences among essays, while direct scoring more closely matched the scores
-assigned by human raters. See the [rubric calibration guide](https://shmercer.github.io/pairwiseLLM/articles/rubric-calibration.html#what-the-research-shows)
+assigned by human raters. See the [rubric calibration guide](vignettes/rubric-calibration.Rmd#what-the-research-shows)
 for the findings and their practical implications.
 
 ---
 
-## Developer installation and migration
+## Developer documentation
 
-For development, install a specific commit when reproducing a reviewed study
-build. Use `master` when testing the current migration branch. Researchers
-using approved builds can use the R packages supplied by the study maintainer.
-
-```{r install-development, eval=FALSE}
-# install.packages("pak")
-pak::pak("shmercer/pairwiseLLM@master")
-```
-
-If you use a development workflow that calls JudgmentLLM, run
-`pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)` with your
-provider ID. It reports console discovery, version and reviewed build identity
-offline. It checks for nonblank API-key variables in your R session.
-Provider authentication and route access remain unknown. Use
-`?pairwiseLLM::check_setup` for options and diagnostic meanings.
-
-The development function `collect_pairwise_batch()` shows local collection
-progress in interactive POSIX R sessions with the reviewed JudgmentLLM console.
-Use `progress = TRUE` in scripts or `progress = FALSE` for quiet collection.
-
-For ordinary Haiku and Sonnet native comparative Batch, see the development
-[Anthropic submission, recovery and collection workflow](dev/migration/p4-anthropic-native-preparation.md#ordinary-submit-recover-and-collect).
-
-For ordinary Gemini Developer native comparative Batch, the reviewed
-JudgmentLLM #256 wheel supports opt-in streamed File collection. Follow the
-[configured Gemini Batch workflow](dev/migration/p4-gemini-native-preparation.md#configured-streamed-result-files)
-to collect and reopen a saved run.
-
-For development comparisons with Gemini Developer Decisions,
-`prepare_pairwise_decisions_run()` accepts an explicit grouped schedule for
-ordinary live execution. See the
-[Gemini preparation and recovery workflow](dev/migration/p3-decisions-recovery.md#prepare-start-and-recover-the-original-gemini-schedule).
-
-For development research exports, `publish_pairwise_decisions_result_cut()`
-saves a grouped OpenAI or Gemini comparative Decisions cut and a reference
-for exact offline reopening. Follow the
-[separate research cut workflow](dev/migration/p3-decisions-recovery.md#publish-a-separate-research-cut)
-for the verified JudgmentLLM wheel and source and destination requirements.
-
-For a verified comparative cut already imported into R, summarize usage
-before joining to scientific rows. Grouped traits can share one physical
-attempt.
-
-```{r request-usage, eval=FALSE}
-# cut is the result of import_pairwise_batch_results() or
-# import_pairwise_decisions_result_cut() on your original run.
-usage <- pairwise_request_usage(cut)
-pairwise_request_usage_summary(usage)
-```
-
-The summary shows known token sums and how many attempts lack each counter.
-It preserves reported zeroes and counts charges by exact amount and currency,
-with separate tables for reported and estimated charges.
+See [earlier JudgmentLLM workflows and examples](dev/migration/researcher-documentation.md)
+for historical compatibility, source builds, and reproducibility scripts.
 
 ## Contributing
 

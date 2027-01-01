@@ -1,109 +1,159 @@
 ---
-title: "Compare your own responses"
-output: rmarkdown::html_vignette
+title: "Compare your own responses with JudgmentLLM"
+output:
+  rmarkdown::html_vignette:
+    toc: true
 vignette: >
-  %\VignetteIndexEntry{Compare your own responses}
+  %\VignetteIndexEntry{Compare your own responses with JudgmentLLM}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-Install the coordinated R packages with the
-[JudgmentLLM 0.1.0a4 setup guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md).
-The installed editable script starts with
-invented responses. Open a copy in ordinary RStudio and run one section at a time.
+Compare short responses on one criterion, inspect the prepared question, and
+save the run so you can reopen it later. Try the [offline ranking example](getting-started.html#your-first-result-scores-from-bundled-comparisons)
+first to see how pairwise comparisons turn into scores.
 
-```{r comparison-script}
-system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")
+## Set up R
+
+Install the compatible R package and shared JudgmentLLM backend using the
+[setup guide](judgmentllm-settings.html). In RStudio, work in a private project
+on a writable local drive. The first steps use invented writing. Keep any
+real student writing private and check that your provider may receive it.
+
+## Make the comparisons
+
+```{r comparison-inputs}
+library(pairwiseLLM)
+
+responses <- data.frame(
+  item_id = c("001", "002", "003"),
+  text = c(
+    "Keep the footbridge so pupils can cross the river to school.",
+    "Keep the footbridge because it is good.",
+    "Repair the footbridge because the nearest crossing is a mile away."
+  )
+)
+criterion <- data.frame(
+  trait_id = "reason",
+  name = "Supporting reason",
+  description = "Prefer the response that gives a concrete reason for its proposal."
+)
+
+pairs <- make_pairs(data.frame(ID = responses$item_id, text = responses$text))
+schedule <- make_pairwise_batch_schedule(pairs, criterion, include_reversals = TRUE)
+schedule[c("pair_uid", "trait_id", "presented_order")]
 ```
 
-Use the setup guide's copy command to open a versioned copy in your study
-folder and keep any earlier edits. Set `lesson` to
-`"local"` to prepare and inspect two named generative originals. Choose
-`"live"`, `"bulk_live"` or `"batch_native"`. Choose `"native_choice"`
-to prepare the named native Choice original. Use `"synthetic"` for the
-offline mock or `"reopen"` in a fresh R session to reopen exact selected
-cuts and export. The default runs only the design. Set `study_path` to
-the same folder if you restart R from another directory.
+Use character IDs so `001` keeps its leading zeros. This schedule places each
+pair in both orders. Each `pair_uid` names one planned presentation. Generative
+comparisons send each presentation and criterion as an independent request.
+A reversal can produce a different winner.
 
-With a backend that supports project references, choose the run location in your
-project. JudgmentLLM manages the private record automatically. Keep the reference
-for reopening on the same computer. If the reference is missing, call
-`list_pairwise_runs()` in a fresh R session and select the saved original.
-The `recovery_path` column shows how to reopen it when the private record is
-available. Share assessment evidence through an explicit export.
+## Write the inputs and edit the prompt
 
-### Plan a study
+```{r comparison-spec, eval=FALSE}
+# Use your private RStudio project when copying this example.
+folder <- tempfile("footbridge-", tmpdir = getwd())
+dir.create(folder, mode = "0700")
 
-Choose a criterion and a set of pairs. The example compares each pair in
-both orders. Each occurrence has its own `pair_uid`. A first-position choice
-belongs to whichever response was shown first in that occurrence. Keep
-original and presented IDs, because reversals can change the winner. Change
-the criteria and select pairs before preparing a study. If you edit retained
-responses or scheduled pairs, choose a new `study_path` for the new original.
-Keep the earlier folder for continuation and exact result reopening. Use a separate saved
-run for each task prompt, and keep a CSV mapping prompt IDs to original run
-references so exported estimates and judgments can be joined later.
+responses_file <- write_pairwise_responses(responses, file.path(folder, "responses.jsonl"))
+pairs_file <- write_pairwise_pairs(schedule, file.path(folder, "pairs.jsonl"))
+prompt_file <- file.path(folder, "prompt.txt")
+write_pairwise_template(pairwise_template(paste(
+  "The writers answered: Should the town keep the footbridge?",
+  "Choose the response that better meets this criterion.",
+  "{{ criterion }}",
+  "First response: {{ first_response }}",
+  "Second response: {{ second_response }}",
+  "{{ output_instructions }}",
+  sep = "\n\n"
+)), prompt_file)
 
-### Preview, execute, and recover
-
-Inspect the exact request and the presentation order locally. Use ordinary
-live for a short pilot, bulk-live for controlled local concurrency, and
-native Batch for supported asynchronous provider jobs. The generative and
-native Choices sections use different specifications. Native Decisions has no
-Batch option. Retained probabilities and confidence describe different
-reported quantities. Generative routes may supply explanations or only a
-winner. Do not impute missing probability or usage fields.
-
-The script labels each command that can transmit data. After a restart,
-find the original with `list_pairwise_runs(path = study_path)`, or open
-the saved reference from the prompt-and-mode index. Repeating preparation
-keeps the same named native Choice original and its chosen cut.
-Check local status first when acceptance is uncertain. Read accepted Batch
-jobs with collect-only. Explicit wave advancement or an eligible retry can
-send paid work. Keep the cut reference if you need to reproduce an analysis
-after the original has advanced.
-
-### Interpret and export
-
-Select a cut only when one is available. For live comparisons you can
-inspect the current cumulative view before choosing a cut. Batch collection
-can return no new cut. For native Choice, publish a local cut after
-checking the original. The study index carries the exact selection across
-restarts and keeps the earlier selection when preparation is repeated.
-
-If Batch collection reports a terminal job error, check the same original
-with `pairwise_batch_status()`. Then use
-`import_pairwise_batch_results(reference = selected$reference, publish_current = TRUE)`
-to publish and inspect its local evidence. Keep the returned
-`result_cut$bundle_id` in the study index. A cut with a verified failed job
-can contain zero judgments. Publishing and reopening this cut are local.
-
-The coverage export retains scheduled, unsuccessful and missing occurrences,
-along with actual order, attempt identity, winner and reported probabilities.
-For Batch, the same cut supplies a separate execution outcome. A terminal
-job can fail without returning a scientific judgment. Count physical
-usage before joining it to judgments. One physical request can
-produce several scientific rows. Unknown usage stays missing and is distinct
-from a reported zero.
-
-For the selected trait, compare all scheduled response IDs with IDs in valid
-admitted outcomes. If a response has no such outcomes, report the missing ID
-and withhold a whole-study ranking. The remaining responses may form a
-connected subset. Install the optional analysis engine once:
-
-```{r bt-engine, eval=FALSE}
-install.packages("brglm2")
+spec <- pairwise_spec(
+  provider = "openai", endpoint = "responses", model = "gpt-6-luna",
+  input = responses_file, criteria = criterion, pairs = pairs_file,
+  prompt = pairwise_prompt(file = prompt_file, structured_output = "native"),
+  generation = pairwise_generation(max_output_tokens = 2048L),
+  execution = pairwise_execution(
+    mode = "live", grouping = "independent", explanations = FALSE, cache_policy = "off"
+  )
+)
 ```
 
-The script passes the admitted comparisons to `build_bt_data()` and
-`fit_bt_model(engine = "brglm2")`, which checks that the admitted graph
-connects the full roster. Higher `theta` is relative to responses assessed
-on the same criterion. Inspect standard errors, model reliability, and the
-design before interpreting the ranking. In the mock rehearsal the three responses
-can receive the same estimate, leaving reliability unavailable. Exports record
-the prompt and cut ID.
+The file writers create the response and schedule paths that the generative
+interface requires. Edit the instructions above the template fields, and keep
+the response, criterion and output fields. See [data, prompts and examples](judgmentllm-settings.html#data-prompts-and-examples)
+for more. Change the model to one your account can use on the selected
+endpoint. After preparing, keep the saved originals together.
+
+## Plan and preview locally
+
+With the shared backend installed, run these lines in R. They need no key and
+send no requests.
+
+```{r comparison-prepare, eval=FALSE}
+plan_pairwise(spec, schedule = schedule)
+store <- file.path(folder, "run")
+dir.create(store, mode = "0700")
+reference <- file.path(folder, "live.json")
+prepare_pairwise_live(spec, run_id = "footbridge", store = store, reference = reference)
+saveRDS(schedule, file.path(folder, "schedule.rds"))
+preview <- preview_pairwise_live(reference, pair_uid = schedule$pair_uid[1])
+cat(preview$requests[[1]]$prompt_text)
+cat(preview$requests[[1]]$payload_text)
+```
+
+Check the requested model, the order of the two texts and the instructions.
+For a different question, change the ID in the preview. If you revise the
+assessment after preparation, save the edited materials in a new folder and
+prepare a new run.
+
+## Start, check and reopen
+
+The following command can send writing to the provider and incur charges.
+Run it only when you are ready to score.
+
+```{r comparison-send, eval=FALSE}
+resume_pairwise_live_run(reference, progress = TRUE)
+```
+
+Keep the path in `folder`. In a fresh session, load pairwiseLLM and set
+`folder` to that same path before running the next block. These reads are local.
+
+```{r comparison-results, eval=FALSE}
+reference <- file.path(folder, "live.json")
+schedule <- readRDS(file.path(folder, "schedule.rds"))
+pairwise_live_status(reference)
+results <- read_pairwise_live_run(reference)
+coverage <- pairwise_coverage(schedule, results)
+coverage$essays
+coverage$gaps
+
+usage <- pairwise_request_usage(results)
+pairwise_request_usage_summary(usage)
+write.csv(results$model, file.path(folder, "admitted-comparisons.csv"), row.names = FALSE)
+write.csv(usage, file.path(folder, "request-usage.csv"), row.names = FALSE)
+```
+
+The saved schedule gives the coverage calculation its original denominator. The usage table counts physical requests. The model table
+contains the verified winners in their presented order. Before fitting, check
+that every intended response appears and that the admitted comparisons connect
+the full set. After checking coverage, fit the Bradley–Terry model with an
+installed modeling engine. Here `brglm2` fits the Firth-adjusted model.
+
+```{r comparison-fit, eval=FALSE}
+bt <- build_bt_data(results$model)
+fit <- fit_bt_model(bt, engine = "brglm2")
+fit$theta
+```
+
+For larger runs, see [live and bulk-live](judgmentllm-live.html) or
+[provider Batch](judgmentllm-batch.html). Try [native Choice](native-decisions.html)
+if you need a typed choice endpoint. The longer script bundled at
+`system.file("examples", "researcher-comparison.R", package = "pairwiseLLM")`
+illustrates multiple prompts, runs and reproducible exports.
 
 ## Citation
 
-> Mercer, S. H. (2026). *Compare your own responses* [R package vignette]. Comprehensive R
+> Mercer, S. H. (2026). *Compare your own responses with JudgmentLLM* [R package vignette]. Comprehensive R
 > Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM

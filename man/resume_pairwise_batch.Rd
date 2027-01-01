@@ -13,18 +13,8 @@ resume_pairwise_batch(
 )
 }
 \arguments{
-\item{reference}{The saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}} for
-a managed study run or a historical sealed wave run. Historical pins
-include \code{openai_comparative_original_waves} or
-\code{openai_comparative_wave_wait}, \code{openai_comparative_wave_retry},
-\code{openai_comparative_partitioned_retry}, \code{openai_comparative_portable_retry},
-\code{openai_comparative_retry_wait}, \code{anthropic_comparative_original_waves}, \code{anthropic_comparative_expanded_waves},
-\code{anthropic_comparative_large_input_waves},
-\code{anthropic_comparative_partitioned_retry}, \code{anthropic_comparative_portable_retry},
-\code{anthropic_comparative_wave_wait}, \code{anthropic_comparative_retry_wait},
-the JudgmentLLM #274 pins \code{openai_comparative_expanded_waves} or
-\code{anthropic_comparative_retry_wait_274}, or the JudgmentLLM #262 build of
-\code{anthropic_comparative_expiration_retry}.}
+\item{reference}{Saved reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}}. Use
+the original reference and a backend compatible with that preparation.}
 
 \item{executable}{Installed JudgmentLLM console for the saved pin. With \code{NULL},
 use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
@@ -45,7 +35,9 @@ and public Batch status \code{data}. Exit 3 leaves work pending. Read
 \code{data$original_jobs} for each sealed job's state and any create receipt.
 }
 \description{
-Resume an original comparative Batch wave run
+For managed runs, use \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} to inspect local work or
+\code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} to choose whether a wait can advance waves.
+This function also supports \href{https://github.com/shmercer/pairwiseLLM/blob/master/dev/migration/researcher-documentation.md}{historical wave runs}.
 }
 \details{
 On the managed study backend, resume reconciles and collects

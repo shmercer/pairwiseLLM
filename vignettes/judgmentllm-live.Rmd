@@ -1,0 +1,65 @@
+---
+title: "Live and bulk-live comparisons"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Live and bulk-live comparisons}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Use a small live pilot from the [first comparison](researcher-comparison.html)
+before preparing a larger fixed schedule. Bulk-live manages ordinary provider
+requests from your computer. Billing follows the provider's ordinary API rates.
+
+## Prepare a bulk-live run
+
+Carry forward the responses, criterion, schedule and prompt file from the first
+comparison. Pick a new store and reference for this run.
+
+```{r pairwise-bulk-prepare, eval=FALSE}
+bulk_spec <- pairwise_spec(
+  "openai", "responses", "gpt-6-luna",
+  input = responses_file, criteria = criterion, pairs = pairs_file,
+  prompt = pairwise_prompt(file = prompt_file, structured_output = "native"),
+  generation = pairwise_generation(max_output_tokens = 2048L),
+  execution = pairwise_execution(
+    mode = "bulk_live", grouping = "independent",
+    concurrency = 2L, requests_per_minute = 12L, cache_policy = "off"
+  )
+)
+bulk_store <- file.path(folder, "bulk")
+dir.create(bulk_store, mode = "0700")
+bulk_reference <- file.path(folder, "bulk.json")
+prepare_pairwise_live(bulk_spec, "footbridge-bulk", bulk_store, bulk_reference)
+preview_pairwise_live(bulk_reference, schedule$pair_uid[1])
+```
+
+Concurrency is how many requests can be in progress together. The optional
+rate cap limits new physical sends. The example's rate is a starting choice
+for the example. Set it based on your account's limits.
+
+## Start and recover
+
+Starting or resuming can send data and incur charges. Here at most two new
+requests may be admitted by this call.
+
+```{r pairwise-bulk-send, eval=FALSE}
+resume_pairwise_live_run(bulk_reference, max_new_requests = 2L, progress = TRUE)
+```
+
+Use `pairwise_live_status(bulk_reference)` for local status,
+`stop_pairwise_live_run(bulk_reference)` to stop local scheduling, and
+`read_pairwise_live_run(bulk_reference)` for verified results. Use
+`list_pairwise_runs()` or provide a folder to search saved references.
+In a fresh session, reopen the same reference and inspect status before
+continuing. Completed work and uncertain sends are preserved. For retry, use
+only eligible selections reported by `retry_pairwise_live()`. Automatic
+retry is off by default. Keep the reference, input schedule, and private data
+folder if you want to reopen the results.
+
+## Citation
+
+> Mercer, S. H. (2026). *Live and bulk-live comparisons* [R package vignette]. Comprehensive R
+> Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM

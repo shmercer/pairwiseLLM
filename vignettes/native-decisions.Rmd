@@ -1,0 +1,72 @@
+---
+title: "Native Choice comparisons with JudgmentLLM"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Native Choice comparisons with JudgmentLLM}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Use Choice for a typed winner question. Choose one supported endpoint and model
+such as OpenAI `decisions` with `gpt-6-luna`, Gemini Developer `decisions` with
+`gemini-decision-1`, or TypeSafe `systemone` with `jev-1.14.0`. These endpoints
+use live or supported bulk-live designs. They have their own grouping rules and
+provider-specific limits. See [native Score and Choice](https://github.com/shmercer/judgmentLLM/blob/main/docs/decisions-guide.md).
+
+## Prepare and inspect
+
+Reuse the responses, criterion and pair table (before scheduling) from
+[the first comparison](researcher-comparison.html#make-the-comparisons).
+The Decisions specification accepts the response data frame directly.
+
+```{r pairwise-choice-prepare, eval=FALSE}
+design <- make_pairwise_decisions_design(pairs, include_reversals = TRUE)
+choice <- pairwise_spec(
+  "openai", "decisions", "gpt-6-luna",
+  input = responses, criteria = criterion, pair_presentations = design,
+  execution = pairwise_execution(mode = "live", request_grouping = list(mode = "single"))
+)
+choice_store <- file.path(folder, "choice")
+dir.create(choice_store, mode = "0700")
+choice_reference <- file.path(folder, "choice.json")
+prepare_pairwise_decisions_run(
+  choice, run_id = "footbridge-choice", store = choice_store, reference = choice_reference
+)
+pairwise_decisions_status(choice_reference)
+```
+
+For eligible designs, specify `request_grouping = list(mode = "auto",
+max_questions_per_request = 2L)` to share a request across questions.
+Each question still produces its own comparison. If you need reasoning or
+explanatory text, choose a generative route that supports it.
+
+## Start and open the results
+
+The next command can send writing and incur charges.
+
+```{r pairwise-choice-send, eval=FALSE}
+start_pairwise_decisions_run(choice_reference, progress = TRUE)
+```
+
+If R closes, check `pairwise_decisions_status(choice_reference)` in the new
+session. Use `resume_pairwise_decisions_run(choice_reference)` only when
+you intend to continue. To save and open completed results, use
+the original reference.
+
+```{r pairwise-choice-results, eval=FALSE}
+cut <- publish_pairwise_decisions_result_cut(reference = choice_reference)
+results <- import_pairwise_decisions_result_cut(choice_reference)
+results$model
+```
+
+Read the winner, probabilities and confidence as separate fields. Use the
+reported winner for a binary model and keep missing probabilities or confidence
+missing. The confidence field is provider-specific. Check the original schedule
+and admission status before fitting a ranking.
+
+## Citation
+
+> Mercer, S. H. (2026). *Native Choice comparisons with JudgmentLLM* [R package vignette]. Comprehensive R
+> Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM

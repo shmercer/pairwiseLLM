@@ -10,6 +10,9 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+This guide covers the existing pairwiseLLM v1.6.0 provider interfaces.
+For the shared JudgmentLLM backend, see [setup and providers](judgmentllm-settings.html).
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```

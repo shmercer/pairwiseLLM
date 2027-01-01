@@ -112,6 +112,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=install_backend]{install_backend()}},
 \code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_template]{pairwise_template()}},

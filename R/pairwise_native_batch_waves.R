@@ -1,17 +1,11 @@
 #' Resume an original comparative Batch wave run
 #'
-#' @param reference The saved reference from [prepare_pairwise_batch()] for
-#'   a managed study run or a historical sealed wave run. Historical pins
-#'   include `openai_comparative_original_waves` or
-#'   `openai_comparative_wave_wait`, `openai_comparative_wave_retry`,
-#'   `openai_comparative_partitioned_retry`, `openai_comparative_portable_retry`,
-#'   `openai_comparative_retry_wait`, `anthropic_comparative_original_waves`, `anthropic_comparative_expanded_waves`,
-#'   `anthropic_comparative_large_input_waves`,
-#'   `anthropic_comparative_partitioned_retry`, `anthropic_comparative_portable_retry`,
-#'   `anthropic_comparative_wave_wait`, `anthropic_comparative_retry_wait`,
-#'   the JudgmentLLM #274 pins `openai_comparative_expanded_waves` or
-#'   `anthropic_comparative_retry_wait_274`, or the JudgmentLLM #262 build of
-#'   `anthropic_comparative_expiration_retry`.
+#' For managed runs, use [pairwise_batch_status()] to inspect local work or
+#' [collect_pairwise_batch()] to choose whether a wait can advance waves.
+#' This function also supports [historical wave runs](https://github.com/shmercer/pairwiseLLM/blob/master/dev/migration/researcher-documentation.md).
+#'
+#' @param reference Saved reference from [prepare_pairwise_batch()]. Use
+#'   the original reference and a backend compatible with that preparation.
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
 #' @param pairs Original scientific schedule, required for Anthropic Messages.

@@ -47,36 +47,13 @@ cancel_pairwise_batch(
 )
 }
 \arguments{
-\item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} for RunSpec V3 with mode \code{"batch_native"}.
-On a compatible current managed backend, choose a model supported by the
-provider and use the requested native output mechanism. The backend
-validates the model, settings and feature support. Supply a criteria data
-frame or document, explicit \code{"native"} output, independent forced choices
-and an output cap. Cache defaults to \code{"off"}. On a supported explicit
-cache route, set \code{cache_policy = "explicit"} and add the semantic selectors
-using \code{\link[=pairwise_prompt]{pairwise_prompt()}}. For Gemini named caches you can also choose
-a lifetime and a limit on saved-run creation attempts.
-For earlier reviewed builds, use \code{"gpt-6-luna"} or \code{"gpt-6.1-terra"} on OpenAI Responses with
-mechanism \code{"openai.responses.text.format"}, or \code{"claude-haiku-5-5"} or
-\code{"claude-sonnet-5-5"} on Anthropic Messages with mechanism
-\code{"anthropic.messages.output_config.format"}, or \code{"gemini-3.5-flash-lite"}
-or \code{"gemini-3.8-flash"} on Gemini Developer \code{"models.generate_content"}
-with mechanism \code{"gemini.generate_content.response_json_schema"}. Supply a
-criteria data frame or document, explicit \code{"native"} output,
-cache \code{"off"} and independent forced choices. With the shared study wheel
-use the \code{"pairwise_forced_choice"} preset or your own template and set an
-explicit output cap. Use a 2,048-token cap for
-offline preparation and the ordinary OpenAI route. The ordinary Anthropic
-pin accepts 1 to 2,048 output tokens and optional adaptive reasoning with
-effort \code{"low"}, \code{"medium"}, \code{"high"}, \code{"xhigh"} or \code{"max"}. Leave
-temperature, top-p and service tier unset. For Anthropic and Gemini, leave
-account scope unset, keep output ordered together, and omit
-\code{strict_capabilities} or set it to \code{FALSE}. Use default concurrency for Gemini.
-With the reviewed Gemini study build, set \code{effort} in
-\code{\link[=pairwise_generation]{pairwise_generation()}} to request explicit thinking. Flash-Lite supports
-\code{"minimal"}, \code{"low"}, \code{"medium"} and \code{"high"}. Flash supports \code{"low"},
-\code{"medium"} and \code{"high"}. Omission leaves thinking unset. Explicit
-\code{"minimal"} on Flash-Lite or \code{"medium"} on Flash sends its reported default.}
+\item{spec}{A \code{\link[=pairwise_spec]{pairwise_spec()}} with \code{mode = "batch_native"},
+independent forced choices and an explicit output cap. For OpenAI
+Responses, Anthropic Messages and Gemini Developer Batch, use
+\code{pairwise_prompt(structured_output = "native")} with a compatible
+backend to select the route's default mechanism. Start with cache off.
+For a supported explicit cache policy, supply semantic selectors with
+\code{\link[=pairwise_prompt]{pairwise_prompt()}}.}
 
 \item{pairs}{The original scientific schedule in the same order and form
 passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the spec's pair source.}
@@ -87,74 +64,8 @@ passed to \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}} for the sp
 
 \item{executable}{Installed console path for \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
 
-\item{backend_pin}{Omit to use the current verified backend for new managed
-Batch runs. Saved runs keep their original backend.
-For earlier routes, use \code{"openai_comparative_ordinary"} to prepare a
-single-shard Linux OpenAI Responses run for \code{"gpt-6-luna"} or
-\code{"gpt-6.1-terra"}. Use \code{"anthropic_comparative_ordinary"} for one
-Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
-original Anthropic create request to 100,000 bytes. When omitted for
-Anthropic, the installed fingerprint selects a reviewed ordinary console.
-Use \code{"gemini_comparative_batch_ordinary"} for a configured Gemini
-Developer job of 1 to 16 comparisons on Linux. The earlier #244 build
-can still prepare with thinking omitted. Submission requires the
-reviewed study build with the preparation proof. Use \code{"default"}
-explicitly for the earlier offline preparation path. Use
-\code{"gemini_comparative_batch_stream"} to opt in to the configured V19 File
-workflow on the reviewed JudgmentLLM #256 wheel. It admits an 8 MiB
-result File with 512 KiB per JSONL frame. The limits remain 16 members
-and 16 MiB of input for one job.
-Use \code{"openai_comparative_original_waves"} for ordinary OpenAI Responses
-with full capture, the same 2,048-token cap, a criteria data frame or
-document, and the \code{"pairwise_forced_choice"} preset or a template file.
-JudgmentLLM seals one or more original jobs from the scheduled requests.
-Use \code{"openai_comparative_wave_wait"} for the same preparation with
-optional advancement during a bounded wait in \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}.
-Use \code{"openai_comparative_expanded_waves"} with JudgmentLLM #274 for the
-bounded OpenAI Responses envelope on Linux. JudgmentLLM partitions the
-original requests into jobs of up to 512 requests or 32 MiB each.
-Use \code{"anthropic_comparative_retry_wait_274"} to use the same wheel for
-the Anthropic Messages timed retry workflow on Linux.
-Use \code{"openai_comparative_retry_wait"} with JudgmentLLM #272 on Linux
-to wait for an already registered multi-job OpenAI Responses retry.
-Use \code{"openai_comparative_portable_retry"} with JudgmentLLM #265 for
-partitioned retries with large explicit selections.
-Use \code{"openai_comparative_partitioned_retry"} for JudgmentLLM #263,
-which can partition an eligible retry selection into several jobs.
-Use \code{"openai_comparative_wave_retry"} with the reviewed JudgmentLLM #251
-wheel for the same workflow with \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
-\code{"anthropic_comparative_expiration_retry"} with JudgmentLLM #262 for
-explicit retry across settled Anthropic Messages original jobs. It uses
-the expanded original-wave envelope and the single-job proof for pilot
-runs. The #255 wheel remains supported for single-job expiration retry.
-On Pop!_OS, use \code{"anthropic_comparative_retry_wait"} with JudgmentLLM
-#273 to continue a registered multi-job retry with
-\code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} and \code{wait_seconds}.
-Use \code{"anthropic_comparative_wave_wait"} with JudgmentLLM #266 for
-verified original-wave advancement after submission in
-\code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}}. It also supports portable partitioned retries.
-Use \code{"anthropic_comparative_portable_retry"} with JudgmentLLM #265 for
-partitioned retries with large explicit selections.
-Use \code{"anthropic_comparative_partitioned_retry"} with JudgmentLLM #264
-and full capture to allow a single eligible selection to span several
-follow-up jobs. Each job requires an explicit \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}} call.
-Use \code{"anthropic_comparative_large_input_waves"} with JudgmentLLM #276 for
-full-capture Anthropic Messages original jobs of up to 512 requests or
-32 MiB of encoded create input. This role supports original receipts and
-original result cuts. To opt into explicit untimed expiration retry
-and cumulative cuts on this envelope, prepare with
-\code{"anthropic_comparative_large_input_retry"} and the same reviewed wheel.
-For full-capture original waves on earlier builds,
-use \code{"anthropic_comparative_expanded_waves"} with JudgmentLLM #259 or
-\code{"anthropic_comparative_original_waves"} with #258. When the pin is
-omitted, preparation recognizes these consoles by installed identity.
-#259 partitions at 512 comparisons or 4 MiB of encoded input per job.
-#258 partitions at 27 comparisons or 100,000 encoded bytes per job.
-Both allow up to 32 original jobs and one outstanding job per run.
-The byte limit can reduce the number of comparisons per job and per run.
-Expanded #259 partitions use wave receipts even when there is only one job.
-Per-job collection verifies records up to 64 KiB and a result source up
-to 32 MiB for expanded seals or 1,769,472 bytes for pilot seals.}
+\item{backend_pin}{Omit for the current compatible backend. Historical
+preparations use the selection recorded for their original backend.}
 
 \item{max_job_requests, max_job_input_bytes}{Optional positive whole-number
 targets per physical job. The study backend applies the sealed provider,
@@ -200,7 +111,9 @@ a separate named-cache resource ledger. An unresolved creation may have
 incurred a charge. Keep the original saved run for recovery.
 }
 \description{
-Prepare and inspect a native comparative Batch locally
+Prepare a fixed comparison schedule and inspect its saved reference before
+using \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} to send work. Read local status using
+\code{\link[=pairwise_batch_status]{pairwise_batch_status()}} and see \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} for collection.
 }
 \details{
 For the shared study wheel, see the editable
@@ -294,6 +207,12 @@ reads that failed, or newly verified eligible jobs. Collection can recover
 late successful results from the original accepted jobs.
 See \code{\link[=collect_pairwise_batch]{collect_pairwise_batch()}} to publish and reopen a named cut.
 }
+\section{Earlier saved preparations}{
+
+See the \href{https://github.com/shmercer/pairwiseLLM/blob/master/dev/migration/researcher-documentation.md}{historical guidance} for the console, settings
+and recovery contract for an earlier preparation.
+}
+
 \seealso{
 \code{\link[=write_pairwise_pairs]{write_pairwise_pairs()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
 
@@ -302,6 +221,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=install_backend]{install_backend()}},
 \code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_generation]{pairwise_generation()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
