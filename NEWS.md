@@ -1,5 +1,8 @@
 # pairwiseLLM 1.6.0.9001
 
+- Report when JudgmentLLM cannot verify a saved Batch run's original storage or
+  executor lock, with guidance to keep and reopen the existing run.
+
 - Managed OpenAI, Anthropic and Gemini Batch submissions accept a local
   `deadline_seconds` budget.
 
