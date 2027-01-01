@@ -16,21 +16,21 @@
       "live": "openai.responses.text.format"
     }
   },
-  "payload_sha256": "919da0957540d20a40c413a838592d97f790a5983cd79bcb62a082dc58651209",
+  "payload_sha256": "1920e9a04975944ee1fb8aecc3a1383d26756cd36b7264cc6778ed3648d2d1c2",
   "platforms": {
     "linux-x86_64": {
       "asset": "judgmentllm-0.1.0a4-linux-x86_64.zip",
-      "bytes": 135923928,
+      "bytes": 135923989,
       "interpreter": "python/bin/python3.12",
       "runtime_archive": "cpython-3.12.16+20261211-x86_64-unknown-linux-gnu-install_only.tar.gz",
       "runtime_profile": "677af50db0ccbf82930385b7ff095e283b2283b050e90587009c7d56dbb38655",
       "runtime_sha256": "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7",
-      "sha256": "5ea1c5274d22dccda862605cf08d3f52ed5f0ba30f92d9696e26930711df8683"
+      "sha256": "112bc7dfb20ef08e75cb99af37c3ed905909c1bdb5978d5dcf7c6ae2d4a290da"
     }
   },
-  "producer_commit": "da75c360a63123bdaf5fd87db7b4ad01f8de29c3",
-  "producer_tree": "7c018c67026945a3d711bea3da9ad4f2347c5233",
+  "producer_commit": "ddb959f458612d3aa4b65dc03aa0b8590bb36163",
+  "producer_tree": "74204a1852e94b0cab985be79af04dacad8f8d21",
   "release_url": "https://github.com/shmercer/judgmentLLM/releases/download/v0.1.0a4",
   "schema_version": 1,
-  "wheel_sha256": "986005171049405a49e3dd0809135bd62df1ad95e1bfeb53b25125d5715eb331"
+  "wheel_sha256": "ba9617dc2b53ff64a345f0b560b057d0c003411fa7764557259a009e60d7ed0f"
 }
