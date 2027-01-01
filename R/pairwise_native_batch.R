@@ -1,35 +1,20 @@
 #' Prepare and inspect a native comparative Batch locally
 #'
-#' @param spec A [pairwise_spec()] for RunSpec V3 with mode `"batch_native"`.
-#'   On a compatible current managed backend, choose a model supported by the
-#'   provider and use the requested native output mechanism. The backend
-#'   validates the model, settings and feature support. Supply a criteria data
-#'   frame or document, explicit `"native"` output, independent forced choices
-#'   and an output cap. Cache defaults to `"off"`. On a supported explicit
-#'   cache route, set `cache_policy = "explicit"` and add the semantic selectors
-#'   using [pairwise_prompt()]. For Gemini named caches you can also choose
-#'   a lifetime and a limit on saved-run creation attempts.
-#'   For earlier reviewed builds, use `"gpt-6-luna"` or `"gpt-6.1-terra"` on OpenAI Responses with
-#'   mechanism `"openai.responses.text.format"`, or `"claude-haiku-5-5"` or
-#'   `"claude-sonnet-5-5"` on Anthropic Messages with mechanism
-#'   `"anthropic.messages.output_config.format"`, or `"gemini-3.5-flash-lite"`
-#'   or `"gemini-3.8-flash"` on Gemini Developer `"models.generate_content"`
-#'   with mechanism `"gemini.generate_content.response_json_schema"`. Supply a
-#'   criteria data frame or document, explicit `"native"` output,
-#'   cache `"off"` and independent forced choices. With the shared study wheel
-#'   use the `"pairwise_forced_choice"` preset or your own template and set an
-#'   explicit output cap. Use a 2,048-token cap for
-#'   offline preparation and the ordinary OpenAI route. The ordinary Anthropic
-#'   pin accepts 1 to 2,048 output tokens and optional adaptive reasoning with
-#'   effort `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`. Leave
-#'   temperature, top-p and service tier unset. For Anthropic and Gemini, leave
-#'   account scope unset, keep output ordered together, and omit
-#'   `strict_capabilities` or set it to `FALSE`. Use default concurrency for Gemini.
-#'   With the reviewed Gemini study build, set `effort` in
-#'   [pairwise_generation()] to request explicit thinking. Flash-Lite supports
-#'   `"minimal"`, `"low"`, `"medium"` and `"high"`. Flash supports `"low"`,
-#'   `"medium"` and `"high"`. Omission leaves thinking unset. Explicit
-#'   `"minimal"` on Flash-Lite or `"medium"` on Flash sends its reported default.
+#' Prepare a fixed comparison schedule and inspect its saved reference before
+#' using [submit_pairwise_batch()] to send work. Read local status using
+#' [pairwise_batch_status()] and see [collect_pairwise_batch()] for collection.
+#'
+#' @section Earlier saved preparations:
+#' See the [historical guidance](https://github.com/shmercer/pairwiseLLM/blob/master/dev/migration/researcher-documentation.md) for the console, settings
+#' and recovery contract for an earlier preparation.
+#'
+#' @param spec A [pairwise_spec()] with `mode = "batch_native"`,
+#'   independent forced choices and an explicit output cap. For OpenAI
+#'   Responses, Anthropic Messages and Gemini Developer Batch, use
+#'   `pairwise_prompt(structured_output = "native")` with a compatible
+#'   backend to select the route's default mechanism. Start with cache off.
+#'   For a supported explicit cache policy, supply semantic selectors with
+#'   [pairwise_prompt()].
 #' @param pairs The original scientific schedule in the same order and form
 #'   passed to [write_pairwise_pairs()] for the spec's pair source.
 #' @param run_id Exact character ID for the original JudgmentLLM run.
@@ -55,74 +40,8 @@
 #'   to request progress in scripts or `FALSE` for quiet operation.
 #' @param original_job_offset Optional study Batch job ordinal for the next
 #'   status page. Use the cursor from the previous response's capacity summary.
-#' @param backend_pin Omit to use the current verified backend for new managed
-#'   Batch runs. Saved runs keep their original backend.
-#'   For earlier routes, use `"openai_comparative_ordinary"` to prepare a
-#'   single-shard Linux OpenAI Responses run for `"gpt-6-luna"` or
-#'   `"gpt-6.1-terra"`. Use `"anthropic_comparative_ordinary"` for one
-#'   Anthropic Messages shard with 1 to 27 comparisons. JudgmentLLM limits the
-#'   original Anthropic create request to 100,000 bytes. When omitted for
-#'   Anthropic, the installed fingerprint selects a reviewed ordinary console.
-#'   Use `"gemini_comparative_batch_ordinary"` for a configured Gemini
-#'   Developer job of 1 to 16 comparisons on Linux. The earlier #244 build
-#'   can still prepare with thinking omitted. Submission requires the
-#'   reviewed study build with the preparation proof. Use `"default"`
-#'   explicitly for the earlier offline preparation path. Use
-#'   `"gemini_comparative_batch_stream"` to opt in to the configured V19 File
-#'   workflow on the reviewed JudgmentLLM #256 wheel. It admits an 8 MiB
-#'   result File with 512 KiB per JSONL frame. The limits remain 16 members
-#'   and 16 MiB of input for one job.
-#'   Use `"openai_comparative_original_waves"` for ordinary OpenAI Responses
-#'   with full capture, the same 2,048-token cap, a criteria data frame or
-#'   document, and the `"pairwise_forced_choice"` preset or a template file.
-#'   JudgmentLLM seals one or more original jobs from the scheduled requests.
-#'   Use `"openai_comparative_wave_wait"` for the same preparation with
-#'   optional advancement during a bounded wait in [collect_pairwise_batch()].
-#'   Use `"openai_comparative_expanded_waves"` with JudgmentLLM #274 for the
-#'   bounded OpenAI Responses envelope on Linux. JudgmentLLM partitions the
-#'   original requests into jobs of up to 512 requests or 32 MiB each.
-#'   Use `"anthropic_comparative_retry_wait_274"` to use the same wheel for
-#'   the Anthropic Messages timed retry workflow on Linux.
-#'   Use `"openai_comparative_retry_wait"` with JudgmentLLM #272 on Linux
-#'   to wait for an already registered multi-job OpenAI Responses retry.
-#'   Use `"openai_comparative_portable_retry"` with JudgmentLLM #265 for
-#'   partitioned retries with large explicit selections.
-#'   Use `"openai_comparative_partitioned_retry"` for JudgmentLLM #263,
-#'   which can partition an eligible retry selection into several jobs.
-#'   Use `"openai_comparative_wave_retry"` with the reviewed JudgmentLLM #251
-#'   wheel for the same workflow with [retry_pairwise_batch()]. Use
-#'   `"anthropic_comparative_expiration_retry"` with JudgmentLLM #262 for
-#'   explicit retry across settled Anthropic Messages original jobs. It uses
-#'   the expanded original-wave envelope and the single-job proof for pilot
-#'   runs. The #255 wheel remains supported for single-job expiration retry.
-#'   On Pop!_OS, use `"anthropic_comparative_retry_wait"` with JudgmentLLM
-#'   #273 to continue a registered multi-job retry with
-#'   [retry_pairwise_batch()] and `wait_seconds`.
-#'   Use `"anthropic_comparative_wave_wait"` with JudgmentLLM #266 for
-#'   verified original-wave advancement after submission in
-#'   [collect_pairwise_batch()]. It also supports portable partitioned retries.
-#'   Use `"anthropic_comparative_portable_retry"` with JudgmentLLM #265 for
-#'   partitioned retries with large explicit selections.
-#'   Use `"anthropic_comparative_partitioned_retry"` with JudgmentLLM #264
-#'   and full capture to allow a single eligible selection to span several
-#'   follow-up jobs. Each job requires an explicit [retry_pairwise_batch()] call.
-#'   Use `"anthropic_comparative_large_input_waves"` with JudgmentLLM #276 for
-#'   full-capture Anthropic Messages original jobs of up to 512 requests or
-#'   32 MiB of encoded create input. This role supports original receipts and
-#'   original result cuts. To opt into explicit untimed expiration retry
-#'   and cumulative cuts on this envelope, prepare with
-#'   `"anthropic_comparative_large_input_retry"` and the same reviewed wheel.
-#'   For full-capture original waves on earlier builds,
-#'   use `"anthropic_comparative_expanded_waves"` with JudgmentLLM #259 or
-#'   `"anthropic_comparative_original_waves"` with #258. When the pin is
-#'   omitted, preparation recognizes these consoles by installed identity.
-#'   #259 partitions at 512 comparisons or 4 MiB of encoded input per job.
-#'   #258 partitions at 27 comparisons or 100,000 encoded bytes per job.
-#'   Both allow up to 32 original jobs and one outstanding job per run.
-#'   The byte limit can reduce the number of comparisons per job and per run.
-#'   Expanded #259 partitions use wave receipts even when there is only one job.
-#'   Per-job collection verifies records up to 64 KiB and a result source up
-#'   to 32 MiB for expanded seals or 1,769,472 bytes for pilot seals.
+#' @param backend_pin Omit for the current compatible backend. Historical
+#'   preparations use the selection recorded for their original backend.
 #' @return A list with the versioned `reference`, the backend's `run_status`
 #'   and local Batch status `data`, and the verified occurrence `crosswalk`.
 #'   The reference includes the store, run ID, executable manifest seal and

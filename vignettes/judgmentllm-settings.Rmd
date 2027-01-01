@@ -1,0 +1,118 @@
+---
+title: "JudgmentLLM setup, providers and prompts"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{JudgmentLLM setup, providers and prompts}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+## Install the compatible R package
+
+Use R 4.4 or later. **Release-candidate setup.** If your maintainer supplied a
+candidate, install the R package from that distribution and use its matching
+backend archive. The R package must list that exact archive for your platform.
+The development manifest lists Linux x86-64 only. A private candidate for
+another platform must include a matching R package build and backend archive
+for that platform.
+
+Replace the example path with the path to the supplied archive.
+
+```{r judgmentllm-install, eval=FALSE}
+pairwiseLLM::install_backend(bundle = "path/to/supplied-backend.zip")
+pairwiseLLM::check_setup(provider = "openai")
+```
+
+Once the matching release and platform asset are published, run
+`pairwiseLLM::install_backend()` to download the asset listed by your installed
+R package. If you use both R packages, install the shared backend once.
+See [installation for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
+for details and the [existing v1.6.0 guides](getting-started.html) for the
+separate provider tools and offline statistics.
+
+Setup checks run locally.
+Use `details = TRUE` to see the installation R selects. To configure a key,
+open `file.edit("~/.Renviron")` in R, add the relevant variable, save, then
+restart R. Keep the file private. Key presence alone leaves authentication,
+billing and model access to be checked when a request is sent.
+
+## Choose a provider and mode
+
+| Provider | Endpoint | Ordinary modes covered in these guides | Key |
+| --- | --- | --- | --- |
+| OpenAI | `responses` | Live, bulk-live, Batch | `OPENAI_API_KEY` |
+| Anthropic | `messages` | Live, bulk-live, Batch | `ANTHROPIC_API_KEY` |
+| Gemini Developer | `models.generate_content` | Live, bulk-live, Batch | `GEMINI_API_KEY` |
+
+See the [backend provider matrix](https://github.com/shmercer/judgmentLLM/blob/main/docs/provider-matrix.md)
+for additional routes and their limits. The [v1.6.0 provider guide](model-compatibility.html)
+covers the existing `llm_*` and `submit_llm_pairs()` family, with its own
+settings and tested model list.
+
+Use `pairwise_generation()` for output limits and route-supported reasoning
+or sampling controls. Leave an option unset to use the applicable default.
+The backend checks the model, API route, prompt and settings. Exact preview
+lets you see applicable controls before execution. OpenAI Responses and
+Anthropic Messages can resolve the mechanism for `structured_output = "native"`
+in all three modes. Gemini Developer resolves it automatically for native
+Batch. Supported Gemini Developer live native requests use an explicit
+mechanism in the current R build. Cache starts off. See the [backend settings](https://github.com/shmercer/judgmentLLM/blob/main/docs/provider-matrix.md#output-and-generation-settings)
+before enabling cache or selecting an optional service tier.
+
+## Data, prompts and examples
+
+The [first comparison](researcher-comparison.html#make-the-comparisons) shows
+the ID, text and criterion columns and uses the schedule writer to keep
+original and presented order. For CSV input use
+`read.csv("responses.csv", colClasses = "character")` and check that each ID
+is unique. Keep the judging criterion focused on one aspect of the writing.
+You can illustrate what counts as a specific reason in the instructions with a
+short fictional example. Keep examples distinct from the scheduled texts.
+Backend templates use fields such as `{{ criterion }}` and `{{ first_response }}`.
+Use `read_pairwise_template()` and `write_pairwise_template()` to edit and save
+a prompt. Preview the exact prepared request after editing.
+
+### Add a reference response
+
+To keep an exemplar separate from the responses being compared, save it with
+an ID of its own and a short note about the criterion. This example uses
+`folder`, `criterion` and the source paths from the first comparison.
+
+```{r pairwise-exemplar, eval=FALSE}
+exemplars_file <- file.path(folder, "exemplars.json")
+jsonlite::write_json(
+  list(schema_version = 1L, exemplars = list(list(
+    exemplar_id = "reference-A",
+    text = "Keep the footbridge so people can reach the bus stop without crossing traffic.",
+    rationales = list(reason = "It names who benefits and how.")
+  ))),
+  exemplars_file, auto_unbox = TRUE, pretty = TRUE
+)
+
+with_example <- pairwise_spec(
+  "openai", "responses", "gpt-6-luna", responses_file, criterion, pairs_file,
+  exemplars = exemplars_file,
+  prompt = pairwise_prompt(preset = "pairwise_forced_choice", structured_output = "native"),
+  execution = pairwise_execution(mode = "live", grouping = "independent", cache_policy = "off")
+)
+preview_pairwise(with_example, pair_uid = schedule$pair_uid[1])
+```
+
+The note is keyed by the criterion ID. Use text and optional rationales for
+comparative exemplars. For an editable template, include `{{ exemplars }}`
+where you want the reference text to appear.
+
+## Troubleshoot
+
+For missing or mismatched backend files, verify the platform and package
+version, then rerun the installer. For an unsupported setting, check the
+endpoint, mode and model and re-prepare after editing. For a lost session or
+uncertain submission, find the original reference and inspect it before sending
+anything else. See [privacy and recovery](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md).
+
+## Citation
+
+> Mercer, S. H. (2026). *JudgmentLLM setup, providers and prompts* [R package vignette]. Comprehensive R
+> Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM

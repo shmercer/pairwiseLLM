@@ -129,9 +129,10 @@ write_pairwise_spec <- function(spec, path) {
 #'   `max_source_bytes`, `max_ast_nodes`, `max_ast_depth`,
 #'   `max_loop_iterations` and `max_output_bytes`.
 #' @param structured_output,native_mechanism Optional V3 output policy
-#'   (`"text"`, `"auto"` or `"native"`) and the pinned CLI mechanism ID.
-#'   Auto (also the backend default when omitted) and native require a
-#'   mechanism. The backend checks mechanism and route compatibility.
+#'   (`"text"`, `"auto"` or `"native"`) and optional mechanism ID.
+#'   Explicit native output selects the route default where supported by
+#'   the current manifest. Supply a compatible mechanism explicitly
+#'   for other auto or native routes. The backend checks compatibility.
 #' @param output_order Optional explicit V3 `"together"` output layout.
 #' @param output_instructions Optional V4 nonblank replacement text.
 #'   `NULL` requests the backend default.

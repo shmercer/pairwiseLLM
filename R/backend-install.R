@@ -807,7 +807,9 @@ judgment_installed_identity <- function(console, release, kit) {
 #'
 #' Install the compatible runtime and backend once for this user. Both R packages
 #' discover the same installation. The operation does not use provider credentials.
-#' @param bundle Optional path to the local release asset for an offline installation.
+#' @param bundle Optional path to the exact local backend archive listed for
+#'   this platform in the installed R package's release manifest. Omit it to
+#'   download the matching published asset.
 #' @param release_url Optional versioned HTTPS origin for the same pinned assets.
 #' @return Invisibly, installation status, version, and verified runtime identity.
 #' @seealso [check_setup()] to check this installation in a fresh R session.

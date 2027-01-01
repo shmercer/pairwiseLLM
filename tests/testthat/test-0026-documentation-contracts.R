@@ -298,8 +298,10 @@ test_that("release documentation keeps navigation and citation contracts", {
   expect_false(grepl("template_positional_bias", pkgdown, fixed = TRUE))
   expect_true(grepl("articles/prompt-template-bias.html", pkgdown, fixed = TRUE))
 
-  expect_length(vignette_paths, 17L)
-  expect_true("researcher-comparison.Rmd" %in% basename(vignette_paths))
+  judgmentllm_guides <- c("researcher-comparison", "judgmentllm-settings",
+                         "judgmentllm-live", "judgmentllm-batch", "native-decisions")
+  expect_true(all(paste0(judgmentllm_guides, ".Rmd") %in% basename(vignette_paths)))
+  expect_length(vignette_paths, 16L + length(judgmentllm_guides))
   expect_true(all(vapply(vignette_text, function(text) {
     normalized <- gsub("\n> ", " ", text, fixed = TRUE)
     grepl("Citation", normalized, fixed = TRUE) &&
@@ -414,7 +416,7 @@ test_that("README article navigation is portable and uses descriptive labels", {
   source <- readLines(file.path(root, "README.Rmd"), warn = FALSE)
   readme <- paste(source, collapse = "\n")
   concepts_start <- match("## Try an offline example", source)
-  vignettes_start <- match("## All guides and statistical background", source)
+  vignettes_start <- match("## Existing guides and statistical background", source)
   vignettes_end <- match("## Research Studies Using pairwiseLLM", source)
 
   expect_false(any(grepl("^title:", source)))
@@ -445,9 +447,9 @@ test_that("README article navigation is portable and uses descriptive labels", {
     "adaptive-linking-design"
   )
   article_urls <- paste0(
-    "https://shmercer.github.io/pairwiseLLM/articles/",
+    "vignettes/",
     article_slugs,
-    ".html"
+    ".Rmd"
   )
   expect_true(all(vapply(
     article_urls,
@@ -499,7 +501,7 @@ test_that("Task 06 documentation distinguishes statistics and estimator inputs",
   )
   expect_true(grepl("mean output tokens", recovery, fixed = TRUE))
   expect_true(grepl("budget_quantile", recovery, fixed = TRUE))
-  expect_true(grepl("provider-controls-and-recovery.html", readme, fixed = TRUE))
+  expect_true(grepl("vignettes/provider-controls-and-recovery.Rmd", readme, fixed = TRUE))
   expect_false(grepl("using median output tokens", getting_started, fixed = TRUE))
   expect_true(grepl("exact paired test", bias, fixed = TRUE))
   expect_true(grepl("non-significant test as evidence", bias, fixed = TRUE))
@@ -702,7 +704,7 @@ test_that("adaptive-linking design vignette tracks the normative Phase A/B contr
 
   expect_true(grepl("adaptive-linking-design.html", practical, fixed = TRUE))
   expect_true(grepl("adaptive-linking-design", pkgdown, fixed = TRUE))
-  expect_true(grepl("articles/adaptive-linking-design.html", readme, fixed = TRUE))
+  expect_true(grepl("vignettes/adaptive-linking-design.Rmd", readme, fixed = TRUE))
   expect_true(grepl("adaptive-linking.html", text, fixed = TRUE))
   expect_true(grepl("within-set-adaptive-design.html", text, fixed = TRUE))
 

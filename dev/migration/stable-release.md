@@ -24,17 +24,16 @@ and leave redeployment for a separately approved release. P0 changes the
 tracked workflow only.
 
 From a local checkout with package, vignette and pkgdown dependencies and
-Pandoc installed, run:
+Pandoc installed, stage the committed source without the contributor
+instructions. pkgdown otherwise renders top-level Markdown as site pages.
 
 ```sh
-Rscript --vanilla -e 'pkgdown::build_site()'
+site_source=$(mktemp -d)
+git archive HEAD | tar --exclude=AGENTS.md -xf - -C "$site_source"
+cd "$site_source"
+Rscript --vanilla -e 'pkgdown::build_site(new_process = FALSE, install = FALSE)'
 ```
 
-The generated `docs/` directory is ignored. Open `docs/index.html` to
-verify the homepage, release recommendation, version, articles, reference
-index and changelog. To use the hosted build entry point locally after
-installing dependencies, run
-`pkgdown::build_site(new_process = FALSE, install = FALSE)`. Package and
-documentation builds use offline examples. pkgdown can contact documentation
-services, including its CRAN sidebar lookup. Keep scientific examples
-independent of credentials and JudgmentLLM.
+Open `docs/index.html` in the staging directory to review the homepage,
+articles, reference index and changelog. Package examples run offline.
+pkgdown can contact documentation services for website assets or links.

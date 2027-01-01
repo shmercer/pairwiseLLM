@@ -1,0 +1,103 @@
+---
+title: "Provider Batch comparisons with JudgmentLLM"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Provider Batch comparisons with JudgmentLLM}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Provider Batch runs on the provider's servers after acceptance. Use OpenAI
+Responses, Anthropic Messages or Gemini Developer with a compatible model. See
+[provider settings](judgmentllm-settings.html#choose-a-provider-and-mode).
+
+## Prepare locally
+
+Use the files and schedule from the [first comparison](researcher-comparison.html).
+Select `mode = "batch_native"` when constructing the specification.
+
+```{r pairwise-batch-prepare, eval=FALSE}
+batch_spec <- pairwise_spec(
+  "openai", "responses", "gpt-6-luna",
+  input = responses_file, criteria = criterion, pairs = pairs_file,
+  prompt = pairwise_prompt(file = prompt_file, structured_output = "native"),
+  generation = pairwise_generation(max_output_tokens = 2048L),
+  execution = pairwise_execution(
+    mode = "batch_native", grouping = "independent", cache_policy = "off"
+  )
+)
+plan_pairwise(batch_spec, schedule = schedule)
+preview_pairwise(batch_spec, schedule$pair_uid[1], prepared = TRUE)
+batch <- prepare_pairwise_batch(
+  batch_spec, schedule, run_id = "footbridge-batch",
+  store = file.path(folder, "batch"), automatic_retry = FALSE
+)
+batch_reference <- batch$reference
+pairwise_batch_status(batch_reference)
+```
+
+Save the returned reference and original schedule. A job is a submission to the
+provider. Large runs can place jobs in successive groups called waves. Optional
+job-size and queue settings in `?prepare_pairwise_batch` control different
+limits. Local preparation, exact preview and local status need no credentials.
+
+## Submit and collect
+
+Submission can incur provider charges. Call it once on the original reference.
+
+```{r pairwise-batch-send, eval=FALSE}
+submit_pairwise_batch(batch_reference, progress = TRUE)
+```
+
+Collection can contact the provider for already accepted jobs. Keep
+`advance_waves = FALSE` to collect without starting queued work.
+
+```{r pairwise-batch-collect, eval=FALSE}
+cut <- collect_pairwise_batch(batch_reference, wait_seconds = 30, advance_waves = FALSE)
+```
+
+Use the next command only if you intend to start additional eligible jobs,
+which can incur charges.
+
+```{r pairwise-batch-advance, eval=FALSE}
+cut <- collect_pairwise_batch(batch_reference, wait_seconds = 30, advance_waves = TRUE)
+```
+
+After interruption, reopen the original reference and read status. If acceptance
+is uncertain, preserve the original and check `?recover_pairwise_batch_receipt`
+for the applicable recovery path. `stop_pairwise_batch()` stops local
+advancement. `cancel_pairwise_batch()` requests provider cancellation where
+supported. For a settled managed run, use
+`retry_pairwise_batch(batch_reference, inspect = TRUE)` to read eligibility
+locally. Retrying is optional. A call with `inspect = FALSE` can send requests
+and incur charges.
+
+## Check coverage and export
+
+Once collection returns a result snapshot, save its `result_cut` alongside the
+reference. A partial snapshot is useful for inspection.
+
+```{r pairwise-batch-results, eval=FALSE}
+results <- import_pairwise_batch_results(
+  schedule, reference = batch_reference, result_cut = cut$result_cut
+)
+coverage <- pairwise_batch_coverage(schedule, results)
+coverage$comparisons
+coverage$gaps
+usage <- pairwise_request_usage(results)
+pairwise_request_usage_summary(usage)
+write.csv(results$model, file.path(folder, "batch-comparisons.csv"), row.names = FALSE)
+write.csv(usage, file.path(folder, "batch-usage.csv"), row.names = FALSE)
+```
+
+Check that the planned responses remain connected by verified comparisons
+before using [the ranking example](researcher-comparison.html#start-check-and-reopen).
+The [existing v1.6.0 Batch guide](advanced-batch-workflows.html) uses a
+different collection interface and provider job registry.
+
+## Citation
+
+> Mercer, S. H. (2026). *Provider Batch comparisons with JudgmentLLM* [R package vignette]. Comprehensive R
+> Archive Network. https://doi.org/10.32614/CRAN.package.pairwiseLLM

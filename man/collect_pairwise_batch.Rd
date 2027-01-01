@@ -24,38 +24,9 @@ collect_pairwise_batch(
 \item{reference}{The original reference from \code{\link[=prepare_pairwise_batch]{prepare_pairwise_batch()}},
 retained outside the store with the original R schedule.}
 
-\item{executable}{Path to the installed JudgmentLLM console from the
-package compatibility record. For a JudgmentLLM #274 reference, use
-its \code{openai_comparative_expanded_waves} or
-\code{anthropic_comparative_retry_wait_274} pin. For slow output from an
-accepted original job in a saved OpenAI Responses V2 multi-job run, use
-the JudgmentLLM #278 \code{openai_comparative_original_output_replay} console
-with the original account and reference. Supply \code{wait_seconds} above 60
-and omit \code{deadline_seconds}. A saved output prefix can use up to 90
-seconds of the overall wait for replay. Collection starts no jobs. Use
-the preparation console for local status and to publish a result cut.
-The replay console can verify and reopen original named cuts. Use \code{openai_comparative_ordinary} for
-single-job OpenAI collection on the earlier pin and
-\code{openai_comparative_original_waves} for its saved references. Use
-\code{openai_comparative_wave_wait} for preparations made with that pin and
-to enable wave advancement, or \code{openai_comparative_wave_retry} or
-\code{openai_comparative_partitioned_retry}, \code{openai_comparative_portable_retry}, or
-\code{openai_comparative_retry_wait} to also
-collect linked retries authorized by \code{\link[=retry_pairwise_batch]{retry_pairwise_batch()}}. Use
-\code{anthropic_comparative_expiration_retry} for an Anthropic run on the
-retry pin. Use \code{anthropic_comparative_original_waves} or
-\code{anthropic_comparative_expanded_waves} for the corresponding wave runs.
-Use \code{anthropic_comparative_wave_wait} or \code{anthropic_comparative_retry_wait}
-for verified original wave advancement
-on preparations made with JudgmentLLM #266 or #273, respectively.
-Use \code{anthropic_comparative_lifecycle} for earlier Anthropic
-collection (or the earlier ordinary or recovery console for compatible
-saved references), \code{gemini_comparative_batch_stream} for configured V19,
-\code{gemini_comparative_batch_study_controls} for configured V16
-Gemini Developer collection (or \code{gemini_comparative_batch_ordinary} for
-its earlier preparations), \code{openai_comparative_collection} for sealed collection
-or \code{openai_comparative_progress} for sealed POSIX collection with progress.
-With \code{NULL}, use the discovery order in \code{\link[=pairwisellm_backend]{pairwisellm_backend()}}.}
+\item{executable}{Optional installed console path. Omit for normal
+discovery of a compatible backend. Open earlier runs with the applicable
+historical installation.}
 
 \item{wait_seconds}{Optional finite provider polling window in seconds,
 greater than zero and at most 86,400. Managed local receipt verification
@@ -79,9 +50,8 @@ sealed default when omitted, with a maximum of 128 or the sealed
 requests per job, whichever is larger. New managed Gemini Developer
 runs default to 128 rows or the sealed requests per job, whichever is larger.}
 
-\item{credential}{Use \code{"ordinary"} for jobs from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}.
-The original-waves reference selects \code{"ordinary"} by default.
-Historical sealed jobs default to \code{"keyring"}.}
+\item{credential}{Credential source for earlier preparations. A managed
+run uses its configured original provider credential.}
 
 \item{progress}{A logical scalar or \code{NULL} (default). \code{NULL} shows progress
 in interactive R or RStudio with a capable console. Use \code{FALSE} for
@@ -89,21 +59,18 @@ quiet collection or \code{TRUE} to request progress in interactive R or in a
 script. Managed study collection supports Windows, macOS and Linux.
 Earlier consoles may require POSIX for \code{--progress-jsonl}.}
 
-\item{pairs}{The original scientific schedule. Optional with a study
-reference. Required for historical Anthropic and configured Gemini routes.}
+\item{pairs}{Original scientific schedule. Usually optional for a saved
+managed reference. Earlier Anthropic or Gemini runs may need it.}
 
 \item{create_proof}{For earlier single-job Anthropic references, supply the
 complete \code{data$create_proof} saved from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}} or the
 proof from \code{\link[=recover_pairwise_batch_receipt]{recover_pairwise_batch_receipt()}}. On the wave pin, single-job
 collection can recover it automatically. Omit for partitioned runs.}
 
-\item{advance_waves}{Logical. Set to \code{TRUE} to allow billable starts of
-eligible original jobs during the wait. Requires a sealed OpenAI
-Responses wave run prepared with \code{openai_comparative_wave_wait} or
-either OpenAI retry pin and a
-verified first create receipt from \code{\link[=submit_pairwise_batch]{submit_pairwise_batch()}}, or a
-sealed Anthropic Messages partition. On the #266 and #273 pins, submit first
-and retain or recover the first original create receipt.}
+\item{advance_waves}{Logical, default \code{FALSE}. Read accepted jobs without
+starting new work. Set to \code{TRUE} to authorize further eligible jobs
+during a managed wait. Such advancement can incur provider charges.
+The original submission and recovery evidence must be available.}
 
 \item{gemini_retry_download}{Logical. When a V19 pass reports
 \code{"collection_retry_download_required"} in \code{data$collection$codes}, set
@@ -129,7 +96,9 @@ An Anthropic original-only pass reports no new cut while a retained
 acceptance awaits projection. Reopen the original run to recover it.
 }
 \description{
-Collect native comparative Batch jobs
+Use the original reference to collect results from already accepted jobs.
+Use \code{\link[=pairwise_batch_status]{pairwise_batch_status()}} to check local status without provider access.
+After interruption, reopen that same reference before authorizing more work.
 }
 \details{
 On a study run, use the intended configured credential. Collection
@@ -214,6 +183,12 @@ JudgmentLLM #279 can collect a larger #276 retry run after one follow-up
 job is registered. Use the original reference and schedule, and keep
 \code{advance_waves = FALSE}.
 }
+\section{Earlier saved preparations}{
+
+See the \href{https://github.com/shmercer/pairwiseLLM/blob/master/dev/migration/researcher-documentation.md}{historical guidance} for earlier consoles
+and provider-specific recovery settings.
+}
+
 \seealso{
 \code{\link[=pairwise_batch_status]{pairwise_batch_status()}}, \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}}
 

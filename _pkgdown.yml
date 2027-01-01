@@ -10,7 +10,7 @@ template:
 
 navbar:
   structure:
-    left: [get_started, guides, statistical_design, reference, changelog]
+    left: [judgmentllm, guides, statistical_design, reference, changelog]
     right: [search, github]
 
   components:
@@ -23,13 +23,25 @@ navbar:
       text: Reference
       href: reference/index.html
 
-    get_started:
-      text: "Get Started"
-      href: articles/getting-started.html
+    judgmentllm:
+      text: "JudgmentLLM workflows"
+      menu:
+        - text: "Compare your own responses"
+          href: articles/researcher-comparison.html
+        - text: "Setup, providers and prompts"
+          href: articles/judgmentllm-settings.html
+        - text: "Live and bulk-live"
+          href: articles/judgmentllm-live.html
+        - text: "Provider Batch"
+          href: articles/judgmentllm-batch.html
+        - text: "Native Choice"
+          href: articles/native-decisions.html
 
     guides:
-      text: "Guides"
+      text: "Existing workflows (v1.6.0)"
       menu:
+        - text: "Getting Started"
+          href: articles/getting-started.html
         - text: "Data Schemas and Prompt Management"
           href: articles/data-and-prompts.html
         - text: "Provider Controls and Recovery"
@@ -75,13 +87,17 @@ navbar:
       aria-label: GitHub
 
 articles:
-  - title: "Getting Started"
+  - title: "JudgmentLLM workflows"
+    contents:
+      - researcher-comparison
+      - judgmentllm-settings
+      - judgmentllm-live
+      - judgmentllm-batch
+      - native-decisions
+
+  - title: "Existing provider and Batch workflows (v1.6.0)"
     contents:
       - getting-started
-      - researcher-comparison
-
-  - title: "Provider and Batch Workflows"
-    contents:
       - data-and-prompts
       - provider-controls-and-recovery
       - model-compatibility
@@ -136,6 +152,7 @@ reference:
       - remove_prompt_template
   - title: "Configure, preview and import with JudgmentLLM"
     contents:
+      - install_backend
       - check_setup
       - pairwisellm_backend
       - pairwise_spec

@@ -87,9 +87,10 @@ templates, set it in \code{\link[=pairwise_template]{pairwise_template()}}.}
 \code{max_loop_iterations} and \code{max_output_bytes}.}
 
 \item{structured_output, native_mechanism}{Optional V3 output policy
-(\code{"text"}, \code{"auto"} or \code{"native"}) and the pinned CLI mechanism ID.
-Auto (also the backend default when omitted) and native require a
-mechanism. The backend checks mechanism and route compatibility.}
+(\code{"text"}, \code{"auto"} or \code{"native"}) and optional mechanism ID.
+Explicit native output selects the route default where supported by
+the current manifest. Supply a compatible mechanism explicitly
+for other auto or native routes. The backend checks compatibility.}
 
 \item{output_instructions}{Optional V4 nonblank replacement text.
 \code{NULL} requests the backend default.}
@@ -128,6 +129,7 @@ Other installed backend:
 \code{\link[=import_pairwise_batch_results]{import_pairwise_batch_results()}},
 \code{\link[=import_pairwise_decisions_results]{import_pairwise_decisions_results()}},
 \code{\link[=import_pairwise_live_results]{import_pairwise_live_results()}},
+\code{\link[=install_backend]{install_backend()}},
 \code{\link[=pairwise_batch_coverage]{pairwise_batch_coverage()}},
 \code{\link[=pairwise_spec]{pairwise_spec()}},
 \code{\link[=pairwise_template]{pairwise_template()}},

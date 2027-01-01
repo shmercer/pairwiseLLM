@@ -36,5 +36,8 @@ jobs:
           needs: website
 
       - name: Build site
-        run: pkgdown::build_site(new_process = FALSE, install = FALSE)
-        shell: Rscript {0}
+        run: |
+          site_source=$(mktemp -d)
+          git archive HEAD | tar --exclude=AGENTS.md -xf - -C "$site_source"
+          cd "$site_source"
+          Rscript --vanilla -e 'pkgdown::build_site(new_process = FALSE, install = FALSE)'

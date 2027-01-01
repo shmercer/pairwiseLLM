@@ -15,6 +15,9 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(pairwiseLLM)
 ```
 
+This guide covers offline rankings and the existing v1.6.0 collection interface.
+For a saved JudgmentLLM run, see [Compare your own responses](researcher-comparison.html).
+
 ## What you will do
 
 `pairwiseLLM` turns judgments about **which of two writing samples is better**
@@ -36,7 +39,7 @@ Bayesian, adaptive, bootstrap, and experimental lapse-model options.
 ## Install the tools for this example
 
 Use **R 4.4 or later**. To follow this guide with the stable GitHub version,
-install 1.6.0 once the `v1.6.0` tag is available. Install the optional `sirt`
+install the published v1.6.0 release. Install the optional `sirt`
 modeling engine separately and load pairwiseLLM in each new R session.
 
 ```{r installation, eval=FALSE}
@@ -397,9 +400,7 @@ small submission demonstration as an adequate design for all 20 samples.
 
 ## Choose the next workflow
 
-For new managed comparisons, use the current verified JudgmentLLM backend.
-Keep the installation recorded with an earlier reference available to reopen
-that original.
+For a new saved JudgmentLLM run, start with the [JudgmentLLM comparison guide](researcher-comparison.html).
 
 | Your goal | Guide or function |
 | --- | --- |
