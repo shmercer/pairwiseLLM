@@ -19,22 +19,30 @@ provider-specific limits. See [native Score and Choice](https://github.com/shmer
 
 Reuse the responses, criterion and pair table (before scheduling) from
 [the first comparison](researcher-comparison.html#make-the-comparisons).
-The Decisions specification accepts the response data frame directly.
+The Decisions specification accepts the response data frame directly. Prepare
+the run and review the exact initial request for the first comparison before
+you start. Preparation, preview and status checks run locally without provider
+credentials or charges.
 
 ```{r pairwise-choice-prepare, eval=FALSE}
 design <- make_pairwise_decisions_design(pairs, include_reversals = TRUE)
 choice <- pairwise_spec(
   "openai", "decisions", "gpt-6-luna",
   input = responses, criteria = criterion, pair_presentations = design,
+  capture = "full",
   execution = pairwise_execution(mode = "live", request_grouping = list(mode = "single"))
 )
 choice_store <- file.path(folder, "choice")
 dir.create(choice_store, mode = "0700")
 choice_reference <- file.path(folder, "choice.json")
-prepare_pairwise_decisions_run(
+prepared <- prepare_pairwise_decisions_run(
   choice, run_id = "footbridge-choice", store = choice_store, reference = choice_reference
 )
-pairwise_decisions_status(choice_reference)
+preview <- preview_pairwise(
+  choice, pair_uid = prepared$pairs$backend_pair_uid[1], prepared = TRUE
+)
+print(preview$data)
+print(pairwise_decisions_status(choice_reference))
 ```
 
 For eligible designs, specify `request_grouping = list(mode = "auto",
@@ -59,12 +67,16 @@ the original reference.
 cut <- publish_pairwise_decisions_result_cut(reference = choice_reference)
 results <- import_pairwise_decisions_result_cut(choice_reference)
 results$model
+results$scientific
+usage <- pairwise_request_usage(results)
+pairwise_request_usage_summary(usage)
 ```
 
 Read the winner, probabilities and confidence as separate fields. Use the
 reported winner for a binary model and keep missing probabilities or confidence
 missing. The confidence field is provider-specific. Check the original schedule
-and admission status before fitting a ranking.
+and admission status before fitting a ranking. The usage summary counts each
+physical attempt once.
 
 ## Citation
 
