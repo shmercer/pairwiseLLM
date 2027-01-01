@@ -77,7 +77,8 @@
 #'   `"collection_retry_download_required"` in `data$collection$codes`, set
 #'   to `TRUE` to authorize one bounded download for the original accepted
 #'   job. Use a single pass with `wait_seconds = NULL` and `advance_waves = FALSE`.
-#' @param original_only On an Anthropic study run, require original-only
+#' @param original_only On a managed OpenAI or Gemini run, collect
+#'   only originally accepted jobs and return status without publishing a cut. Keep wave advancement off. On an Anthropic study run, require original-only
 #'   collection under the execution lock. The backend refuses a registered
 #'   retry before provider activity.
 #' @return A list with the original `reference`, `collection_backend`
@@ -477,7 +478,8 @@ pairwise_native_batch_control <- function(process, command, ref, target, retry =
         class = "pairwisellm_backend_command_error", command = command, exit_status = process$status,
         category = report$error$category, reference = ref))
     }
-    pairwise_backend_command_error(command, process$status, report$error$category)
+    pairwise_backend_command_error(command, process$status, report$error$category,
+      diagnostic = report$data[["batch_collection_diagnostic"]])
   }
   if (!identical(report$run_id, ref$run_id) ||
       !identical(report$data[["source_manifest_sha256"]], ref$source_manifest_sha256) ||

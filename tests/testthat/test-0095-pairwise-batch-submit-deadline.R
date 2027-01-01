@@ -85,6 +85,7 @@ test_that("managed collection keeps poll budgets separate from local verificatio
     pairwise_study_batch_backend = function(...) list(backend = backend, pin = list()),
     pairwise_study_batch_target = function(...) list(manifest = manifest, args = "--json"),
     pairwise_gemini_batch_env = function() c(GOOGLE_API_KEY = "synthetic"),
+    pairwise_batch_key = function(...) "synthetic",
     pairwise_run_backend_operation = function(reference, executable, args, timeout,
                                                execution_deadline, ...) {
       expect_identical(timeout, Inf)
@@ -97,7 +98,8 @@ test_that("managed collection keeps poll budgets separate from local verificatio
     pairwise_publish_study_cut = function(ref, backend, execution_deadline, ...) {
       expect_null(execution_deadline)
       cut
-    }
+    },
+    pairwise_study_original_audit = function(...) cut
   )
   expect_identical(pairwise_study_batch_control(reference, NULL, "collect", progress = FALSE)$result_cut, cut)
   expect_identical(pairwise_study_batch_control(reference, NULL, "collect", wait_seconds = 90,
@@ -105,6 +107,14 @@ test_that("managed collection keeps poll budgets separate from local verificatio
   expect_false("--wait" %in% operations[[1L]])
   expect_identical(operations[[2L]][match("--wait", operations[[2L]]) + 0:6],
     c("--wait", "--wait-seconds", "90.0", "--poll-interval-seconds", "60.0", "--deadline-seconds", "15.0"))
+  expect_error(pairwise_study_batch_control(reference, NULL, "collect", wait_seconds = 90,
+    advance_waves = TRUE, original_only = TRUE, progress = FALSE),
+    "use original-only collection without wave advancement")
+  expect_length(operations, 2L)
+  manifest$generation$provider <- "anthropic"
+  expect_identical(pairwise_study_batch_control(reference, NULL, "collect", wait_seconds = 90,
+    advance_waves = TRUE, original_only = TRUE, progress = FALSE)$result_cut, cut)
+  expect_true(all(c("--original-only", "--advance-waves") %in% operations[[3L]]))
 })
 
 test_that("the public submit deadline rejects out-of-scope routes and invalid budgets", {

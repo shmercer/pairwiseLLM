@@ -15,7 +15,8 @@
 #' @param executable Installed JudgmentLLM console for the saved pin. With `NULL`,
 #'   use the discovery order in [pairwisellm_backend()].
 #' @param pairs Original scientific schedule, required for Anthropic Messages.
-#' @param original_only Require Anthropic study original work under the
+#' @param original_only On a managed OpenAI or Gemini run, resume
+#'   only originally accepted jobs and return status without publishing a cut. Keep wave advancement off. Require Anthropic study original work under the
 #'   backend's original-only guard. A registered retry causes a refusal.
 #' @param progress Show study Batch resume progress. The default uses
 #'   interactive POSIX progress when supported.

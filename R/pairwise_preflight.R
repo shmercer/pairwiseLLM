@@ -286,7 +286,20 @@ pairwise_backend_protocol_error <- function(command, status) {
   ))
 }
 
-pairwise_backend_command_error <- function(command, status, category = NULL) {
+pairwise_batch_collection_failure <- function(diagnostic) {
+  if (!is.list(diagnostic) || !identical(diagnostic$schema_version, 1L) ||
+      !pairwise_string(diagnostic$code)) return(NULL)
+  switch(diagnostic$code,
+    batch_source_binding = "The original Batch result-file binding could not be verified.",
+    batch_source_framing = "The original Batch result stream failed framing or transport checks.",
+    batch_row_rejected = "A result row failed evidence screening. Earlier verified results are retained.",
+    batch_source_prefix = "The original Batch result prefix disagrees with the saved cursor.",
+    batch_source_eof = "The original Batch result file could not be verified through its end.",
+    batch_collection_storage = "The original Batch result could not be verified or committed locally.",
+    NULL)
+}
+
+pairwise_backend_command_error <- function(command, status, category = NULL, diagnostic = NULL) {
   hint <- switch(command,
     validate = " Check the local sources, template and route settings.",
     plan = " Check the local sources, template and route with validate_pairwise().",
@@ -296,9 +309,12 @@ pairwise_backend_command_error <- function(command, status, category = NULL) {
   context <- switch(command, `batch collect` = "collection", `batch submit` = "submission",
                     `batch resume` = "resumption",
                     "offline processing")
+  collection_hint <- pairwise_batch_collection_failure(diagnostic)
+  if (!is.null(collection_hint)) hint <- paste0(" ", collection_hint)
   stop(errorCondition(
     sprintf("JudgmentLLM %s failed during %s.%s", command, context, hint),
-    class = "pairwisellm_backend_command_error", command = command, exit_status = status, category = category
+    class = "pairwisellm_backend_command_error", command = command, exit_status = status, category = category,
+    collection_code = if (!is.null(collection_hint)) diagnostic$code
   ))
 }
 

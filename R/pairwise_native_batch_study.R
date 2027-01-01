@@ -261,14 +261,19 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   pairwise_batch_require_cache_support(manifest, backend, execution_deadline)
   provider <- manifest$generation$provider
   if (!is.null(pairs)) pairwise_batch_verify_schedule(manifest, pairwise_batch_schedule(pairs))
-  if (original_only && provider != "anthropic") {
-    pairwise_config_error("original_only", "use an Anthropic Messages study Batch reference")
+  original_anthropic <- original_only && provider == "anthropic"
+  if (original_only && !original_anthropic && advance_waves) {
+    pairwise_config_error("original_only", "use original-only collection without wave advancement")
+  }
+  if (original_only && !original_anthropic &&
+      (is.null(backend$managed) || !provider %in% c("openai", "gemini"))) {
+    pairwise_config_error("original_only", "use a managed OpenAI or Gemini study Batch reference")
   }
   if (advance_waves && is.null(wait_seconds)) pairwise_config_error("advance_waves", "supply wait_seconds")
   local <- target$status$data$batch
   if (action %in% c("collect", "resume") && isTRUE(local$local_stop) &&
       local$accepted_jobs == 0L) {
-    cut <- pairwise_publish_study_cut(ref, backend,
+    cut <- if (!original_only || original_anthropic) pairwise_publish_study_cut(ref, backend,
       wait_callback = if (!is.null(progress_report)) function() progress_report(),
       execution_deadline = execution_deadline)
     held <- local$unresolved_operations > 0L
@@ -315,7 +320,7 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   command <- paste("batch", action)
   report <- tryCatch({
     reply <- pairwise_native_batch_control(process, command, ref, target,
-      study = TRUE, original_only = original_only)
+      study = TRUE, original_only = original_anthropic)
     pairwise_check_execution_deadline(execution_deadline, process_started = TRUE)
     reply
   }, pairwisellm_invalid_backend_control = lost, pairwisellm_execution_deadline = lost)
@@ -326,11 +331,14 @@ pairwise_study_batch_control <- function(ref, executable, action, pairs = NULL,
   result[[paste0(switch(action, submit = "submission", collect = "collection", resume = "resume"),
     "_backend")]] <- checked$pin
   if (action != "submit") {
+    if (original_only && !original_anthropic) {
+      return(result)
+    }
     if (!is.null(progress_report) && data$batch$accepted_jobs > 0L) {
       progress_report("Verifying and publishing the result cut and its R reference")
     }
     stopped_without_receipts <- isTRUE(data$batch$local_stop) && data$batch$accepted_jobs == 0L
-    result["result_cut"] <- list(if (original_only && !stopped_without_receipts) {
+    result["result_cut"] <- list(if (original_anthropic && !stopped_without_receipts) {
       pairwise_study_original_audit(ref, backend, report, execution_deadline, progress_report)
     } else if (data$batch$accepted_jobs > 0L || stopped_without_receipts) {
       pairwise_publish_study_cut(ref, backend,
