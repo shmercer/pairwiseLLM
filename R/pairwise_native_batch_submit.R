@@ -24,8 +24,10 @@
 #' @param progress Show study Batch submission progress. The default uses
 #'   interactive POSIX progress when supported.
 #' @param deadline_seconds Optional positive elapsed budget, up to 86,400
-#'   seconds, for managed Gemini Developer study Batch submission. It includes
-#'   local verification, submission, and the reply. Omit to use the default.
+#'   seconds, for managed OpenAI, Anthropic and Gemini native Batch submission.
+#'   It includes local verification, submission, and the reply. The backend's
+#'   per-route limits still apply. A local deadline leaves accepted provider
+#'   work running. Inspect the saved run before taking another submission action.
 #' @return A list with the original `reference`, verified `submission_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`,
 #'   and public Batch status `data`. For a single accepted job, read
@@ -109,9 +111,8 @@ submit_pairwise_batch <- function(reference, executable = NULL, pairs = NULL, pr
   anthropic <- pairwise_is_anthropic_batch(ref)
   pin <- read_backend_pin()
   study <- pairwise_is_study_batch(ref, pin)
-  if (!is.null(deadline) && (!study || is.null(ref$backend$managed_installation_version) ||
-      !identical(ref$kind, pairwise_native_batch_routes$gemini$kind))) {
-    pairwise_config_error("deadline_seconds", "use a managed Gemini Developer study Batch reference")
+  if (!is.null(deadline) && (!study || is.null(ref$backend$managed_installation_version))) {
+    pairwise_config_error("deadline_seconds", "use a managed native Batch reference")
   }
   if (study) {
     return(pairwise_study_batch_control(ref, executable, "submit", pairs, progress = progress,

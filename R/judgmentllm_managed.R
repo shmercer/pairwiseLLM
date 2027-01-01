@@ -7,7 +7,7 @@ pairwise_managed_backend_roles <- c(pairwise_current_managed_roles,
                                    "managed_project_storage_study_frozen", "managed_project_storage_study_composed",
                                    "managed_project_storage_study_rehearsal",
                                    "managed_project_storage_d2_rehearsal",
-                                 "managed_project_storage_d2_predecessor", "managed_project_storage_4d03baa",
+                                 "managed_project_storage_d2_predecessor", "managed_project_storage_4f40452", "managed_project_storage_4d03baa",
                                    "managed_project_storage_a3",
                                    "managed_project_storage_preceding",
                                    "managed_project_storage_reviewed",
@@ -199,7 +199,7 @@ pairwise_managed_saved_cut_payload <- function(payload) {
              "managed_project_storage_study_frozen", "managed_project_storage_study_composed",
              "managed_project_storage_study_rehearsal",
              "managed_project_storage_d2_rehearsal",
-             "managed_project_storage_d2_predecessor", "managed_project_storage_4d03baa",
+             "managed_project_storage_d2_predecessor", "managed_project_storage_4f40452", "managed_project_storage_4d03baa",
              "managed_project_storage_a3", "managed_project_storage_preceding",
              "managed_project_storage_reviewed", "managed_study_backend_h_release")
   pins <- read_backend_pin()

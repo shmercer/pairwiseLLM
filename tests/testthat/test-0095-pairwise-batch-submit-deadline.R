@@ -127,7 +127,30 @@ test_that("the public submit deadline rejects out-of-scope routes and invalid bu
     expect_error(submit_pairwise_batch(reference, deadline_seconds = seconds),
                  "Invalid pairwise deadline_seconds")
   }
-  expect_error(submit_pairwise_batch(reference, deadline_seconds = 30), "managed Gemini Developer")
+  expect_error(submit_pairwise_batch(reference, deadline_seconds = 30), "managed native Batch reference")
   reference$kind <- pairwise_native_batch_routes$openai$kind
-  expect_error(submit_pairwise_batch(reference, deadline_seconds = 30), "managed Gemini Developer")
+  expect_error(submit_pairwise_batch(reference, deadline_seconds = 30), "managed native Batch reference")
+})
+
+test_that("managed OpenAI and Anthropic submit pass the elapsed budget to Batch control", {
+  pin <- list(managed_study_backend = list(managed_installation_version = 1L))
+  local_mocked_bindings(read_backend_pin = function() pin,
+    pairwise_elapsed_clock = function() 100,
+    pairwise_verify_native_batch_reference = function(reference, executable, deadline) {
+      expect_equal(deadline$at, 112)
+      reference
+    },
+    pairwise_study_batch_control = function(ref, executable, action, pairs, progress, execution_deadline) {
+      expect_identical(action, "submit")
+      expect_identical(execution_deadline$reference, ref)
+      expect_equal(execution_deadline$at, 112)
+      list(status = "ok", reference = ref)
+    })
+  for (provider in c("openai", "anthropic")) {
+    reference <- list(kind = pairwise_native_batch_routes[[provider]]$kind,
+      backend = pin$managed_study_backend)
+    result <- submit_pairwise_batch(reference, deadline_seconds = 12, progress = FALSE)
+    expect_identical(result$reference, reference)
+    expect_identical(result$status, "ok")
+  }
 })

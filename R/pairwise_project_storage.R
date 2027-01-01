@@ -254,7 +254,7 @@ pairwise_compatible_project_registry_backend <- function(executable, deadline = 
                                "managed_project_storage_study_rehearsal",
                                "managed_project_storage_d2_rehearsal",
                                "managed_project_storage_d2_predecessor",
-                               "managed_project_storage_4d03baa", "managed_project_storage_a3",
+                               "managed_project_storage_4f40452", "managed_project_storage_4d03baa", "managed_project_storage_a3",
                                "managed_project_storage_preceding"))
   roles <- intersect(roles, names(pin))
   previous <- NULL

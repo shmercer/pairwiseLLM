@@ -1,5 +1,8 @@
 # pairwiseLLM 1.6.0.9001
 
+- Managed OpenAI, Anthropic and Gemini Batch submissions accept a local
+  `deadline_seconds` budget.
+
 - Managed OpenAI and Gemini Batch collection and resumption now accept `original_only = TRUE`. A held create stays unresolved while identified originals are collected.
 
 ## Install and reopen runs
