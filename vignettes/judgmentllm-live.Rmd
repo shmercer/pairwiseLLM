@@ -54,10 +54,21 @@ Use `pairwise_live_status(bulk_reference)` for local status,
 `read_pairwise_live_run(bulk_reference)` for verified results. Use
 `list_pairwise_runs()` or provide a folder to search saved references.
 In a fresh session, reopen the same reference and inspect status before
-continuing. Completed work and uncertain sends are preserved. For retry, use
-only eligible selections reported by `retry_pairwise_live()`. Automatic
-retry is off by default. Keep the reference, input schedule, and private data
-folder if you want to reopen the results.
+continuing. Completed work and uncertain sends are preserved. Keep the
+reference, input schedule, and private data folder to reopen your results.
+
+If you want to check which requests are eligible for an optional retry, inspect
+the original run locally with `inspect = TRUE`.
+
+```{r pairwise-bulk-inspect-retry, eval=FALSE}
+eligibility <- retry_pairwise_live(bulk_reference, inspect = TRUE)
+eligibility$counts
+```
+
+Inspection sends no requests and incurs no provider charges. Automatic retry is
+off by default. A separate call with `inspect = FALSE` (the default when omitted)
+can send eligible requests and incur charges. You can analyze the saved results
+without retrying.
 
 ## Citation
 

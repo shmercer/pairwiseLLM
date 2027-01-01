@@ -7,7 +7,9 @@
 install_backend(bundle = NULL, release_url = NULL)
 }
 \arguments{
-\item{bundle}{Optional path to the local release asset for an offline installation.}
+\item{bundle}{Optional path to the exact local backend archive listed for
+this platform in the installed R package's release manifest. Omit it to
+download the matching published asset.}
 
 \item{release_url}{Optional versioned HTTPS origin for the same pinned assets.}
 }

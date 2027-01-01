@@ -11,22 +11,28 @@ vignette: >
 
 ## Install the compatible R package
 
-Use R 4.4 or later. **Release-candidate placeholder.** The coordinated R
-package versions, download commands and platform assets will be supplied with
-the release. Until then use a compatible package build and a matched backend
-asset from your maintainer. The development manifest supplies a recipe for a
-Linux x86-64 asset. See [installation for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
-for details. The [existing v1.6.0 guides](getting-started.html) cover the
-separate provider tools and offline statistics.
+Use R 4.4 or later. **Release-candidate setup.** If your maintainer supplied a
+candidate, install the R package from that distribution and use its matching
+backend archive. The R package must list that exact archive for your platform.
+The development manifest lists Linux x86-64 only. A private candidate for
+another platform must include a matching R package build and backend archive
+for that platform.
+
+Replace the example path with the path to the supplied archive.
 
 ```{r judgmentllm-install, eval=FALSE}
-pairwiseLLM::install_backend()
-# For a compatible local asset, use its actual path:
-# pairwiseLLM::install_backend(bundle = "path/to/compatible-backend.zip")
+pairwiseLLM::install_backend(bundle = "path/to/supplied-backend.zip")
 pairwiseLLM::check_setup(provider = "openai")
 ```
 
-If you use both R packages, install the shared backend once. Setup is local.
+Once the matching release and platform asset are published, run
+`pairwiseLLM::install_backend()` to download the asset listed by your installed
+R package. If you use both R packages, install the shared backend once.
+See [installation for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
+for details and the [existing v1.6.0 guides](getting-started.html) for the
+separate provider tools and offline statistics.
+
+Setup checks run locally.
 Use `details = TRUE` to see the installation R selects. To configure a key,
 open `file.edit("~/.Renviron")` in R, add the relevant variable, save, then
 restart R. Keep the file private. Key presence alone leaves authentication,

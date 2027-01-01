@@ -69,8 +69,10 @@ After interruption, reopen the original reference and read status. If acceptance
 is uncertain, preserve the original and check `?recover_pairwise_batch_receipt`
 for the applicable recovery path. `stop_pairwise_batch()` stops local
 advancement. `cancel_pairwise_batch()` requests provider cancellation where
-supported. Verified retries have their own eligibility and can incur charges.
-See `?retry_pairwise_batch` before selecting a retry.
+supported. For a settled managed run, use
+`retry_pairwise_batch(batch_reference, inspect = TRUE)` to read eligibility
+locally. Retrying is optional. A call with `inspect = FALSE` can send requests
+and incur charges.
 
 ## Check coverage and export
 

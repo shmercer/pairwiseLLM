@@ -26,7 +26,9 @@ for all eligible requests.}
 
 \item{executable}{Installed JudgmentLLM executable, or \code{NULL} for discovery.}
 
-\item{inspect}{Inspect eligibility without dispatch.}
+\item{inspect}{Set to \code{TRUE} for local eligibility inspection. The
+default \code{FALSE} can send eligible requests and incur provider charges
+when retrying. A retry is optional.}
 
 \item{timeout}{Optional elapsed deadline in seconds.}
 
@@ -90,11 +92,10 @@ if (!is.null(page$cursor)) {
   next_page$requests
 }
 reasons <- c("eligible_pacing", "eligible_terminal")
-retry_all <- TRUE # Set FALSE to retry eligible groups from this page.
+# Opt in only if you intend to send eligible requests and incur charges.
+retry_requested <- FALSE
 retried <- NULL
-if (retry_all && any(reasons \%in\% names(page$counts))) {
-  retried <- retry_pairwise_live("comparison.json")
-} else {
+if (retry_requested) {
   eligible <- Filter(function(group) group$disposition$reason \%in\% reasons,
                      page$requests)
   if (length(eligible)) {

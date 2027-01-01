@@ -69,9 +69,11 @@ if (exists("decisions_reference", inherits = FALSE)) {
   eligible_groups <- first_page$counts$eligible_terminal$physical
   if (is.null(eligible_groups)) eligible_groups <- 0L
 
-  # FALSE retries all eligible groups. TRUE searches for one eligible group.
+  # Opt in only if you intend to send eligible requests and incur charges.
+  retry_requested <- FALSE
+  # When retrying, TRUE selects one eligible group.
   retry_one_group <- FALSE
-  if (eligible_groups > 0L) {
+  if (retry_requested && eligible_groups > 0L) {
     retried <- if (retry_one_group) {
       page <- first_page
       repeat {
