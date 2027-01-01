@@ -66,6 +66,18 @@ test_that("empty projects and unreadable or malformed records do not require a c
   }
 })
 
+test_that("saved Batch controls references retain the exact historical backend role", {
+  pin <- read_backend_pin()
+  role <- "managed_project_storage_batch_controls"
+  payload <- "6d331f973b358e9b4f7f947382e88cef4cf6d241dc9ca33bfefe06d02f448315"
+  original <- list(backend = pin[[role]])
+  expect_identical(original$backend$package_payload_sha256, payload)
+  expect_identical(pairwise_saved_study_batch_role(original, pin), role)
+  expect_identical(pairwise_saved_backend_roles(pin, payload), role)
+  expect_false(role %in% pairwise_saved_backend_roles(pin, NULL))
+  expect_true(pairwise_managed_saved_cut_payload(payload))
+})
+
 test_that("saved run discovery reports retained local interruptions independently of unresolved sends", {
   project <- pairwise_base_dir(withr::local_tempdir())
   listing_path <- project
