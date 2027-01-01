@@ -41,8 +41,10 @@ match the saved preparation.}
 interactive POSIX progress when supported.}
 
 \item{deadline_seconds}{Optional positive elapsed budget, up to 86,400
-seconds, for managed Gemini Developer study Batch submission. It includes
-local verification, submission, and the reply. Omit to use the default.}
+seconds, for managed OpenAI, Anthropic and Gemini native Batch submission.
+It includes local verification, submission, and the reply. The backend's
+per-route limits still apply. A local deadline leaves accepted provider
+work running. Inspect the saved run before taking another submission action.}
 }
 \value{
 A list with the original \code{reference}, verified \code{submission_backend}

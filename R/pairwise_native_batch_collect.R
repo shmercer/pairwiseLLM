@@ -78,9 +78,11 @@
 #'   to `TRUE` to authorize one bounded download for the original accepted
 #'   job. Use a single pass with `wait_seconds = NULL` and `advance_waves = FALSE`.
 #' @param original_only On a managed OpenAI or Gemini run, collect
-#'   only originally accepted jobs and return status without publishing a cut. Keep wave advancement off. On an Anthropic study run, require original-only
-#'   collection under the execution lock. The backend refuses a registered
-#'   retry before provider activity.
+#'   accepted original jobs and return status without publishing a cut.
+#'   Keep wave advancement off. Anthropic returns a verified original result
+#'   cut when available and requires that no retry has been registered.
+#'   Use `advance_waves = TRUE` on Anthropic only when you intend
+#'   to start additional original jobs.
 #' @return A list with the original `reference`, `collection_backend`
 #'   pin, integer `exit_status`, `status` (`"ok"` or `"partial"`), `run_status`
 #'   and public Batch status `data`. Exit 3 means pending or incomplete work.
