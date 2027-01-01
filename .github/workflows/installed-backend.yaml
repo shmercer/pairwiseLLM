@@ -81,8 +81,12 @@ jobs:
         working-directory: pairwisellm
         run: bash .github/scripts/check-installed-backend.sh "$GITHUB_WORKSPACE/judgmentllm" "$GITHUB_WORKSPACE/judgmentllm-preview" "$GITHUB_WORKSPACE/judgmentllm-study"
 
-  managed-linux:
-    name: Linux managed installed backend
+  managed-linux-shards:
+    name: Linux managed installed backend (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [base, openai, anthropic, gemini, generative]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -110,7 +114,7 @@ jobs:
           install-quarto: false
           cache: false
       # Preserve this tooling commit and the wheel producer in JudgmentLLM's merged history.
-      - uses: shmercer/judgmentLLM/ci/managed-r@a0a0f9b8746d31b4d9deb08ba5d7b0c4d0cc1118
+      - uses: shmercer/judgmentLLM/ci/managed-r@4041adf6bdf5cd6ecd4935f8be20609415a11cd0
         with:
           package: pairwiseLLM
           checkout: pairwisellm
@@ -121,3 +125,41 @@ jobs:
           sdk-set: study-batch
           require-public-generative: 'true'
           require-batch-scheduling: 'true'
+          shard: ${{ matrix.shard }}
+
+  managed-linux:
+    name: Linux managed installed backend
+    needs: managed-linux-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require all managed shard jobs to succeed
+        env:
+          SHARD_RESULT: ${{ needs.managed-linux-shards.result }}
+        run: test "$SHARD_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: pairwisellm
+          persist-credentials: false
+      # Must match the exact shared managed-r action revision above.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: shmercer/judgmentLLM
+          ref: 4041adf6bdf5cd6ecd4935f8be20609415a11cd0
+          path: managed-r-tooling
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: pairwiseLLM-managed-installed-backend-*
+          path: ${{ runner.temp }}/managed-r-receipts
+      - name: Verify complete same-candidate witness receipts
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C pairwisellm rev-parse HEAD)" = "$EXPECTED_HEAD"
+          backend=$(jq -er '.managed_project_storage_candidate.commit | select(test("^[0-9a-f]{40}$"))' pairwisellm/inst/judgmentllm-compatibility.json)
+          python3 -IB managed-r-tooling/ci/managed-r/shards.py \
+            "$RUNNER_TEMP/managed-r-receipts" "$EXPECTED_HEAD" pairwiseLLM "$backend"
